@@ -33,7 +33,8 @@ Binding rules for the whole project. Each rule has one home: it is enforced in t
 
 ### Workers
 - A media worker is a deployable, never a shared service: it selects one `WorkerMedia` constant (`media-contract`) and supplies one `MediaProcessing` adapter. The transform algorithm (`media-worker-core`) and the transport adapters (`media-worker-spring`) are shared, so the worker classes stay thin and cannot drift apart.
-- The worker message shape is frozen wire vocabulary: a change is additive (a new field with a default, a new subtype), and the `media-json` shape tests plus `MediaQueueTest` are the lock.
+- The shared transport base classes are generic and carry no mapping annotation: the `@PostMapping` and the `@RabbitListener` live on the worker's concrete overrides, and the worker's beans declare concrete type arguments and distinct names, so two workers of one generic type cannot collide.
+- The worker message shape is frozen wire vocabulary: a change is additive (a new field with a default, a new subtype), and the `media-json` shape tests plus `MediaQueueTest` are the lock. Existing queue names, routing keys, and dead-letter queues stay byte-identical; a new media kind adds names.
 - A result asset's delivery protocol is derived from the resolved encoding (`AssetDeliveryProtocol.of`), never hard-coded by a use case.
 
 ### Testing

@@ -11,3 +11,9 @@ The polymorphic `type` property is the versioning seam: a format version is adde
 polymorphic serializer with a version field that is empty for the first version; a missing or empty
 version reads as the first version. Versioning stays inside this module — no domain or consumer
 changes.
+
+The shape is frozen wire vocabulary, so a change is additive only: no record component is renamed,
+added, or reordered, and the discriminator values (`image`, `video`, `jpeg`, `webp`, `mp4`, `hls`)
+never change. `WorkerMessageJsonTest` is the lock, with an image and a video twin per message. The
+derived `incoming` boolean (from a record's `isIncoming()`) is part of the shape and stays
+read-only: both kinds derive it from a null transformation name and no consumer sets it.

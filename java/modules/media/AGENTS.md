@@ -98,6 +98,11 @@ Leave room for, but do not build yet: periodic cleanup, on-demand transformation
 webhooks, the video HLS read route, and the full CDN. A new media kind is another deployable that
 selects a `WorkerMedia` constant and supplies its processing adapter.
 
+The video HLS read route is deferred because the read path streams the asset's entry point only: an
+HLS asset is a playlist plus its segments, so it needs a route for every object before the edge can
+serve it. Until then video reads go to the API (`/api/get/video/...`) and the `/cdn/` edge route
+covers image reads only.
+
 The full CDN is deferred in two independent steps:
 
 - Edge caching needs authorization before the cache lookup: an `auth_request` (or an always-token

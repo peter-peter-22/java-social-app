@@ -34,6 +34,10 @@ The application scans `com.example.media.api`. The driven adapters — the JPA r
 ## Tests
 
 The behavior lock is `EndToEndTest` in the `integrationTest` suite: one command
-(`./gradlew :media-api:integrationTest`) builds the image worker's jar and the dev image, boots the
+(`./gradlew :media-api:integrationTest`) builds both worker jars and the dev images, boots the
 `deployment` compose stack with Testcontainers, and drives the API through the `media-client` module
-over HTTP only — no in-process ports, no registry internals.
+over HTTP only — no in-process ports, no registry internals. Images and video both have journeys
+(blocking, async, and a corrupt source that must mark the attempt failed); the video ones run against
+a short MP4 fixture with the `veryfast` preset and a much longer await budget, because an encode is
+slow.
+
