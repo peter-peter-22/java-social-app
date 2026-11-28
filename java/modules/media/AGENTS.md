@@ -11,6 +11,7 @@ Two deployables.
 - `media-registry` implements the registry ports with JPA and Liquibase.
 - `media-client` is the client SDK: two REST facades (`MediaAdminClient`, `MediaClient`) over the shared media JSON shape. The end-to-end test drives the stack through it. The TypeScript browser client in `../typescript` is deprecated and will be generated from the future OpenAPI definition instead (`../typescript/media-client/AGENTS.md`).
 - Shared code is plain Java in `media-contract` and `media-json`, not a Spring service library. The JSON shape of the contract types is defined by the mixins in `media-json`; the domain carries no serialization framework.
+- The video codec catalogue, the ffmpeg encoder behind each codec, the client support and the measured effect of the settings: `video-worker/video-codecs.md`.
 
 A separate registry service is not the target: it would add a network hop without removing a file
 copy, and the lifecycle transaction needs one writer. One shared database is acceptable here.

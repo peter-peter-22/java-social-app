@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.stream.IntStream;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -64,6 +65,108 @@ class VideoEncodingTest {
                 .sampleRateHz(0)
                 .build())
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void videoSettingsAllowTheCodecSpecificCrfRange() {
+        assertThatCode(() -> VideoEncoding.VideoSettings.builder()
+                .codec(VideoEncoding.VideoCodec.VP9)
+                .constantRateFactor(63)
+                .build())
+                .doesNotThrowAnyException();
+        assertThatCode(() -> VideoEncoding.VideoSettings.builder()
+                .codec(VideoEncoding.VideoCodec.AV1)
+                .constantRateFactor(63)
+                .build())
+                .doesNotThrowAnyException();
+
+        assertThatThrownBy(() -> VideoEncoding.VideoSettings.builder()
+                .codec(VideoEncoding.VideoCodec.H264)
+                .constantRateFactor(52)
+                .build())
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> VideoEncoding.VideoSettings.builder()
+                .codec(VideoEncoding.VideoCodec.HEVC)
+                .constantRateFactor(52)
+                .build())
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> VideoEncoding.VideoSettings.builder()
+                .codec(VideoEncoding.VideoCodec.AV1)
+                .constantRateFactor(64)
+                .build())
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void hlsRejectsCodecsAppleClientsCannotPlay() {
+        assertThatThrownBy(() -> VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.vp9())
+                .audio(VideoEncoding.AudioSettings.aac())
+                .segmentSeconds(6)
+                .tracks(List.of(track("high")))
+                .build())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("VP9");
+        assertThatThrownBy(() -> VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.h264())
+                .audio(VideoEncoding.AudioSettings.opus())
+                .segmentSeconds(6)
+                .tracks(List.of(track("high")))
+                .build())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("OPUS");
+        assertThatThrownBy(() -> VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.h264())
+                .audio(VideoEncoding.AudioSettings.mp3())
+                .segmentSeconds(6)
+                .tracks(List.of(track("high")))
+                .build())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("MP3");
+    }
+
+    @Test
+    void hlsAcceptsTheAppleCodecsAndTheWiderTrackCrfRange() {
+        assertThatCode(() -> VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.builder().codec(VideoEncoding.VideoCodec.HEVC)
+                        .constantRateFactor(51)
+                        .build())
+                .audio(VideoEncoding.AudioSettings.flac())
+                .segmentSeconds(6)
+                .tracks(List.of(VideoEncoding.Hls.HlsTrack.builder()
+                        .name("high")
+                        .videoBitrate(1_000_000)
+                        .constantRateFactor(51)
+                        .build()))
+                .build())
+                .doesNotThrowAnyException();
+        assertThatCode(() -> VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.av1())
+                .audio(VideoEncoding.AudioSettings.aac())
+                .segmentSeconds(6)
+                .tracks(List.of(VideoEncoding.Hls.HlsTrack.builder()
+                        .name("high")
+                        .videoBitrate(1_000_000)
+                        .constantRateFactor(63)
+                        .build()))
+                .build())
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void hlsRejectsATrackCrfOutsideThePlaylistCodecRange() {
+        assertThatThrownBy(() -> VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.hevc())
+                .audio(VideoEncoding.AudioSettings.aac())
+                .segmentSeconds(6)
+                .tracks(List.of(VideoEncoding.Hls.HlsTrack.builder()
+                        .name("high")
+                        .videoBitrate(1_000_000)
+                        .constantRateFactor(60)
+                        .build()))
+                .build())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("constantRateFactor");
     }
 
     @Test

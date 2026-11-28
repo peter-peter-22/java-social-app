@@ -115,6 +115,26 @@ class TransformationSpecJsonTest {
     }
 
     @Test
+    void theExtendedCodecsArePartOfTheStoredVocabulary() {
+        TransformationSpec spec = new VideoTransformationSpec(VideoEncoding.Mp4.builder()
+                .video(VideoEncoding.VideoSettings.builder()
+                        .codec(VideoEncoding.VideoCodec.AV1)
+                        .constantRateFactor(35)
+                        .build())
+                .audio(VideoEncoding.AudioSettings.builder()
+                        .codec(VideoEncoding.AudioCodec.OPUS)
+                        .build())
+                .build());
+
+        var json = objectMapper.writeValueAsString(spec);
+
+        assertThat(json)
+                .contains("\"codec\":\"AV1\"")
+                .contains("\"codec\":\"OPUS\"");
+        assertThat(objectMapper.readValue(json, TransformationSpec.class)).isEqualTo(spec);
+    }
+
+    @Test
     void imageEncodingRoundTrip() {
         ImageEncoding encoding = new ImageEncoding.Jpeg(80);
 

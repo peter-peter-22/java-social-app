@@ -59,6 +59,65 @@ class FfmpegCommandBuilderTest {
     }
 
     @Test
+    void mp4MapsHevcToLibx265AndTheAppleSampleEntryTag() {
+        var spec = new VideoTransformationSpec(VideoEncoding.Mp4.builder()
+                .video(VideoEncoding.VideoSettings.builder().codec(VideoEncoding.VideoCodec.HEVC)
+                        .preset(VideoEncoding.VideoEncodingPreset.medium)
+                        .constantRateFactor(28)
+                        .build())
+                .audio(VideoEncoding.AudioSettings.aac())
+                .build());
+
+        var args = builder.build(Path.of("source.mp4"), Path.of("out"), spec, true, 1920, 1080, 30)
+                .builder().build();
+
+        assertThat(args).containsSubsequence("-vcodec", "libx265");
+        assertThat(args).containsSubsequence("-preset", "medium");
+        assertThat(args).containsSubsequence("-crf", "28");
+        assertThat(args).containsSubsequence("-tag:v", "hvc1");
+    }
+
+    @Test
+    void mp4MapsVp9ToConstantQualityAndTheVp9SpeedOptions() {
+        var spec = new VideoTransformationSpec(VideoEncoding.Mp4.builder()
+                .video(VideoEncoding.VideoSettings.builder().codec(VideoEncoding.VideoCodec.VP9)
+                        .preset(VideoEncoding.VideoEncodingPreset.veryfast)
+                        .constantRateFactor(31)
+                        .build())
+                .audio(VideoEncoding.AudioSettings.aac())
+                .build());
+
+        var args = builder.build(Path.of("source.mp4"), Path.of("out"), spec, true, 1920, 1080, 30)
+                .builder().build();
+
+        assertThat(args).containsSubsequence("-vcodec", "libvpx-vp9");
+        assertThat(args).containsSubsequence("-deadline", "realtime");
+        assertThat(args).containsSubsequence("-cpu-used", "6");
+        assertThat(args).containsSubsequence("-row-mt", "1");
+        assertThat(args).containsSubsequence("-crf", "31");
+        assertThat(args).containsSubsequence("-b:v", "0");
+        assertThat(args).doesNotContain("-preset");
+        assertThat(args).doesNotContain("-tag:v");
+    }
+
+    @Test
+    void vp9KeepsTheBitrateWhenBothCrfAndBitrateAreSet() {
+        var spec = new VideoTransformationSpec(VideoEncoding.Mp4.builder()
+                .video(VideoEncoding.VideoSettings.builder().codec(VideoEncoding.VideoCodec.VP9)
+                        .constantRateFactor(31)
+                        .videoBitrate(1_500_000)
+                        .build())
+                .audio(VideoEncoding.AudioSettings.aac())
+                .build());
+
+        var args = builder.build(Path.of("source.mp4"), Path.of("out"), spec, true, 1920, 1080, 30)
+                .builder().build();
+
+        assertThat(args).containsSubsequence("-b:v", "1500000");
+        assertThat(args).doesNotContainSubsequence("-b:v", "0");
+    }
+
+    @Test
     void mp4WithoutLimitsHasNoOutputSizeAndCanDisableAudioAndFastStart() {
         var spec = new VideoTransformationSpec(VideoEncoding.Mp4.builder()
                 .video(VideoEncoding.VideoSettings.h264())
@@ -73,6 +132,95 @@ class FfmpegCommandBuilderTest {
         assertThat(args).doesNotContain("-s");
         assertThat(args).contains("-an");
         assertThat(args).doesNotContain("-acodec");
+    }
+
+    @Test
+    void mp4MapsAv1ToTheSvtPresetNumber() {
+        var spec = new VideoTransformationSpec(VideoEncoding.Mp4.builder()
+                .video(VideoEncoding.VideoSettings.builder().codec(VideoEncoding.VideoCodec.AV1)
+                        .preset(VideoEncoding.VideoEncodingPreset.medium)
+                        .constantRateFactor(35)
+                        .build())
+                .audio(VideoEncoding.AudioSettings.opus())
+                .build());
+
+        var args = builder.build(Path.of("source.mp4"), Path.of("out"), spec, true, 1920, 1080, 30)
+                .builder().build();
+
+        assertThat(args).containsSubsequence("-vcodec", "libsvtav1");
+        assertThat(args).containsSubsequence("-preset", "8");
+        assertThat(args).containsSubsequence("-crf", "35");
+        assertThat(args).containsSubsequence("-acodec", "libopus");
+        assertThat(args).doesNotContain("-tag:v");
+    }
+
+    @Test
+    void mp4MapsTheLegacyAndLosslessAudioCodecs() {
+        var mp3 = builder.build(Path.of("source.mp4"), Path.of("out"), new VideoTransformationSpec(
+                        VideoEncoding.Mp4.builder()
+                                .video(VideoEncoding.VideoSettings.h264())
+                                .audio(VideoEncoding.AudioSettings.builder().codec(VideoEncoding.AudioCodec.MP3)
+                                        .bitrate(128_000)
+                                        .build())
+                                .build()), true, 1920, 1080, 30)
+                .builder().build();
+        var flac = builder.build(Path.of("source.mp4"), Path.of("out"), new VideoTransformationSpec(
+                        VideoEncoding.Mp4.builder()
+                                .video(VideoEncoding.VideoSettings.h264())
+                                .audio(VideoEncoding.AudioSettings.flac())
+                                .build()), true, 1920, 1080, 30)
+                .builder().build();
+
+        assertThat(mp3).containsSubsequence("-acodec", "libmp3lame");
+        assertThat(mp3).containsSubsequence("-b:a", "128000");
+        assertThat(flac).containsSubsequence("-acodec", "flac");
+        assertThat(flac).doesNotContain("-b:a");
+    }
+
+    @Test
+    void hlsEncodesAv1AndKeepsTheVariantBitrates() {
+        var spec = new VideoTransformationSpec(VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.builder().codec(VideoEncoding.VideoCodec.AV1)
+                        .preset(VideoEncoding.VideoEncodingPreset.fast)
+                        .build())
+                .audio(VideoEncoding.AudioSettings.flac())
+                .segmentSeconds(6)
+                .tracks(List.of(VideoEncoding.Hls.HlsTrack.builder()
+                        .name("single")
+                        .videoBitrate(800_000)
+                        .constantRateFactor(35)
+                        .build()))
+                .build());
+
+        var args = builder.build(Path.of("source.mp4"), Path.of("out"), spec, true, 640, 360, 30)
+                .builder().build();
+
+        assertThat(args).containsSubsequence("-vcodec", "libsvtav1");
+        assertThat(args).containsSubsequence("-preset", "9");
+        assertThat(args).containsSubsequence("-acodec", "flac");
+        assertThat(args).containsSubsequence("-b:v:0", "800000");
+        assertThat(args).containsSubsequence("-crf:v:0", "35");
+        assertThat(args).doesNotContain("-sc_threshold");
+    }
+
+    @Test
+    void hlsTagsHevcForAppleClients() {
+        var spec = new VideoTransformationSpec(VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.hevc())
+                .audio(VideoEncoding.AudioSettings.aac())
+                .segmentSeconds(6)
+                .tracks(List.of(VideoEncoding.Hls.HlsTrack.builder()
+                        .name("single")
+                        .videoBitrate(500_000)
+                        .build()))
+                .build());
+
+        var args = builder.build(Path.of("source.mp4"), Path.of("out"), spec, true, 640, 360, 30)
+                .builder().build();
+
+        assertThat(args).containsSubsequence("-vcodec", "libx265");
+        assertThat(args).containsSubsequence("-tag:v", "hvc1");
+        assertThat(args).doesNotContain("-sc_threshold");
     }
 
     @Test

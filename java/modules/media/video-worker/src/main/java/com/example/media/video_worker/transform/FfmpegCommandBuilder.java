@@ -129,7 +129,11 @@ final class FfmpegCommandBuilder {
         var groupOfFrames = hls.video().groupOfFrames() != null
                 ? hls.video().groupOfFrames()
                 : Math.max(1, hls.segmentSeconds() * frameRate);
-        output.addExtraArgs("-g", Integer.toString(groupOfFrames), "-sc_threshold", "0");
+        output.addExtraArgs("-g", Integer.toString(groupOfFrames));
+        // Only libx264 reads the scene-change threshold; the other encoders would log it as an
+        // unused option. -g fixes the longest keyframe distance for every codec anyway.
+        if (hls.video().codec() == VideoEncoding.VideoCodec.H264)
+            output.addExtraArgs("-sc_threshold", "0");
 
         var hasTrackedAudio = hasAudio && !hls.audio().disabled();
         if (hasTrackedAudio)
@@ -191,8 +195,12 @@ final class FfmpegCommandBuilder {
     ) {
         output.setVideoCodec(encoder(video.codec()));
         output.setVideoPixelFormat("yuv420p");
+        // Apple clients only accept HEVC with the hvc1 sample entry; ffmpeg's default for libx265
+        // is hev1. The option applies to the MP4 output and to the fMP4 init segment of HLS.
+        if (video.codec() == VideoEncoding.VideoCodec.HEVC)
+            output.addExtraArgs("-tag:v", "hvc1");
         if (video.preset() != null)
-            output.setPreset(video.preset().name());
+            applyPreset(output, video.codec(), video.preset());
         if (video.frameRate() != null)
             output.setVideoFrameRate(video.frameRate(), 1);
         if (rateControl) {
@@ -200,9 +208,72 @@ final class FfmpegCommandBuilder {
                 output.setConstantRateFactor(video.constantRateFactor());
             if (video.videoBitrate() != null)
                 output.setVideoBitRate(video.videoBitrate());
+            // VP9 applies CRF only in constant-quality mode. Without -b:v 0 ffmpeg keeps a
+            // default bitrate target and treats the CRF as a ceiling.
+            if (video.codec() == VideoEncoding.VideoCodec.VP9
+                    && video.constantRateFactor() != null
+                    && video.videoBitrate() == null)
+                output.addExtraArgs("-b:v", "0");
         }
         if (Boolean.TRUE.equals(video.allowExperimental()))
             output.setStrict(Strict.EXPERIMENTAL);
+    }
+
+    /**
+     * Maps the codec-independent preset to the speed option of the encoder. libx264 and libx265
+     * take the preset names directly, libvpx-vp9 has a deadline/cpu-used pair, and SVT-AV1 takes
+     * a number from 0 (slowest) to 13 (fastest). The mapping is documented with the codecs in
+     * {@code video-codecs.md}.
+     */
+    private static void applyPreset(
+            AbstractFFmpegOutputBuilder<?> output,
+            VideoEncoding.VideoCodec codec,
+            VideoEncoding.VideoEncodingPreset preset
+    ) {
+        switch (codec) {
+            case H264, HEVC -> output.setPreset(preset.name());
+            case VP9 -> output.addExtraArgs(
+                    "-deadline", vp9Deadline(preset),
+                    "-cpu-used", Integer.toString(vp9CpuUsed(preset)),
+                    "-row-mt", "1");
+            case AV1 -> output.addExtraArgs("-preset", Integer.toString(svtAv1Preset(preset)));
+        }
+    }
+
+    private static String vp9Deadline(VideoEncoding.VideoEncodingPreset preset) {
+        return switch (preset) {
+            case ultrafast, superfast, veryfast, faster -> "realtime";
+            case fast, medium, slow, slower -> "good";
+            case veryslow, placebo -> "best";
+        };
+    }
+
+    private static int vp9CpuUsed(VideoEncoding.VideoEncodingPreset preset) {
+        return switch (preset) {
+            case ultrafast -> 8;
+            case superfast -> 7;
+            case veryfast -> 6;
+            case faster, fast -> 5;
+            case medium -> 4;
+            case slow -> 2;
+            case slower -> 1;
+            case veryslow, placebo -> 0;
+        };
+    }
+
+    private static int svtAv1Preset(VideoEncoding.VideoEncodingPreset preset) {
+        return switch (preset) {
+            case ultrafast -> 13;
+            case superfast -> 12;
+            case veryfast -> 11;
+            case faster -> 10;
+            case fast -> 9;
+            case medium -> 8;
+            case slow -> 6;
+            case slower -> 5;
+            case veryslow -> 2;
+            case placebo -> 0;
+        };
     }
 
     private static void applyAudio(
@@ -269,12 +340,18 @@ final class FfmpegCommandBuilder {
     private static String encoder(VideoEncoding.VideoCodec codec) {
         return switch (codec) {
             case H264 -> "libx264";
+            case HEVC -> "libx265";
+            case VP9 -> "libvpx-vp9";
+            case AV1 -> "libsvtav1";
         };
     }
 
     private static String encoder(VideoEncoding.AudioCodec codec) {
         return switch (codec) {
             case AAC -> "aac";
+            case OPUS -> "libopus";
+            case MP3 -> "libmp3lame";
+            case FLAC -> "flac";
         };
     }
 }

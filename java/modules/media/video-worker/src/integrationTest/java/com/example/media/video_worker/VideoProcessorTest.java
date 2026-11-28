@@ -121,6 +121,99 @@ class VideoProcessorTest {
         assertThat(streams(processed.entryPoint(), CodecType.AUDIO)).isEmpty();
     }
 
+    @Test
+    void mp4EncodesTheExtendedVideoCodecs() throws IOException {
+        assertMp4VideoCodec("hevc", VideoEncoding.VideoSettings.builder()
+                .codec(VideoEncoding.VideoCodec.HEVC)
+                .preset(VideoEncoding.VideoEncodingPreset.veryfast)
+                .constantRateFactor(28)
+                .build(), "hevc");
+        assertMp4VideoCodec("vp9", VideoEncoding.VideoSettings.builder()
+                .codec(VideoEncoding.VideoCodec.VP9)
+                .preset(VideoEncoding.VideoEncodingPreset.veryfast)
+                .constantRateFactor(35)
+                .build(), "vp9");
+        assertMp4VideoCodec("av1", VideoEncoding.VideoSettings.builder()
+                .codec(VideoEncoding.VideoCodec.AV1)
+                .preset(VideoEncoding.VideoEncodingPreset.veryfast)
+                .constantRateFactor(35)
+                .build(), "av1");
+    }
+
+    @Test
+    void mp4EncodesTheExtendedAudioCodecs() throws IOException {
+        assertMp4AudioCodec("opus", VideoEncoding.AudioSettings.builder()
+                .codec(VideoEncoding.AudioCodec.OPUS)
+                .bitrate(96_000)
+                .build(), "opus");
+        assertMp4AudioCodec("mp3", VideoEncoding.AudioSettings.builder()
+                .codec(VideoEncoding.AudioCodec.MP3)
+                .bitrate(128_000)
+                .build(), "mp3");
+        assertMp4AudioCodec("flac", VideoEncoding.AudioSettings.flac(), "flac");
+    }
+
+    @Test
+    void hlsEncodesHevcAndFlacInFmp4() throws IOException {
+        var out = out("hls-hevc");
+        var spec = new VideoTransformationSpec(VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.builder()
+                        .codec(VideoEncoding.VideoCodec.HEVC)
+                        .preset(VideoEncoding.VideoEncodingPreset.veryfast)
+                        .constantRateFactor(28)
+                        .frameRate(30)
+                        .build())
+                .audio(VideoEncoding.AudioSettings.flac())
+                .segmentSeconds(2)
+                .tracks(List.of(VideoEncoding.Hls.HlsTrack.builder()
+                        .name("single")
+                        .videoBitrate(500_000)
+                        .build()))
+                .build());
+
+        var processed = processor.process(source(), out, spec);
+
+        saveReport("hls hevc", out);
+        assertThat(processed.entryPoint()).isEqualTo(out.resolve("master.m3u8"));
+        assertThat(out.resolve("var-single/index.m3u8")).exists();
+        var video = streams(out.resolve("var-single/index.m3u8"), CodecType.VIDEO).getFirst();
+        assertThat(video.getCodecName()).isEqualTo("hevc");
+        assertThat(video.getCodecTagString()).isEqualTo("hvc1");
+        assertThat(streams(out.resolve("var-single/index.m3u8"), CodecType.AUDIO).getFirst().getCodecName())
+                .isEqualTo("flac");
+    }
+
+    private void assertMp4VideoCodec(
+            String name,
+            VideoEncoding.VideoSettings video,
+            String expectedCodec
+    ) throws IOException {
+        var out = out("codec-" + name);
+        var processed = processor.process(source(), out, mp4(video, VideoEncoding.AudioSettings.aac()));
+
+        saveReport("mp4 " + name, out);
+        var videos = streams(processed.entryPoint(), CodecType.VIDEO);
+        assertThat(videos).hasSize(1);
+        assertThat(videos.getFirst().getCodecName()).isEqualTo(expectedCodec);
+        assertThat(streams(processed.entryPoint(), CodecType.AUDIO)).isNotEmpty();
+        if ("hevc".equals(expectedCodec))
+            assertThat(videos.getFirst().getCodecTagString()).isEqualTo("hvc1");
+    }
+
+    private void assertMp4AudioCodec(
+            String name,
+            VideoEncoding.AudioSettings audio,
+            String expectedCodec
+    ) throws IOException {
+        var out = out("audio-" + name);
+        var processed = processor.process(source(), out, mp4(video().build(), audio));
+
+        saveReport("mp4 " + name, out);
+        var audioStreams = streams(processed.entryPoint(), CodecType.AUDIO);
+        assertThat(audioStreams).hasSize(1);
+        assertThat(audioStreams.getFirst().getCodecName()).isEqualTo(expectedCodec);
+    }
+
     private void assertDimensions(
             Path source,
             String reportName,
