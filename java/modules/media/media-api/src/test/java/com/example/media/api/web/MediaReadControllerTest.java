@@ -122,6 +122,40 @@ class MediaReadControllerTest {
     }
 
     /**
+     * A variant object is read by its path relative to the variant. The extension is part of the
+     * relative path, not a cosmetic suffix, so the nested path is passed through unchanged.
+     */
+    @Test
+    void readsAVideoVariantFileByItsRelativePath() throws Exception {
+        when(readVariant.readFile(any(), any(), any(), any(), any())).thenReturn(
+                new StoredFile("application/vnd.apple.mpegurl", "index.m3u8",
+                        new ByteArrayInputStream(new byte[3]), UploadVisibility.PUBLIC));
+
+        mockMvc.perform(get("/api/get/video/clip/hls/123/var-1080p/index.m3u8"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/vnd.apple.mpegurl"))
+                .andExpect(header().string("Content-Disposition", "inline; filename=\"index.m3u8\""));
+
+        verify(readVariant).readFile(
+                new UploadKey("clip"), "hls", "123", "var-1080p/index.m3u8", null);
+    }
+
+    /** The image URL space maps to the same use case and carries the download credential. */
+    @Test
+    void readsAnImageVariantFileByItsRelativePath() throws Exception {
+        when(readVariant.readFile(any(), any(), any(), any(), any())).thenReturn(
+                new StoredFile("image/jpeg", "default.jpg", new ByteArrayInputStream(new byte[3]),
+                        UploadVisibility.PRIVATE));
+
+        mockMvc.perform(get("/api/get/image/cover/profile/123/default.jpg?e=1790000000&s=sig&k=k1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, max-age=300"));
+
+        verify(readVariant).readFile(new UploadKey("cover"), "profile", "123", "default.jpg",
+                new DownloadCredential(1790000000L, "sig", "k1"));
+    }
+
+    /**
      * The version is the decimal cache version of the upload, so a path segment that is not numeric
      * (the old query-only shapes) does not map: it is 404 instead of being read as a version.
      */

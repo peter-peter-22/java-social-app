@@ -46,12 +46,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * register {@code optimize} and {@code profile} as the admin, mint an upload permission, upload an
  * image with an incoming and an eager transformation and read the results back (decoding the variant
  * to lock its dimensions), the same upload over the queue finalized by the worker, a corrupt source
- * marked failed, the upload-permission enforcement (missing, expired, exhausted, another key,
- * mismatched constraints), the private-read download tokens (closed without a token, one token opens
- * the original and every variant, an expired, foreign-key, or stale-version token is rejected, and a
- * token signed with the previous key of a rotation still opens), and the same reads through the
- * nginx edge (public without a token, private with a valid token, and a missing, incomplete,
- * expired, tampered, foreign-key, or stale-version token rejected). One command runs it:
+ * marked failed, and a variant object read by its path relative to the variant (the image file and an
+ * HLS master playlist, track playlist, and segment), the upload-permission enforcement (missing,
+ * expired, exhausted, another key, mismatched constraints), the private-read download tokens (closed
+ * without a token, one token opens the original and every variant, an expired, foreign-key, or
+ * stale-version token is rejected, and a token signed with the previous key of a rotation still
+ * opens), and the same reads through the nginx edge (public without a token, private with a valid
+ * token, and a missing, incomplete, expired, tampered, foreign-key, or stale-version token
+ * rejected). One command runs it:
  * {@code ./gradlew :media-api:integrationTest}.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
@@ -198,6 +200,33 @@ public class EndToEndTest {
                 () -> "the corrupt video attempt of " + uploadKey + " ended in " + status(uploadKey));
     }
 
+    /**
+     * The HLS variant is a directory of objects. An HLS player resolves the track playlist and the
+     * segments relative to the URL of the master playlist, so each object is read by its relative
+     * path under the variant.
+     */
+    @Test
+    void blockingHlsUploadReadsEveryObjectByItsRelativePath() throws Exception {
+        registerHlsTransformation();
+        var uploadKey = "video" + UUID.randomUUID();
+
+        var result = client.uploadVideo(
+                videoRequest(videoPermission(uploadKey, 600, List.of("hls")), uploadKey, List.of("hls"), false),
+                videoBytes(), "video.mp4", "video/mp4");
+        var version = versionOf(result);
+
+        var master = client.readVideoVariantFile(uploadKey, "hls", version, "master.m3u8");
+        assertThat(master.contentType()).isEqualTo("application/vnd.apple.mpegurl");
+        assertThat(text(master)).contains("#EXTM3U").contains("var-single/index.m3u8");
+
+        var playlist = client.readVideoVariantFile(uploadKey, "hls", version, "var-single/index.m3u8");
+        assertThat(playlist.contentType()).isEqualTo("application/vnd.apple.mpegurl");
+        assertThat(text(playlist)).contains("#EXTM3U").contains("#EXT-X-MAP");
+
+        var segment = client.readVideoVariantFile(uploadKey, "hls", version, "var-single/segment-0.m4s");
+        assertThat(segment.content()).isNotEmpty();
+    }
+
     /** The failure lock: a non-image source fails in the worker and the attempt is marked failed. */
     @Test
     void aCorruptSourceMarksTheAsyncAttemptFailed() {
@@ -321,6 +350,8 @@ public class EndToEndTest {
         assertThat(client.readOriginal(uploadKey, "jpg", token.version(), credential(token)).content()).isNotEmpty();
         assertThat(client.readVariant(uploadKey, "profile", "jpg", token.version(), credential(token)).content())
                 .isNotEmpty();
+        assertThat(client.readVariantFile(uploadKey, "profile", token.version(), "default.jpg", credential(token))
+                .content()).isNotEmpty();
     }
 
     @Test
@@ -577,6 +608,11 @@ public class EndToEndTest {
         assertThat(decoded).isNotNull();
         // the profile transformation fills a 1:1 aspect ratio: the variant must be square
         assertThat(decoded.getWidth()).isEqualTo(decoded.getHeight());
+
+        // The variant's only object is also readable by its path relative to the variant.
+        var variantFile = client.readVariantFile(uploadKey, "profile", version, "default.jpg");
+        assertThat(variantFile.contentType()).isEqualTo("image/jpeg");
+        assertThat(variantFile.content()).isEqualTo(variant.content());
     }
 
     /** The video upload is an MP4 that is readable as the original and as the preview variant. */
@@ -588,18 +624,42 @@ public class EndToEndTest {
         var variant = client.readVideoVariant(uploadKey, "preview", "mp4", version);
         assertThat(variant.contentType()).isEqualTo("video/mp4");
         assertThat(variant.content()).isNotEmpty();
+
+        // The MP4 variant's only object is also readable by its path relative to the variant.
+        var variantFile = client.readVideoVariantFile(uploadKey, "preview", version, "result.mp4");
+        assertThat(variantFile.contentType()).isEqualTo("video/mp4");
+        assertThat(variantFile.content()).isEqualTo(variant.content());
+    }
+
+    /** The text body of a read; playlists are plain text. */
+    private static String text(MediaClient.DownloadedImage file) {
+        return new String(file.content(), StandardCharsets.UTF_8);
     }
 
     private MediaClient.UploadRequest videoRequest(String permission, String uploadKey, boolean async) {
+        return videoRequest(permission, uploadKey, List.of("preview"), async);
+    }
+
+    private MediaClient.UploadRequest videoRequest(
+            String permission,
+            String uploadKey,
+            List<String> eagerTransformations,
+            boolean async
+    ) {
         return new MediaClient.UploadRequest(
-                permission, uploadKey, "mp4", "video/mp4", null, List.of("preview"), null, async);
+                permission, uploadKey, "mp4", "video/mp4", null, eagerTransformations, null, async);
+    }
+
+    /** A one-use public permission for one MP4 with the given eager transformations. */
+    private String videoPermission(String uploadKey, long expiresInSeconds, List<String> transformations) {
+        return adminClient.createUploadPermission(new MediaAdminClient.NewUploadPermission(
+                uploadKey, "mp4", "video/mp4", null, transformations, null,
+                UploadVisibility.PUBLIC, expiresInSeconds, 1)).permission();
     }
 
     /** A one-use public permission for one MP4 with the {@code preview} eager transformation. */
     private String videoPermission(String uploadKey, long expiresInSeconds) {
-        return adminClient.createUploadPermission(new MediaAdminClient.NewUploadPermission(
-                uploadKey, "mp4", "video/mp4", null, List.of("preview"), null,
-                UploadVisibility.PUBLIC, expiresInSeconds, 1)).permission();
+        return videoPermission(uploadKey, expiresInSeconds, List.of("preview"));
     }
 
     /** Registers the video transformation the journeys use: a fast H.264 MP4. */
@@ -612,6 +672,25 @@ public class EndToEndTest {
                                 .constantRateFactor(30)
                                 .build())
                         .audio(VideoEncoding.AudioSettings.aac())
+                        .build()));
+    }
+
+    /** Registers the HLS transformation the journeys use: one H.264 track in two-second segments. */
+    private void registerHlsTransformation() {
+        adminClient.registerTransformation("hls", new VideoTransformationSpec(
+                VideoEncoding.Hls.builder()
+                        .video(VideoEncoding.VideoSettings.builder()
+                                .codec(VideoEncoding.VideoCodec.H264)
+                                .preset(VideoEncoding.VideoEncodingPreset.veryfast)
+                                .constantRateFactor(30)
+                                .frameRate(30)
+                                .build())
+                        .audio(VideoEncoding.AudioSettings.aac())
+                        .segmentSeconds(2)
+                        .tracks(List.of(VideoEncoding.Hls.HlsTrack.builder()
+                                .name("single")
+                                .videoBitrate(300_000)
+                                .build()))
                         .build()));
     }
 

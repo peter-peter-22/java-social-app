@@ -129,6 +129,24 @@ class MediaClientTest {
         server.verify();
     }
 
+    /** A variant object is addressed by its path relative to the variant, extension included. */
+    @Test
+    void readsAVariantFileByItsRelativePath() {
+        server.expect(requestTo("http://api.test/api/get/image/cover/profile/123/default.jpg"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(new byte[]{8}, MediaType.parseMediaType("image/jpeg")));
+        server.expect(requestTo("http://api.test/api/get/video/clip/hls/123/var-1080p/index.m3u8"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(new byte[]{9},
+                        MediaType.parseMediaType("application/vnd.apple.mpegurl")));
+
+        assertThat(client.readVariantFile("cover", "profile", "123", "default.jpg").content())
+                .isEqualTo(new byte[]{8});
+        assertThat(client.readVideoVariantFile("clip", "hls", "123", "var-1080p/index.m3u8").content())
+                .isEqualTo(new byte[]{9});
+        server.verify();
+    }
+
     @Test
     void readsTheUploadStatus() {
         server.expect(requestTo("http://api.test/api/upload/status/cover"))

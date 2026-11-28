@@ -27,7 +27,10 @@ import org.springframework.web.bind.annotation.RestController;
  * media kinds apart, while the read use cases stay media-agnostic.
  *
  * <p>The upload's cache version (decimal epoch milliseconds) is the last path segment before the
- * cosmetic extension, so every read URL of one upload version is immutable. The {@code e},
+ * cosmetic extension, so every read URL of one upload version is immutable. A variant that holds
+ * more than one object — an HLS master playlist, its track playlists, and the segments — is read by
+ * appending the object's path relative to the variant to the variant's URL, including the file
+ * extension; the player resolves those paths relative to the master playlist's URL. The {@code e},
  * {@code s}, and {@code k} query parameters carry the download credential. A public read ignores the
  * credential and answers with the immutable public cache header; a private read requires a valid
  * credential and answers with the short private cache header. The use case enforces the visibility
@@ -77,6 +80,33 @@ public class MediaReadController {
     ) {
         return toResponse(readVariant.read(
                 new UploadKey(uploadKey), transformation, version, credential(expires, signature, keyId)));
+    }
+
+    /**
+     * Reads one object of a variant by its path relative to the variant's prefix. The relative path
+     * keeps the object's extension, because it is the object's name, not a cosmetic suffix.
+     */
+    @GetMapping(path = {
+            "/get/image/{uploadKey}/{transformation}/{version:[0-9]+}/{*relativePath}",
+            "/get/video/{uploadKey}/{transformation}/{version:[0-9]+}/{*relativePath}"
+    })
+    ResponseEntity<InputStreamResource> readVariantFile(
+            @PathVariable String uploadKey,
+            @PathVariable String transformation,
+            @PathVariable String version,
+            @PathVariable String relativePath,
+            @RequestParam(name = "e", required = false) @Nullable Long expires,
+            @RequestParam(name = "s", required = false) @Nullable String signature,
+            @RequestParam(name = "k", required = false) @Nullable String keyId
+    ) {
+        return toResponse(readVariant.readFile(
+                new UploadKey(uploadKey), transformation, version, relativePath(relativePath),
+                credential(expires, signature, keyId)));
+    }
+
+    /** The catch-all capture keeps the leading separator; the object path is relative to the prefix. */
+    private static String relativePath(String captured) {
+        return captured.startsWith("/") ? captured.substring(1) : captured;
     }
 
     /** Builds the credential from the {@code e}, {@code s}, {@code k} parameters; null unless all are present. */

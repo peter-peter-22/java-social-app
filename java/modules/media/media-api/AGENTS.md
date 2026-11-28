@@ -6,9 +6,10 @@ Driving adapters: client upload (image and video) and read, worker completion (o
 kind), admin named transformations, admin upload permissions, admin download permissions, queued
 upload status. One application service per use case: start image upload, start video upload (both
 delegate to the shared `StartMediaUpload` with a media pipeline), complete upload, read original,
-read variant, read upload status, register transformation, issue upload permission, issue download
-token. The controllers only map HTTP: a missing upload is 404, bad input is 400, and an unexpected
-failure is 500. Driven ports: `UploadRegistry`, `AssetStore`, `TransformationCatalog`, `ObjectStore`,
+read variant (its entry point or any of its objects by a path relative to the variant), read upload
+status, register transformation, issue upload permission, issue download token. The controllers only
+map HTTP: a missing upload is 404, bad input is 400, and an unexpected failure is 500. Driven ports:
+`UploadRegistry`, `AssetStore`, `TransformationCatalog`, `ObjectStore`,
 `ImageTransformer`/`AsyncImageTransformer`, and `VideoTransformer`/`AsyncVideoTransformer`. The
 `/api/admin/**` endpoints are guarded by `AdminKeyFilter`: the `media.admin-key` property is compared
 in constant time, and a blank key fails startup.
@@ -39,5 +40,7 @@ The behavior lock is `EndToEndTest` in the `integrationTest` suite: one command
 over HTTP only — no in-process ports, no registry internals. Images and video both have journeys
 (blocking, async, and a corrupt source that must mark the attempt failed); the video ones run against
 a short MP4 fixture with the `veryfast` preset and a much longer await budget, because an encode is
-slow.
+slow. The read journeys also fetch a variant object by its path relative to the variant: the image
+variant's single file, the MP4 variant's single file, and an HLS variant's master playlist, track
+playlist, and segment.
 

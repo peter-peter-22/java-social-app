@@ -212,6 +212,58 @@ public final class MediaClient {
                 credential);
     }
 
+    /**
+     * Reads one object of the named image variant by its path relative to the variant, such as
+     * {@code default.jpg}. The relative path keeps the file extension, which is part of the object's
+     * name rather than a cosmetic suffix.
+     */
+    public DownloadedImage readVariantFile(
+            String uploadKey,
+            String transformation,
+            String version,
+            String relativePath
+    ) {
+        return readVariantFile(uploadKey, transformation, version, relativePath, null);
+    }
+
+    /** Reads one object of the named image variant, optionally with the credential of a private upload. */
+    public DownloadedImage readVariantFile(
+            String uploadKey,
+            String transformation,
+            String version,
+            String relativePath,
+            @Nullable DownloadCredential credential
+    ) {
+        return read("/api/get/image/%s/%s/%s/%s".formatted(uploadKey, transformation, version, relativePath),
+                credential);
+    }
+
+    /**
+     * Reads one object of the named video variant by its path relative to the variant, such as
+     * {@code var-1080p/index.m3u8} or {@code var-1080p/segment-0.m4s}. An HLS player resolves those
+     * paths relative to the URL of the master playlist.
+     */
+    public DownloadedImage readVideoVariantFile(
+            String uploadKey,
+            String transformation,
+            String version,
+            String relativePath
+    ) {
+        return readVideoVariantFile(uploadKey, transformation, version, relativePath, null);
+    }
+
+    /** Reads one object of the named video variant, optionally with the credential of a private upload. */
+    public DownloadedImage readVideoVariantFile(
+            String uploadKey,
+            String transformation,
+            String version,
+            String relativePath,
+            @Nullable DownloadCredential credential
+    ) {
+        return read("/api/get/video/%s/%s/%s/%s".formatted(uploadKey, transformation, version, relativePath),
+                credential);
+    }
+
     /** Polls the status of the key's active upload attempt. */
     public UploadStatus uploadStatus(String uploadKey) {
         return restClient.get()

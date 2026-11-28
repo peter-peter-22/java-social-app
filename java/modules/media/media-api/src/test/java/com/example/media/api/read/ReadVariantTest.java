@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ReadVariantTest {
@@ -73,6 +74,47 @@ class ReadVariantTest {
         assertThat(file.content()).isSameAs(content);
         assertThat(file.visibility()).isEqualTo(UploadVisibility.PUBLIC);
         verify(objectStore).get(new ObjectRef("eu-west", "uploads", ASSET_ID.value() + "/profile_webp"));
+    }
+
+    @Test
+    void deliversAnObjectOfTheVariantByItsRelativePath() {
+        var hlsAsset = new Asset(ASSET_ID, new AssetPlacement("eu-west", "uploads"),
+                AssetStatus.READY, AssetDeliveryProtocol.HLS_CMAF, "application/vnd.apple.mpegurl",
+                "master.m3u8", "m3u8", true, 9,
+                List.of("master.m3u8", "var-1080p/index.m3u8", "var-1080p/segment-0.m4s"),
+                null, null, Instant.now());
+        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
+        when(uploadRegistry.findVariant(KEY, "hls")).thenReturn(Optional.of(new Variant(
+                new VariantId(new UploadId(UUID.randomUUID()), new NamedTransformationId(UUID.randomUUID())),
+                new TransformationVersionId(UUID.randomUUID()),
+                ASSET_ID,
+                Instant.now())));
+        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(hlsAsset));
+        var content = new ByteArrayInputStream(new byte[3]);
+        when(objectStore.get(any())).thenReturn(content);
+
+        var file = useCase.readFile(KEY, "hls", null, "var-1080p/index.m3u8", null);
+
+        assertThat(file.contentType()).isEqualTo("application/vnd.apple.mpegurl");
+        assertThat(file.fileName()).isEqualTo("index.m3u8");
+        assertThat(file.content()).isSameAs(content);
+        assertThat(file.visibility()).isEqualTo(UploadVisibility.PUBLIC);
+        verify(objectStore).get(new ObjectRef("eu-west", "uploads", ASSET_ID.value() + "/var-1080p/index_m3u8"));
+    }
+
+    @Test
+    void anObjectThatTheVariantDidNotRegisterIsNotFound() {
+        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
+        when(uploadRegistry.findVariant(KEY, "profile")).thenReturn(Optional.of(new Variant(
+                new VariantId(new UploadId(UUID.randomUUID()), new NamedTransformationId(UUID.randomUUID())),
+                new TransformationVersionId(UUID.randomUUID()),
+                ASSET_ID,
+                Instant.now())));
+        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
+
+        assertThatThrownBy(() -> useCase.readFile(KEY, "profile", null, "missing.webp", null))
+                .isInstanceOf(VariantNotFoundException.class);
+        verifyNoInteractions(objectStore);
     }
 
     @Test

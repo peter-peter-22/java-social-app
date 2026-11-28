@@ -95,13 +95,15 @@ The video output is locked the same way by `VideoProcessorTest` in the `video-wo
 ## Future work (planned, not built)
 
 Leave room for, but do not build yet: periodic cleanup, on-demand transformations, completion
-webhooks, the video HLS read route, and the full CDN. A new media kind is another deployable that
-selects a `WorkerMedia` constant and supplies its processing adapter.
+webhooks, and the full CDN. A new media kind is another deployable that selects a `WorkerMedia`
+constant and supplies its processing adapter.
 
-The video HLS read route is deferred because the read path streams the asset's entry point only: an
-HLS asset is a playlist plus its segments, so it needs a route for every object before the edge can
-serve it. Until then video reads go to the API (`/api/get/video/...`) and the `/cdn/` edge route
-covers image reads only.
+The API reads every object of a variant: a variant object is addressed by its path relative to the
+variant (`/api/get/{image|video}/{uploadKey}/{transformation}/{version}/{relativePath}`), so an HLS
+player can fetch the master playlist, the track playlists, and the segments from the one URL path.
+The `/cdn/` edge still covers image entry points only: it proxies to `/api/get/image/`, and its
+token verifier reads the version from the last path segment, which a nested object path does not
+carry. Until the edge learns both, video and nested-object reads go to the API directly.
 
 The full CDN is deferred in two independent steps:
 
