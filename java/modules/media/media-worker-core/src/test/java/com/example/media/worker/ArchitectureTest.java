@@ -30,5 +30,5 @@ class ArchitectureTest {
                     "com.example.media.registry..",
                     "com.example.media.api..",
                     "com.example.media.imageworker..",
-                    "com.example.media.video_worker..");
+                    "com.example.media.videoworker..");
 }
