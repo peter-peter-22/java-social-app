@@ -28,7 +28,7 @@ The execution of the steps is not ordered, the order is depending on which one i
 
 - [x] Re-read and merge the completed upload-authorization and testing plans into the documentation.
 
-- [ ] Validate the whole upload code now that the upload authentication is complete.
+- [x] Validate the whole upload code now that the upload authentication is complete.
 
 - [ ] Plan the complete project shape and conventions (API gateway setup, openAPI, user authentication, conventions, observability) after the media service is and a baseline post service is ready.
 
@@ -42,9 +42,11 @@ The execution of the steps is not ordered, the order is depending on which one i
 
 - [ ] Revise the water-falling database queries and transformations in the media service. 
 
-- [ ] Edit the null safety rule. Nullmarked → package-info
+- [x] Edit the null safety rule. Nullmarked → package-info
 
 - [x] In `CompleteImageUpload.registerResultAsset` the delivery protocol is hard-coded. For an image, this works, but a video can use `VIDEO` and `HLS_CMAF`. The delivery protocol is now derived from the resolved encoding (`AssetDeliveryProtocol.of`) in `CompleteMediaUpload`.
+
+- [ ] Revise the code when all functions of the media cloud are ready. Risky parts: arch unit tests, download authentication, upload authentication.
 
 - The CDN caching, authentication and other details are deferred until a test build can be deployed on a real server provider and the CDN service is chosen. The current decision about the CDN will might be overwritten. The current nginx HMAC authentication is considered as a proof-of-concept prototype.
 
