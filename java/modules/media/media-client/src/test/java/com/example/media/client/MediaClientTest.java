@@ -85,30 +85,30 @@ class MediaClientTest {
     /** The video reads address the video URL space and stream the stored file back. */
     @Test
     void readsAVideoOriginalAndVariant() {
-        server.expect(requestTo("http://api.test/api/get/video/clip.mp4"))
+        server.expect(requestTo("http://api.test/api/get/video/clip/1.mp4"))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(new byte[]{5}, MediaType.parseMediaType("video/mp4"))
                         .header("Content-Disposition", "inline; filename=\"result.mp4\""));
-        server.expect(requestTo("http://api.test/api/get/video/clip/preview.mp4"))
+        server.expect(requestTo("http://api.test/api/get/video/clip/preview/1.mp4"))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(new byte[]{6}, MediaType.parseMediaType("video/mp4")));
 
-        var original = client.readVideo("clip", "mp4");
+        var original = client.readVideo("clip", "mp4", "1");
         assertThat(original.contentType()).isEqualTo("video/mp4");
         assertThat(original.fileName()).isEqualTo("result.mp4");
 
-        assertThat(client.readVideoVariant("clip", "preview", "mp4").content()).isEqualTo(new byte[]{6});
+        assertThat(client.readVideoVariant("clip", "preview", "mp4", "1").content()).isEqualTo(new byte[]{6});
         server.verify();
     }
 
     @Test
     void readsTheOriginal() {
-        server.expect(requestTo("http://api.test/api/get/image/cover.jpg"))
+        server.expect(requestTo("http://api.test/api/get/image/cover/123.jpg"))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(new byte[]{9, 9}, MediaType.parseMediaType("image/webp"))
                         .header("Content-Disposition", "inline; filename=\"cover.jpg\""));
 
-        var image = client.readOriginal("cover", "jpg");
+        var image = client.readOriginal("cover", "jpg", "123");
 
         assertThat(image.contentType()).isEqualTo("image/webp");
         assertThat(image.fileName()).isEqualTo("cover.jpg");
@@ -118,11 +118,11 @@ class MediaClientTest {
 
     @Test
     void readsTheVariant() {
-        server.expect(requestTo("http://api.test/api/get/image/cover/profile.webp"))
+        server.expect(requestTo("http://api.test/api/get/image/cover/profile/123.webp"))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(new byte[]{7}, MediaType.parseMediaType("image/webp")));
 
-        var image = client.readVariant("cover", "profile", "webp");
+        var image = client.readVariant("cover", "profile", "webp", "123");
 
         assertThat(image.contentType()).isEqualTo("image/webp");
         assertThat(image.content()).isEqualTo(new byte[]{7});
@@ -147,7 +147,7 @@ class MediaClientTest {
 
     @Test
     void readsAPrivateOriginalWithAVersionAndCredential() {
-        server.expect(requestTo("http://api.test/api/get/image/cover.jpg?v=123&e=1790000000&s=sig&k=k1"))
+        server.expect(requestTo("http://api.test/api/get/image/cover/123.jpg?e=1790000000&s=sig&k=k1"))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(new byte[]{9}, MediaType.parseMediaType("image/webp")));
 
@@ -160,7 +160,7 @@ class MediaClientTest {
 
     @Test
     void readsAPrivateVariantWithAVersionAndCredential() {
-        server.expect(requestTo("http://api.test/api/get/image/cover/profile.jpg?v=123&e=1790000000&s=sig&k=k1"))
+        server.expect(requestTo("http://api.test/api/get/image/cover/profile/123.jpg?e=1790000000&s=sig&k=k1"))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(new byte[]{7}, MediaType.parseMediaType("image/jpeg")));
 
@@ -173,10 +173,10 @@ class MediaClientTest {
 
     @Test
     void aMissingUploadThrows() {
-        server.expect(requestTo("http://api.test/api/get/image/missing.jpg"))
+        server.expect(requestTo("http://api.test/api/get/image/missing/123.jpg"))
                 .andRespond(withStatus(HttpStatus.NOT_FOUND));
 
-        assertThatThrownBy(() -> client.readOriginal("missing", "jpg"))
+        assertThatThrownBy(() -> client.readOriginal("missing", "jpg", "123"))
                 .isInstanceOf(RestClientResponseException.class);
         server.verify();
     }

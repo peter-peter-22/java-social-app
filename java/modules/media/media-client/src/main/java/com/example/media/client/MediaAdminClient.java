@@ -76,7 +76,8 @@ public final class MediaAdminClient {
 
     /**
      * An issued download permission: the signed token for one private upload version, together with
-     * the {@code v}, {@code e}, {@code s}, and {@code k} query parameters of a read URL.
+     * the version path segment and the {@code e}, {@code s}, and {@code k} query parameters of a read
+     * URL.
      */
     public record IssuedDownloadPermission(
             String uploadKey,

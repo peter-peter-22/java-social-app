@@ -56,10 +56,10 @@ dead-lettered command marks the attempt failed.
 An upload is `PUBLIC` or `PRIVATE`; the visibility is chosen by the upload permission and stored on
 the attempt and the finalized upload. The upload key is restricted to `[A-Za-z0-9_-]{1,100}`, so it
 is one unambiguous URL segment and one unambiguous HMAC input. Read URLs carry the upload's cache
-version (`upload.createdAt.toEpochMilli()` as a decimal string, `v`): a public read ignores it and
-serves anyone, and a private read requires it together with the signed download token. A replaced
-upload gets a new `createdAt`, so its URLs change and caches miss; a replace must therefore create a
-new upload row, never mutate the old one in place.
+version (`upload.createdAt.toEpochMilli()` as a decimal string) as the last path segment before the
+cosmetic extension: a public read ignores it and serves anyone, and a private read requires it
+together with the signed download token. A replaced upload gets a new `createdAt`, so its URLs change
+and caches miss; a replace must therefore create a new upload row, never mutate the old one in place.
 
 The private-read token is stateless: base64url HMAC-SHA256 over `"m1\nread\n" + keyId + "\n" +
 uploadKey + "\n" + version + "\n" + expires` (`DownloadTokenService` issues and verifies it; the
@@ -102,9 +102,9 @@ The full CDN is deferred in two independent steps:
 
 - Edge caching needs authorization before the cache lookup: an `auth_request` (or an always-token
   private location) answers 204 for public uploads and valid private tokens and 403 otherwise, the
-  cache key is `$uri$arg_v` (never `e`, `s`, or `k`), and a token-less private request must never
-  reach the cache. Until then the edge proxies every read and browser caching works through the API
-  headers.
+  cache key is `$uri` (the version is part of it; never the query with `e`, `s`, or `k`), and a
+  token-less private request must never reach the cache. Until then the edge proxies every read and
+  browser caching works through the API headers.
 - Direct Minio proxying needs an upload-key → asset-prefix/variant resolver at the edge, a credential
   for Minio or the resolver served through `auth_request`, private-cache isolation, and regional
   routing and replication. The API would stay authoritative for visibility and the current version.

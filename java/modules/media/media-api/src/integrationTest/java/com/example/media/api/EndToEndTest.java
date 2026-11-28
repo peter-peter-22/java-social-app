@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -113,7 +114,7 @@ public class EndToEndTest {
         // A blocking upload is finalized, so the response exposes its read cache version.
         assertThat(result.version()).isNotNull();
 
-        assertReadable(uploadKey);
+        assertReadable(uploadKey, versionOf(result));
     }
 
     /** The same upload over the queue: the API accepts it immediately and the worker finalizes it. */
@@ -134,9 +135,10 @@ public class EndToEndTest {
                 () -> "the async attempt of " + uploadKey + " ended in " + status(uploadKey));
 
         // Once the attempt is successful, the status exposes the finalized upload's version.
-        assertThat(client.uploadStatus(uploadKey).version()).isNotNull();
+        var version = client.uploadStatus(uploadKey).version();
+        assertThat(version).isNotNull();
 
-        assertReadable(uploadKey);
+        assertReadable(uploadKey, Objects.requireNonNull(version));
     }
 
     // ---- Video ----
@@ -155,7 +157,7 @@ public class EndToEndTest {
         assertThat(result.async()).isFalse();
         assertThat(result.version()).isNotNull();
 
-        assertVideoReadable(uploadKey);
+        assertVideoReadable(uploadKey, versionOf(result));
     }
 
     /** The same video upload over the queue: the video worker finalizes it and calls back. */
@@ -175,8 +177,9 @@ public class EndToEndTest {
         awaitUntil(() -> status(uploadKey) == UploadAttemptStatus.SUCCESS, Duration.ofSeconds(180),
                 () -> "the async video attempt of " + uploadKey + " ended in " + status(uploadKey));
 
-        assertThat(client.uploadStatus(uploadKey).version()).isNotNull();
-        assertVideoReadable(uploadKey);
+        var version = client.uploadStatus(uploadKey).version();
+        assertThat(version).isNotNull();
+        assertVideoReadable(uploadKey, Objects.requireNonNull(version));
     }
 
     /** The video failure lock: a non-video source fails in the worker and the attempt is failed. */
@@ -295,10 +298,10 @@ public class EndToEndTest {
     void privateReadsWithAndWithoutADownloadToken() throws Exception {
         registerTransformations();
         var uploadKey = "test" + UUID.randomUUID();
-        uploadPrivateBlocking(uploadKey);
+        var upload = uploadPrivateBlocking(uploadKey);
 
         // Without a token the private upload is closed.
-        assertForbidden(() -> client.readOriginal(uploadKey, "jpg"));
+        assertForbidden(() -> client.readOriginal(uploadKey, "jpg", versionOf(upload)));
 
         // With a valid token the original and the named variant both open.
         var token = downloadToken(uploadKey, 600);
@@ -343,7 +346,7 @@ public class EndToEndTest {
 
         // The token is minted for key A; it must not open key B even with B's correct version.
         var token = downloadToken(keyA, 600);
-        assertForbidden(() -> client.readOriginal(keyB, "jpg", uploadB.version(), credential(token)));
+        assertForbidden(() -> client.readOriginal(keyB, "jpg", versionOf(uploadB), credential(token)));
     }
 
     /** A token bound to one version cannot read another: the version is part of the signature. */
@@ -368,11 +371,12 @@ public class EndToEndTest {
         var uploadKey = "test" + UUID.randomUUID();
         var upload = uploadPrivateBlocking(uploadKey);
 
-        var token = previousKeyToken(uploadKey, upload.version(), 600);
+        var token = previousKeyToken(uploadKey, versionOf(upload), 600);
 
         assertThat(client.readOriginal(uploadKey, "jpg", token.version(), credential(token)).content())
                 .isNotEmpty();
-        assertThat(cdnContent("/cdn/%s.jpg%s".formatted(uploadKey, cdnQuery(token)))).isNotEmpty();
+        assertThat(cdnContent("/cdn/%s/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(token))))
+                .isNotEmpty();
     }
 
     // ---- The nginx edge (download token verification) ----
@@ -382,10 +386,11 @@ public class EndToEndTest {
     void theCdnServesAPublicUploadWithoutAToken() throws Exception {
         registerTransformations();
         var uploadKey = "test" + UUID.randomUUID();
-        uploadBlocking(uploadKey, UploadVisibility.PUBLIC);
+        var upload = uploadBlocking(uploadKey, UploadVisibility.PUBLIC);
+        var version = versionOf(upload);
 
-        assertThat(cdnContent("/cdn/%s.jpg".formatted(uploadKey))).isNotEmpty();
-        assertThat(cdnContent("/cdn/%s/profile.jpg".formatted(uploadKey))).isNotEmpty();
+        assertThat(cdnContent("/cdn/%s/%s.jpg".formatted(uploadKey, version))).isNotEmpty();
+        assertThat(cdnContent("/cdn/%s/profile/%s.jpg".formatted(uploadKey, version))).isNotEmpty();
     }
 
     /** The edge verifies the token and proxies the read; one token opens the original and the variant. */
@@ -397,8 +402,10 @@ public class EndToEndTest {
 
         var token = downloadToken(uploadKey, 600);
         assertThat(token.version()).isEqualTo(upload.version());
-        assertThat(cdnContent("/cdn/%s.jpg%s".formatted(uploadKey, cdnQuery(token)))).isNotEmpty();
-        assertThat(cdnContent("/cdn/%s/profile.jpg%s".formatted(uploadKey, cdnQuery(token)))).isNotEmpty();
+        assertThat(cdnContent("/cdn/%s/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(token))))
+                .isNotEmpty();
+        assertThat(cdnContent("/cdn/%s/profile/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(token))))
+                .isNotEmpty();
     }
 
     /** The edge passes a token-less request through, and the API (the authority) closes the private read. */
@@ -406,20 +413,20 @@ public class EndToEndTest {
     void theCdnRejectsAPrivateReadWithoutAToken() throws Exception {
         registerTransformations();
         var uploadKey = "test" + UUID.randomUUID();
-        uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
+        var upload = uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
 
-        assertCdnForbidden("/cdn/%s.jpg".formatted(uploadKey));
+        assertCdnForbidden("/cdn/%s/%s.jpg".formatted(uploadKey, versionOf(upload)));
     }
 
     @Test
     void theCdnRejectsAnIncompleteToken() throws Exception {
         registerTransformations();
         var uploadKey = "test" + UUID.randomUUID();
-        uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
+        var upload = uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
 
         // A signature without the other parameters is never a token: the edge rejects it as partial.
         var token = downloadToken(uploadKey, 600);
-        assertCdnForbidden("/cdn/%s.jpg?s=%s".formatted(uploadKey, token.signature()));
+        assertCdnForbidden("/cdn/%s/%s.jpg?s=%s".formatted(uploadKey, versionOf(upload), token.signature()));
     }
 
     @Test
@@ -432,7 +439,7 @@ public class EndToEndTest {
         var token = downloadToken(uploadKey, 1);
         Thread.sleep(1500);
 
-        assertCdnForbidden("/cdn/%s.jpg%s".formatted(uploadKey, cdnQuery(token)));
+        assertCdnForbidden("/cdn/%s/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(token)));
     }
 
     @Test
@@ -445,7 +452,7 @@ public class EndToEndTest {
         var tampered = new MediaAdminClient.IssuedDownloadPermission(
                 token.uploadKey(), token.version(), token.expiresAt(), token.expires(),
                 tamper(token.signature()), token.keyId(), token.pathPrefix());
-        assertCdnForbidden("/cdn/%s.jpg%s".formatted(uploadKey, cdnQuery(tampered)));
+        assertCdnForbidden("/cdn/%s/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(tampered)));
     }
 
     /** The signature covers the upload key, so a token for key A cannot read key B at the edge. */
@@ -458,7 +465,7 @@ public class EndToEndTest {
         uploadBlocking(keyB, UploadVisibility.PRIVATE);
 
         var token = downloadToken(keyA, 600);
-        assertCdnForbidden("/cdn/%s.jpg%s".formatted(keyB, cdnQuery(token)));
+        assertCdnForbidden("/cdn/%s/%s.jpg%s".formatted(keyB, token.version(), cdnQuery(token)));
     }
 
     /** The signature covers the version, so a token for one version cannot cover another at the edge. */
@@ -469,8 +476,7 @@ public class EndToEndTest {
         uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
 
         var token = downloadToken(uploadKey, 600);
-        assertCdnForbidden("/cdn/%s.jpg?v=%s&e=%d&s=%s&k=%s".formatted(
-                uploadKey, "999999999", token.expires(), token.signature(), token.keyId()));
+        assertCdnForbidden("/cdn/%s/%s.jpg%s".formatted(uploadKey, "999999999", cdnQuery(token)));
     }
 
     /** Reads through the nginx edge and returns the body the API served through it. */
@@ -485,10 +491,9 @@ public class EndToEndTest {
                         failure -> assertThat(failure.getStatusCode().value()).isEqualTo(403));
     }
 
-    /** The {@code v}, {@code e}, {@code s}, {@code k} query string of an issued download token. */
+    /** The {@code e}, {@code s}, {@code k} query string of an issued download token. */
     private static String cdnQuery(MediaAdminClient.IssuedDownloadPermission token) {
-        return "?v=%s&e=%d&s=%s&k=%s".formatted(
-                token.version(), token.expires(), token.signature(), token.keyId());
+        return "?e=%d&s=%s&k=%s".formatted(token.expires(), token.signature(), token.keyId());
     }
 
     /** Flips the first base64url character: the signature stays well-formed but no longer matches. */
@@ -507,6 +512,15 @@ public class EndToEndTest {
     /** Uploads a private image blocking and returns its finalized result, which carries the cache version. */
     private MediaClient.UploadResult uploadPrivateBlocking(String uploadKey) throws Exception {
         return uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
+    }
+
+    /**
+     * The cache version of a finalized upload. A blocking upload and a successful status always
+     * carry it; an async acceptance does not, so the journeys unwrap it at the point of use.
+     */
+    private static String versionOf(MediaClient.UploadResult upload) {
+        return Objects.requireNonNull(upload.version(),
+                "the upload is not finalized, so it carries no cache version");
     }
 
     /** Mints a download token for the upload's current version. */
@@ -552,12 +566,12 @@ public class EndToEndTest {
     }
 
     /** The original was replaced by the incoming webp transformation and the profile variant is a square. */
-    private void assertReadable(String uploadKey) throws IOException {
-        var original = client.readOriginal(uploadKey, "jpg");
+    private void assertReadable(String uploadKey, String version) throws IOException {
+        var original = client.readOriginal(uploadKey, "jpg", version);
         assertThat(original.contentType()).isEqualTo("image/webp");
         assertThat(original.content()).isNotEmpty();
 
-        var variant = client.readVariant(uploadKey, "profile", "jpg");
+        var variant = client.readVariant(uploadKey, "profile", "jpg", version);
         assertThat(variant.contentType()).isEqualTo("image/jpeg");
         var decoded = ImageIO.read(new ByteArrayInputStream(variant.content()));
         assertThat(decoded).isNotNull();
@@ -566,12 +580,12 @@ public class EndToEndTest {
     }
 
     /** The video upload is an MP4 that is readable as the original and as the preview variant. */
-    private void assertVideoReadable(String uploadKey) {
-        var original = client.readVideo(uploadKey, "mp4");
+    private void assertVideoReadable(String uploadKey, String version) {
+        var original = client.readVideo(uploadKey, "mp4", version);
         assertThat(original.contentType()).isEqualTo("video/mp4");
         assertThat(original.content()).isNotEmpty();
 
-        var variant = client.readVideoVariant(uploadKey, "preview", "mp4");
+        var variant = client.readVideoVariant(uploadKey, "preview", "mp4", version);
         assertThat(variant.contentType()).isEqualTo("video/mp4");
         assertThat(variant.content()).isNotEmpty();
     }

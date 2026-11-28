@@ -14,8 +14,10 @@
 // seconds past its expiry at the issuer is not rejected by a verifier whose clock runs ahead.
 //
 // A read without any token parameter is passed through: the API serves a public upload and rejects
-// a private one with 403. A partial token (some but not all of v, e, s, k) is always invalid and is
+// a private one with 403. A partial token (some but not all of e, s, k) is always invalid and is
 // rejected here, so the edge and the API cannot disagree about which parameters make up a token.
+// The upload version is not a parameter: it is the file name stem of the last path segment of the
+// read URL, and it is signed just like before.
 
 import crypto from 'crypto';
 
@@ -36,18 +38,22 @@ function authorize(r) {
     const uploadKey = match[1];
 
     // r.args yields an array for a repeated parameter, which is never a token.
-    const values = [r.args.v, r.args.e, r.args.s, r.args.k];
+    const values = [r.args.e, r.args.s, r.args.k];
     if (values.every(value => value === undefined))
         return;
     if (!values.every(value => typeof value === 'string')) {
         reject(r, 'the download token of ' + uploadKey + ' is incomplete');
         return;
     }
-    // njs does not support destructuring assignment, so the four parameters are read by index.
-    const version = values[0];
-    const expires = values[1];
-    const signature = values[2];
-    const keyId = values[3];
+    const version = readVersion(r.uri);
+    if (version === '') {
+        reject(r, 'the request path of ' + uploadKey + ' carries no upload version');
+        return;
+    }
+    // njs does not support destructuring assignment, so the three parameters are read by index.
+    const expires = values[0];
+    const signature = values[1];
+    const keyId = values[2];
 
     if (!/^[0-9]{1,18}$/.test(expires)) {
         reject(r, 'the expiry of the download token of ' + uploadKey + ' is not epoch seconds');
@@ -67,6 +73,21 @@ function authorize(r) {
         reject(r, 'the download token of ' + uploadKey + ' is expired');
         return;
     }
+}
+
+/**
+ * The signed version of a read path: the file name stem of its last path segment. Both read shapes
+ * end with {version}.{extension}:
+ *
+ *   /cdn/{uploadKey}/{version}.{extension}
+ *   /cdn/{uploadKey}/{transformation}/{version}.{extension}
+ *
+ * An empty string means the path carries no version segment, which no token can authorize.
+ */
+function readVersion(uri) {
+    const lastSegment = uri.substring(uri.lastIndexOf('/') + 1);
+    const dot = lastSegment.indexOf('.');
+    return dot <= 0 ? '' : lastSegment.substring(0, dot);
 }
 
 /**

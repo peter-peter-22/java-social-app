@@ -26,12 +26,13 @@ import org.springframework.web.bind.annotation.RestController;
  * `image` and `video` segments are separate URL spaces so a client (and the edge) can tell the
  * media kinds apart, while the read use cases stay media-agnostic.
  *
- * <p>The {@code v}, {@code e}, {@code s}, and {@code k} query parameters carry the cache version
- * and the download credential. A public read ignores them and answers with the immutable public
- * cache header; a private read requires a valid credential and answers with the short private cache
- * header. The use case enforces the visibility and version rules. Every media response carries
- * {@code Referrer-Policy: no-referrer}, so a token-bearing URL never leaks through a cross-origin
- * referrer.</p>
+ * <p>The upload's cache version (decimal epoch milliseconds) is the last path segment before the
+ * cosmetic extension, so every read URL of one upload version is immutable. The {@code e},
+ * {@code s}, and {@code k} query parameters carry the download credential. A public read ignores the
+ * credential and answers with the immutable public cache header; a private read requires a valid
+ * credential and answers with the short private cache header. The use case enforces the visibility
+ * and version rules. Every media response carries {@code Referrer-Policy: no-referrer}, so a
+ * token-bearing URL never leaks through a cross-origin referrer.</p>
  */
 @RestController
 @RequestMapping("/api")
@@ -46,13 +47,13 @@ public class MediaReadController {
     private final ReadCacheProperties cacheProperties;
 
     @GetMapping(path = {
-            "/get/image/{uploadKey}.{extension}",
-            "/get/video/{uploadKey}.{extension}"
+            "/get/image/{uploadKey}/{version:[0-9]+}.{extension}",
+            "/get/video/{uploadKey}/{version:[0-9]+}.{extension}"
     })
     ResponseEntity<InputStreamResource> readOriginal(
             @PathVariable String uploadKey,
+            @PathVariable String version,
             @PathVariable String extension,
-            @RequestParam(name = "v", required = false) @Nullable String version,
             @RequestParam(name = "e", required = false) @Nullable Long expires,
             @RequestParam(name = "s", required = false) @Nullable String signature,
             @RequestParam(name = "k", required = false) @Nullable String keyId
@@ -62,14 +63,14 @@ public class MediaReadController {
     }
 
     @GetMapping(path = {
-            "/get/image/{uploadKey}/{transformation}.{extension}",
-            "/get/video/{uploadKey}/{transformation}.{extension}"
+            "/get/image/{uploadKey}/{transformation}/{version:[0-9]+}.{extension}",
+            "/get/video/{uploadKey}/{transformation}/{version:[0-9]+}.{extension}"
     })
     ResponseEntity<InputStreamResource> readVariant(
             @PathVariable String uploadKey,
             @PathVariable String transformation,
+            @PathVariable String version,
             @PathVariable String extension,
-            @RequestParam(name = "v", required = false) @Nullable String version,
             @RequestParam(name = "e", required = false) @Nullable Long expires,
             @RequestParam(name = "s", required = false) @Nullable String signature,
             @RequestParam(name = "k", required = false) @Nullable String keyId

@@ -19,9 +19,9 @@ import java.time.Instant;
  * the body becomes the issuance request and the issued token becomes the response.
  *
  * <p>The endpoint loads the finalized upload, computes its cache version, and returns the signed
- * token together with the query parameters a client needs to read it. The response carries the
- * credential itself, so it is {@code Cache-Control: no-store}. An unknown upload is 404, bad input
- * is 400, an unexpected failure is 500.</p>
+ * token together with the version path segment and the query parameters a client needs to read it.
+ * The response carries the credential itself, so it is {@code Cache-Control: no-store}. An unknown
+ * upload is 404, bad input is 400, an unexpected failure is 500.</p>
  */
 @RestController
 @RequestMapping("/api/admin")

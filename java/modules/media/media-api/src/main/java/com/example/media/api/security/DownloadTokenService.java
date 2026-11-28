@@ -154,8 +154,9 @@ public class DownloadTokenService {
 
     /**
      * An issued download token: the version it is bound to, its expiry as epoch seconds, its
-     * signature, and the signing key id. Together with the upload key these are the {@code v},
-     * {@code e}, {@code s}, and {@code k} query parameters of a read URL.
+     * signature, and the signing key id. The version is the last path segment of a read URL;
+     * together with the upload key, the rest are the {@code e}, {@code s}, and {@code k} query
+     * parameters.
      */
     public record IssuedDownloadToken(String version, long expires, String signature, String keyId) {
     }

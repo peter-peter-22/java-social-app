@@ -63,7 +63,7 @@ class AdminKeyFilterTest {
 
     @Test
     void letsANonAdminRequestThroughWithoutTheKey() throws Exception {
-        var request = new MockHttpServletRequest("GET", "/api/get/image/cover.jpg");
+        var request = new MockHttpServletRequest("GET", "/api/get/image/cover/123.jpg");
 
         filter.doFilter(request, response, chain);
 

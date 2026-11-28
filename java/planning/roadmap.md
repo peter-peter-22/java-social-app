@@ -36,7 +36,7 @@ The execution of the steps is not ordered, the order is depending on which one i
 
 - [ ] Investigate how a realistic modern microservice application works. (How the internal communication works. Edge or cluster deployment? How security and authentication is done?)
 
-- [ ] Add the version number to the media read URL paths, not to the URL query. The cache of the media read URLs should be immutable, so the version must be a part of it. 
+- [x] Add the version number to the media read URL paths, not to the URL query. The cache of the media read URLs should be immutable, so the version must be a part of it. 
 
 - [ ] The image transformation tests are over-complicated. Generating images and checking the colors of the transformations is hard to maintain and extend. A pre-defined image and dimension checks would be more simple.
 

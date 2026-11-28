@@ -27,10 +27,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * The read endpoints only map HTTP: the path and the {@code v}/​{@code e}/​{@code s}/​{@code k}
+ * The read endpoints only map HTTP: the path segments and the {@code e}/​{@code s}/​{@code k}
  * query parameters become the use case's request, and the stored file becomes a streamed response
- * with a cache header chosen by its visibility. A missing upload or variant is 404, bad input is
- * 400, and an unexpected failure is 500.
+ * with a cache header chosen by its visibility. The upload version is a path segment, so a URL is
+ * immutable for one upload version. A missing upload or variant is 404, bad input is 400, and an
+ * unexpected failure is 500.
  */
 @WebMvcTest(MediaReadController.class)
 @EnableConfigurationProperties(ReadCacheProperties.class)
@@ -51,13 +52,15 @@ class MediaReadControllerTest {
                 new StoredFile("image/webp", "original.webp", new ByteArrayInputStream(new byte[3]),
                         UploadVisibility.PUBLIC));
 
-        mockMvc.perform(get("/api/get/image/cover.jpg"))
+        mockMvc.perform(get("/api/get/image/cover/123.jpg"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("image/webp"))
                 .andExpect(header().string("Content-Disposition", "inline; filename=\"original.webp\""))
                 .andExpect(header().string("Cache-Control", "public, max-age=31536000, immutable"))
                 // A token-bearing read URL must not leak through a cross-origin referrer.
                 .andExpect(header().string("Referrer-Policy", "no-referrer"));
+
+        verify(readOriginal).read(new UploadKey("cover"), "123", null);
     }
 
     /** The video URL space maps to the same read use cases; the content type is the asset's. */
@@ -70,12 +73,12 @@ class MediaReadControllerTest {
                 new StoredFile("video/mp4", "preview.mp4", new ByteArrayInputStream(new byte[3]),
                         UploadVisibility.PUBLIC));
 
-        mockMvc.perform(get("/api/get/video/cover.mp4"))
+        mockMvc.perform(get("/api/get/video/cover/123.mp4"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("video/mp4"))
                 .andExpect(header().string("Content-Disposition", "inline; filename=\"result.mp4\""));
 
-        mockMvc.perform(get("/api/get/video/cover/preview.mp4"))
+        mockMvc.perform(get("/api/get/video/cover/preview/123.mp4"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Disposition", "inline; filename=\"preview.mp4\""));
     }
@@ -86,18 +89,18 @@ class MediaReadControllerTest {
                 new StoredFile("image/webp", "original.webp", new ByteArrayInputStream(new byte[3]),
                         UploadVisibility.PRIVATE));
 
-        mockMvc.perform(get("/api/get/image/cover.jpg?v=123&e=1790000000&s=sig&k=k1"))
+        mockMvc.perform(get("/api/get/image/cover/123.jpg?e=1790000000&s=sig&k=k1"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "private, max-age=300"));
     }
 
     @Test
-    void mapsTheQueryParametersToTheUseCaseRequest() throws Exception {
+    void mapsThePathAndQueryParametersToTheUseCaseRequest() throws Exception {
         when(readOriginal.read(any(), any(), any())).thenReturn(
                 new StoredFile("image/webp", "original.webp", new ByteArrayInputStream(new byte[3]),
                         UploadVisibility.PRIVATE));
 
-        mockMvc.perform(get("/api/get/image/cover.jpg?v=123&e=1790000000&s=sig&k=k1"))
+        mockMvc.perform(get("/api/get/image/cover/123.jpg?e=1790000000&s=sig&k=k1"))
                 .andExpect(status().isOk());
 
         verify(readOriginal).read(new UploadKey("cover"), "123",
@@ -110,17 +113,35 @@ class MediaReadControllerTest {
                 new StoredFile("image/webp", "profile.webp", new ByteArrayInputStream(new byte[3]),
                         UploadVisibility.PUBLIC));
 
-        mockMvc.perform(get("/api/get/image/cover/profile.webp"))
+        mockMvc.perform(get("/api/get/image/cover/profile/123.webp"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("image/webp"))
                 .andExpect(header().string("Content-Disposition", "inline; filename=\"profile.webp\""));
+
+        verify(readVariant).read(new UploadKey("cover"), "profile", "123", null);
+    }
+
+    /**
+     * The version is the decimal cache version of the upload, so a path segment that is not numeric
+     * (the old query-only shapes) does not map: it is 404 instead of being read as a version.
+     */
+    @Test
+    void aReadWithoutAVersionPathSegmentIsNotFound() throws Exception {
+        mockMvc.perform(get("/api/get/image/cover.jpg"))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/get/video/clip.mp4"))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/get/image/cover/profile.webp"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void missingUploadIsNotFound() throws Exception {
         when(readOriginal.read(any(), any(), any())).thenThrow(new UploadNotFoundException("missing"));
 
-        mockMvc.perform(get("/api/get/image/missing.jpg"))
+        mockMvc.perform(get("/api/get/image/missing/123.jpg"))
                 .andExpect(status().isNotFound());
     }
 
@@ -128,7 +149,7 @@ class MediaReadControllerTest {
     void missingVariantIsNotFound() throws Exception {
         when(readVariant.read(any(), any(), any(), any())).thenThrow(new VariantNotFoundException("missing"));
 
-        mockMvc.perform(get("/api/get/image/cover/profile1.webp"))
+        mockMvc.perform(get("/api/get/image/cover/profile1/123.webp"))
                 .andExpect(status().isNotFound());
     }
 
@@ -136,7 +157,7 @@ class MediaReadControllerTest {
     void tooLongUploadKeyIsBadRequest() throws Exception {
         var tooLong = "k".repeat(101);
 
-        mockMvc.perform(get("/api/get/image/%s.jpg".formatted(tooLong)))
+        mockMvc.perform(get("/api/get/image/%s/123.jpg".formatted(tooLong)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -144,7 +165,7 @@ class MediaReadControllerTest {
     void unexpectedFailureIsServerError() throws Exception {
         when(readOriginal.read(any(), any(), any())).thenThrow(new RuntimeException("boom"));
 
-        mockMvc.perform(get("/api/get/image/cover.jpg"))
+        mockMvc.perform(get("/api/get/image/cover/123.jpg"))
                 .andExpect(status().isInternalServerError());
     }
 }
