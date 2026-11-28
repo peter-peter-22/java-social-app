@@ -6,14 +6,11 @@ package com.example.media.contract.asset;
  */
 public enum AssetStatus {
     /**
-     * Files can be uploaded to the object store.
-     * The status starts here and cannot be reached again after leaving it.
-     */
-    UPLOADING,
-    /**
-     * The objects of the asset are getting permanent lifespan.
-     * Some objects might already be permanent; the objects must be deleted before deleting the
-     * asset registration. New uploads cannot be made.
+     * The asset row exists, but the upload that owns it has not made its objects permanent yet.
+     * The registration starts here: the worker writes the result objects under the asset id before
+     * the completion inserts them, and the uploaded original gets its row before its object is
+     * written. Some objects might already be permanent; the objects must be deleted before deleting
+     * the asset registration. New uploads cannot be made.
      */
     FINALIZING,
     /**

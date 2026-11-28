@@ -13,9 +13,9 @@ import java.util.Optional;
 public interface AssetStore {
 
     /**
-     * Registers the asset in status {@link AssetStatus#UPLOADING}.
-     * The id must be reserved first, because the asset id is the object prefix and the objects may
-     * already be written when this is called.
+     * Registers the asset in status {@link AssetStatus#FINALIZING}.
+     * The id must be reserved before the objects are written, because the asset id is the object
+     * prefix. The registration is an insert only: an id that is already registered fails.
      */
     Asset registerAsset(NewAsset insert);
 

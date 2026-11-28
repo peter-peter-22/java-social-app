@@ -23,11 +23,12 @@ import java.util.*;
 /**
  * The complete-upload use case: finish one attempt from a worker's result, whatever the media kind.
  *
- * <p>This is the finalize of the upload lifecycle: register the result assets, make the kept
- * objects permanent, and commit one transaction where the assets become ready, the upload and
- * variant rows are inserted, and the attempt becomes successful. If that commit fails, the objects
- * expire and the cleanup rules apply. The blocking upload runs this before it responds; the async
- * completion endpoint runs the same use case.</p>
+ * <p>This is the finalize of the upload lifecycle: register the result assets in the finalizing
+ * state, make the kept objects permanent, and commit one transaction where the assets become ready,
+ * the upload and variant rows are inserted, and the attempt becomes successful. The result rows are
+ * inserted, never reused: an asset id that is already registered is a collision and fails the
+ * completion. If the finalize fails, the objects expire and the cleanup rules apply. The blocking
+ * upload runs this before it responds; the async completion endpoint runs the same use case.</p>
  *
  * <p>The plan is rebuilt from the attempt row: the transformation names recorded at start are
  * resolved again and the result outputs are matched to them in the command's order, the incoming
@@ -110,9 +111,10 @@ public class CompleteMediaUpload {
                         "the worker returned an unexpected prefix for asset " + output.assetId().value());
         }
 
-        // The result assets: the successful execution reports their ids and objects. A retried
-        // completion of the same result may already have registered some of them; those rows are
-        // still uploading and identical, so they are reused instead of inserted again.
+        // The result assets: the successful execution reports their ids and objects. The rows are
+        // inserted directly in the finalizing state, because the objects under their prefixes already
+        // exist. An id that is already registered is a collision and fails the completion; an
+        // existing asset is never reused or modified.
         for (int i = 0; i < result.outputs().size(); i++)
             registerResultAsset(
                     placement,
@@ -147,9 +149,10 @@ public class CompleteMediaUpload {
             for (var object : output.objects())
                 keptRefs.add(output.prefix().resolve(object));
 
-        assetStore.setStatus(keptIds, AssetStatus.FINALIZING);
-        // Making the kept objects permanent proves that they still exist: the tag write fails on a
-        // missing object, so no rows are committed for objects that expired during the upload.
+        // The kept objects already exist under their asset prefixes; removing their expiration is
+        // the existence check, so a file that expired during the upload fails here. The result
+        // assets were inserted in FINALIZING and the uploaded original is in FINALIZING from its
+        // registration, so the only status change left is the READY update of the final transaction.
         objectStore.setLifetime(keptRefs, ObjectLifetime.PERMANENT);
 
         return transactions.execute(_ -> {
@@ -188,52 +191,27 @@ public class CompleteMediaUpload {
     }
 
     /**
-     * Registers one result asset, or reuses an identical row left by an earlier attempt at the same
-     * completion. A row with a different shape is an error: assets are immutable and two executions
-     * must never share an identity.
+     * Registers one result asset in {@link AssetStatus#FINALIZING}: the worker already wrote the
+     * objects under the asset's prefix, so only the make-permanent step is left. The registration is
+     * an insert; an id that is already registered is a collision and fails the completion instead of
+     * reusing the existing row.
      */
     private void registerResultAsset(
             AssetPlacement placement,
             CompletedOutput<?> output,
             AssetDeliveryProtocol deliveryProtocol
     ) {
-        var existing = assetStore.findAsset(output.assetId()).orElse(null);
-        if (existing == null) {
-            assetStore.registerAsset(new NewAsset(
-                    output.assetId(),
-                    placement,
-                    deliveryProtocol,
-                    output.contentType(),
-                    output.entryPoint(),
-                    extensionOf(output.entryPoint()),
-                    output.objects().size() > 1,
-                    output.bytes(),
-                    output.objects()));
-            attachMetadata(output.assetId(), output.metadata());
-            return;
-        }
-        if (!matchesUploadingAsset(existing, placement, output, deliveryProtocol))
-            throw new IllegalStateException(
-                    "the asset " + output.assetId().value() + " already exists with different content");
-        if (existing.image() == null && existing.video() == null)
-            attachMetadata(output.assetId(), output.metadata());
-    }
-
-    private static boolean matchesUploadingAsset(
-            Asset asset,
-            AssetPlacement placement,
-            CompletedOutput<?> output,
-            AssetDeliveryProtocol deliveryProtocol
-    ) {
-        return asset.status() == AssetStatus.UPLOADING
-                && asset.placement().equals(placement)
-                && asset.deliveryProtocol() == deliveryProtocol
-                && asset.contentType().equals(output.contentType())
-                && asset.entryPoint().equals(output.entryPoint())
-                && Objects.equals(asset.extension(), extensionOf(output.entryPoint()))
-                && asset.directory() == (output.objects().size() > 1)
-                && asset.bytes() == output.bytes()
-                && asset.objects().equals(output.objects());
+        assetStore.registerAsset(new NewAsset(
+                output.assetId(),
+                placement,
+                deliveryProtocol,
+                output.contentType(),
+                output.entryPoint(),
+                extensionOf(output.entryPoint()),
+                output.objects().size() > 1,
+                output.bytes(),
+                output.objects()));
+        attachMetadata(output.assetId(), output.metadata());
     }
 
     /** Attaches the worker's metadata to the asset row of its media kind. */

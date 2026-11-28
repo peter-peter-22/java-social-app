@@ -31,7 +31,7 @@ class AssetTest {
     void copiesTheObjectList() {
         var objects = new ArrayList<>(List.of("original.jpg"));
         var asset = new Asset(
-                AssetId.generate(), PLACEMENT, AssetStatus.UPLOADING, AssetDeliveryProtocol.IMAGE,
+                AssetId.generate(), PLACEMENT, AssetStatus.FINALIZING, AssetDeliveryProtocol.IMAGE,
                 "image/jpeg", "original.jpg", "jpg", false, 10, objects, null, null, Instant.now());
 
         objects.add("smuggled.jpg");
@@ -63,7 +63,7 @@ class AssetTest {
     void prefixUsesTheAssetId() {
         var id = AssetId.generate();
         var asset = new Asset(
-                id, PLACEMENT, AssetStatus.UPLOADING, AssetDeliveryProtocol.IMAGE,
+                id, PLACEMENT, AssetStatus.FINALIZING, AssetDeliveryProtocol.IMAGE,
                 "image/jpeg", "original.jpg", "jpg", false, 10, List.of("original.jpg"),
                 new ImageMetadata(100, 50), null, Instant.now());
 

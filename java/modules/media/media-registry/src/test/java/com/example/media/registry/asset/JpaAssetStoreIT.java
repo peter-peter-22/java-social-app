@@ -19,13 +19,13 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
     private ImageMetadataCrudRepository imageMetadataCrudRepository;
 
     @Test
-    void registersTheAssetInUploadingStatus() {
+    void registersTheAssetInFinalizingStatus() {
         var id = AssetId.generate();
 
         var asset = assetStore.registerAsset(newAsset(id));
 
         assertThat(asset.id()).isEqualTo(id);
-        assertThat(asset.status()).isEqualTo(AssetStatus.UPLOADING);
+        assertThat(asset.status()).isEqualTo(AssetStatus.FINALIZING);
         assertThat(asset.placement()).isEqualTo(new AssetPlacement("eu-central-1", "uploads"));
         assertThat(asset.deliveryProtocol()).isEqualTo(AssetDeliveryProtocol.IMAGE);
         assertThat(asset.contentType()).isEqualTo("image/jpeg");

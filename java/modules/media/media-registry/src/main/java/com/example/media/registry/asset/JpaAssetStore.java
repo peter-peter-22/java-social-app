@@ -28,7 +28,8 @@ public class JpaAssetStore implements AssetStore {
     @Transactional
     public Asset registerAsset(NewAsset insert) {
         // The caller reserved the id because it is the object prefix, so it is assigned and not
-        // generated here; the objects may already be written at this point.
+        // generated here. The row starts finalizing: the upload that owns it has not made the
+        // objects permanent yet.
         var entity = AssetEntity.builder()
                 .id(insert.id().value())
                 .homeRegion(insert.placement().homeRegion())
@@ -39,7 +40,7 @@ public class JpaAssetStore implements AssetStore {
                 .contentType(insert.contentType())
                 .bytes(insert.bytes())
                 .deliveryProtocol(insert.deliveryProtocol())
-                .status(AssetStatus.UPLOADING)
+                .status(AssetStatus.FINALIZING)
                 .objects(List.copyOf(insert.objects()))
                 .build();
         entityManager.persist(entity);

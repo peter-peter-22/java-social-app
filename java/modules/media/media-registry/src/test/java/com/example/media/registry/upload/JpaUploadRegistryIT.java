@@ -120,9 +120,9 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
         assertThat(attempt.finishedAt()).isNull();
         assertThat(uploadRegistry.findVariant(fixture.key(), fixture.transformation().name())).isEmpty();
         assertThat(assetStore.findAsset(fixture.originalAssetId()).orElseThrow().status())
-                .isEqualTo(AssetStatus.UPLOADING);
+                .isEqualTo(AssetStatus.FINALIZING);
         assertThat(assetStore.findAsset(fixture.variantAssetId()).orElseThrow().status())
-                .isEqualTo(AssetStatus.UPLOADING);
+                .isEqualTo(AssetStatus.FINALIZING);
     }
 
     @Test
@@ -151,7 +151,7 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
 
         assertThat(uploadRegistry.findUpload(key)).isEmpty();
         assertThat(uploadRegistry.openOrGetProcess(key).uploadId()).isNull();
-        assertThat(assetStore.findAsset(original).orElseThrow().status()).isEqualTo(AssetStatus.UPLOADING);
+        assertThat(assetStore.findAsset(original).orElseThrow().status()).isEqualTo(AssetStatus.FINALIZING);
     }
 
     @Test

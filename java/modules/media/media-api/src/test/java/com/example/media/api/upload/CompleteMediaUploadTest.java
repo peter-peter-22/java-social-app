@@ -19,6 +19,7 @@ import com.example.media.contract.worker.VideoTransformResult;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -69,7 +70,7 @@ class CompleteMediaUploadTest {
         when(transformationCatalog.resolveAll(List.of("optimize"))).thenReturn(List.of(OPTIMIZE));
         when(objectStore.homePlacement()).thenReturn(PLACEMENT);
         when(assetStore.findAsset(ORIGINAL_ID)).thenReturn(Optional.of(new Asset(
-                ORIGINAL_ID, PLACEMENT, AssetStatus.UPLOADING, AssetDeliveryProtocol.IMAGE,
+                ORIGINAL_ID, PLACEMENT, AssetStatus.FINALIZING, AssetDeliveryProtocol.IMAGE,
                 "image/jpeg", "original.jpg", "jpg", false, 3, List.of("original.jpg"),
                 null, null, Instant.now())));
     }
@@ -103,7 +104,6 @@ class CompleteMediaUploadTest {
         var kept = List.of(INCOMING_ID, EAGER_ID);
         var refs = ArgumentCaptor.<List<ObjectRef>>captor();
         InOrder inOrder = inOrder(assetStore, objectStore, uploadRegistry);
-        inOrder.verify(assetStore).setStatus(kept, AssetStatus.FINALIZING);
         inOrder.verify(objectStore).setLifetime(refs.capture(), eq(ObjectLifetime.PERMANENT));
         assertThat(refs.getValue()).containsExactlyInAnyOrder(
                 prefix(INCOMING_ID).resolve("original.webp"),
@@ -123,7 +123,7 @@ class CompleteMediaUploadTest {
                 UploadAttemptStatus.PENDING, Instant.now(), null)));
         when(transformationCatalog.resolveAll(List.of("profile"))).thenReturn(List.of(PROFILE));
         when(objectStore.homePlacement()).thenReturn(PLACEMENT);
-        var originalAsset = new Asset(ORIGINAL_ID, PLACEMENT, AssetStatus.UPLOADING, AssetDeliveryProtocol.IMAGE,
+        var originalAsset = new Asset(ORIGINAL_ID, PLACEMENT, AssetStatus.FINALIZING, AssetDeliveryProtocol.IMAGE,
                 "image/jpeg", "original.jpg", "jpg", false, 3, List.of("original.jpg"), null, null, Instant.now());
         when(assetStore.findAsset(ORIGINAL_ID)).thenReturn(Optional.of(originalAsset));
         var eagerOutput = new CompletedImageOutput(
@@ -137,7 +137,6 @@ class CompleteMediaUploadTest {
         useCase.complete(ATTEMPT_ID, result);
 
         var kept = List.of(ORIGINAL_ID, EAGER_ID);
-        verify(assetStore).setStatus(kept, AssetStatus.FINALIZING);
         verify(assetStore).setStatus(kept, AssetStatus.READY);
         verify(uploadRegistry).registerUpload(new NewUpload(KEY, ATTEMPT_ID, ORIGINAL_ID, UploadVisibility.PUBLIC));
         // the original's registered object becomes permanent along with the variant's
@@ -177,8 +176,12 @@ class CompleteMediaUploadTest {
         verifyNoInteractions(assetStore, objectStore, transformationCatalog);
     }
 
+    /**
+     * An id the registry already knows is a collision, not a retry: the registration is an insert,
+     * so the completion fails and nothing is finalized. The objects stay temporary and expire.
+     */
     @Test
-    void reusesAnIdenticalUploadingAssetWhenTheCompletionIsRetried() {
+    void failsWhenAResultAssetIdIsAlreadyRegistered() {
         stubRegistry();
         var incomingOutput = new CompletedImageOutput(
                 INCOMING_ID, prefix(INCOMING_ID), "original.webp", List.of("original.webp"),
@@ -186,23 +189,17 @@ class CompleteMediaUploadTest {
         var eagerOutput = new CompletedImageOutput(
                 EAGER_ID, prefix(EAGER_ID), "profile.webp", List.of("profile.webp"),
                 20, "image/webp", new ImageMetadata(50, 50));
-        when(assetStore.findAsset(INCOMING_ID)).thenReturn(Optional.of(new Asset(
-                INCOMING_ID, PLACEMENT, AssetStatus.UPLOADING, AssetDeliveryProtocol.IMAGE,
-                "image/webp", "original.webp", "webp", false, 10, List.of("original.webp"),
-                new ImageMetadata(100, 50), null, Instant.now())));
-        when(assetStore.findAsset(EAGER_ID)).thenReturn(Optional.of(new Asset(
-                EAGER_ID, PLACEMENT, AssetStatus.UPLOADING, AssetDeliveryProtocol.IMAGE,
-                "image/webp", "profile.webp", "webp", false, 20, List.of("profile.webp"),
-                new ImageMetadata(50, 50), null, Instant.now())));
         var result = new ImageTransformResult(ATTEMPT_ID, List.of(incomingOutput, eagerOutput), SOURCE_METADATA);
-        var upload = new Upload(
-                new UploadId(UUID.randomUUID()), KEY, INCOMING_ID, UploadVisibility.PUBLIC, Instant.now());
-        when(uploadRegistry.registerUpload(any())).thenReturn(upload);
+        // The registry rejects the insert of an asset id that is already registered.
+        doThrow(new DataIntegrityViolationException("stored_asset_pkey"))
+                .when(assetStore).registerAsset(any());
 
-        useCase.complete(ATTEMPT_ID, result);
-
-        verify(assetStore, never()).registerAsset(any());
-        verify(uploadRegistry).finishAttempt(ATTEMPT_ID, AttemptOutcome.SUCCESS);
+        assertThatThrownBy(() -> useCase.complete(ATTEMPT_ID, result))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        verify(objectStore, never()).setLifetime(any(), any());
+        verify(assetStore, never()).setStatus(any(), any());
+        verify(uploadRegistry, never()).registerUpload(any());
+        verify(uploadRegistry, never()).finishAttempt(any(), any());
     }
 
     @Test
@@ -299,7 +296,7 @@ class CompleteMediaUploadTest {
         when(transformationCatalog.resolveAll(List.of("preview"))).thenReturn(List.of(preview));
         when(objectStore.homePlacement()).thenReturn(PLACEMENT);
         when(assetStore.findAsset(ORIGINAL_ID)).thenReturn(Optional.of(new Asset(
-                ORIGINAL_ID, PLACEMENT, AssetStatus.UPLOADING, AssetDeliveryProtocol.VIDEO,
+                ORIGINAL_ID, PLACEMENT, AssetStatus.FINALIZING, AssetDeliveryProtocol.VIDEO,
                 "video/mp4", "original.mp4", "mp4", false, 3, List.of("original.mp4"),
                 null, null, Instant.now())));
         var output = new CompletedVideoOutput(

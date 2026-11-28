@@ -8,7 +8,7 @@ import java.util.Objects;
 /**
  * The data needed to register an asset.
  * The caller reserves {@link #id} before any object is written, because the id is the object prefix.
- * The status of a new asset is always {@link AssetStatus#UPLOADING}; metadata rows are attached
+ * The status of a new asset is always {@link AssetStatus#FINALIZING}; metadata rows are attached
  * separately through the asset store.
  */
 public record NewAsset(

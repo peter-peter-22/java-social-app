@@ -6,13 +6,14 @@ The goal of the defined upload lifecycle mechanisms is to ensure that there are 
 ## Implementation
 - Overwrite is disabled for all user uploads.
 - All user uploads have a limited lifespan initially.
+- Assets are registered in the finalizing state; there is no uploading state.
 - They are registered to the database before their lifespan becomes permanent.
 - The uploads have a limited max duration.
 - The final upload registration is atomic and cannot overwrite.
 - The upload permissions have a limited use budget.
 - All files and transformations get a unique asset.
 - Every worker execution allocates fresh result asset ids, so a retried transformation never reuses a key.
-- The registered assets are immutable.
+- The registered assets are immutable; a result asset is inserted and never reused or updated.
 - The failed uploads are periodically cleaned up.
 - The existence of the file is proved by removing its expiration, which fails on a missing file.
 - The contents of the asset directories are recorded, other objects cannot be reached from the access methods of this asset.
@@ -29,7 +30,8 @@ The registration of the stored asset remains and the periodic cleanup will delet
 The worker does not interact with the database during the asset id generation, so overlapping ids are possible.
 In this case, the forbidden overwrite policy prevents destructive changes.
 The object expiration prevents permanent orphan objects on failure. 
-The finalization checks if the asset ids are actually valid before removing the expiration.
+The completion registers the result assets by insert, so an id that is already registered fails the upload.
+An existing asset is never reused or modified.
 
 In the worst case, the work fails at the finalization step, meaning that the transformation time and cost is doubled.
 The chance of the overlapping UUIDv4s is excepted to be very small, this probably won't require further optimization.
