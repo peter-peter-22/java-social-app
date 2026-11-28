@@ -46,8 +46,15 @@ The execution of the steps is not ordered, the order is depending on which one i
 
 - [x] In `CompleteImageUpload.registerResultAsset` the delivery protocol is hard-coded. For an image, this works, but a video can use `VIDEO` and `HLS_CMAF`. The delivery protocol is now derived from the resolved encoding (`AssetDeliveryProtocol.of`) in `CompleteMediaUpload`.
 
-- [ ] Revise the code when all functions of the media cloud are ready. Risky parts: arch unit tests, download authentication, upload authentication.
-
+- [ ] Revise the code when all functions except the live steams of the media cloud are ready. (The live streams would depend on faulty logic otherwise.)
+  - Risky parts: 
+    - arch unit tests
+    - download authentication
+    - upload authentication
+    - CDN behavior (maybe this should be just hidden/removed somehow since I cannot verify how the real CDN will work, the updates might be wasted work)
+  - Known issues:
+    - the nginx CDN authentication cannot read relative paths
+    - the content type of the asset registry is served for all objects. the content type should be recorded in the object storage and served from there.
 - The CDN caching, authentication and other details are deferred until a test build can be deployed on a real server provider and the CDN service is chosen. The current decision about the CDN will might be overwritten. The current nginx HMAC authentication is considered as a proof-of-concept prototype.
 
 # Verify the behavior of the used services
