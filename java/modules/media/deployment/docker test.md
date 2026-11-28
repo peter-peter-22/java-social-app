@@ -7,7 +7,7 @@ Gradle root:
 ./gradlew :media-api:integrationTest
 ```
 
-The task builds the image worker's jar and the dev images (`build.bash`: the JDK + libvips worker
+The task builds both worker jars and the dev images (`build.bash`: the JDK + libvips/ffmpeg worker
 image and the nginx edge), the test boots the compose stack with Testcontainers (local compose, the
 same `compose.yaml` the development workflow uses), and drives the API through the `media-client`
 module over HTTP only. The containers are reaped when the test JVM exits. The compose file publishes
@@ -27,7 +27,8 @@ need the native libvips library).
 
 ## Async coverage
 
-The async transformations are tested by the same end-to-end suite: the queue runs in RabbitMQ, the
-API boots in-process on a real port, and the worker calls the completion endpoint back through the
-host gateway (`host.docker.internal`), so the compose file must map the API's port and add the
-`extra_hosts` entry.
+The async transformations are tested by the same end-to-end suite for both media kinds: the queue
+runs in RabbitMQ, the API boots in-process on a real port, and each worker calls the completion
+endpoint back through the host gateway (`host.docker.internal`), so the compose file must map the
+API's port and add the `extra_hosts` entry. The video journeys register an MP4 transformation, upload
+the checked-in fixture blocking and async, and assert the failure journey on a corrupt source.

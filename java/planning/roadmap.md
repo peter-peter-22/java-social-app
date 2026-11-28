@@ -10,7 +10,8 @@ The execution of the steps is not ordered, the order is depending on which one i
 - [ ] Find a reliable cleanup mechanism.
 
 - [ ] Add the video and raw uploads.
-
+  - [x] The video worker (blocking and async, the shared worker runtime, the API's video lifecycle and end-to-end journeys).
+  - [ ] The raw upload kind.
 - [x] Build a minimal functioning media cloud.
 
 - [ ] Test multi region object storage behavior in reproducible integration test.
@@ -43,7 +44,7 @@ The execution of the steps is not ordered, the order is depending on which one i
 
 - [ ] Edit the null safety rule. Nullmarked → package-info
 
-- [ ] In `CompleteImageUpload.registerResultAsset` the delivery protocol is hard-coded. For an image, this works, but a video can use `VIDEO` and `HLS_CMAF`. The delivery protocol should be defined by the encoding of the transformation when registering variants. This must be fixed before the video transformations can work.
+- [x] In `CompleteImageUpload.registerResultAsset` the delivery protocol is hard-coded. For an image, this works, but a video can use `VIDEO` and `HLS_CMAF`. The delivery protocol is now derived from the resolved encoding (`AssetDeliveryProtocol.of`) in `CompleteMediaUpload`.
 
 - The CDN caching, authentication and other details are deferred until a test build can be deployed on a real server provider and the CDN service is chosen. The current decision about the CDN will might be overwritten. The current nginx HMAC authentication is considered as a proof-of-concept prototype.
 

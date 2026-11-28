@@ -8,8 +8,8 @@ import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.PlannedImageOutput;
-import com.example.media.imageworker.completion.ApiCompletionClient;
 import com.example.media.imageworker.transform.TransformImage;
+import com.example.media.worker.spring.ApiCompletionClient;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -30,7 +30,7 @@ import static org.mockito.Mockito.when;
 class ImageTransformListenerTest {
 
     private final TransformImage transformImage = mock();
-    private final ApiCompletionClient completionClient = mock();
+    private final ApiCompletionClient<ImageTransformResult> completionClient = mock();
     private final ImageTransformListener listener = new ImageTransformListener(transformImage, completionClient);
 
     private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());

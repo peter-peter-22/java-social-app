@@ -1,6 +1,7 @@
 package com.example.media.api.web;
 
 import com.example.media.api.upload.StartImageUpload;
+import com.example.media.api.upload.StartMediaUpload;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.MediaType;
@@ -27,12 +28,12 @@ public class ImageUploadController {
     private final StartImageUpload startImageUpload;
 
     @PostMapping(path = "/upload/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    ResponseEntity<ImageUploadResponse> uploadImage(
-            @RequestPart("body") ImageUploadRequest body,
+    ResponseEntity<UploadResponse> uploadImage(
+            @RequestPart("body") UploadRequest body,
             @RequestPart("file") MultipartFile file
     ) throws IOException {
         var result = startImageUpload.start(
-                new StartImageUpload.Request(
+                new StartMediaUpload.Request(
                         body.permission(),
                         body.uploadKey(),
                         body.extension(),
@@ -46,9 +47,9 @@ public class ImageUploadController {
                 file.getContentType());
         if (result.upload() != null)
             return ResponseEntity.ok(
-                    new ImageUploadResponse(result.key().value(), result.upload().createdAt(), false,
+                    new UploadResponse(result.key().value(), result.upload().createdAt(), false,
                             result.upload().version()));
         return ResponseEntity.accepted()
-                .body(new ImageUploadResponse(result.key().value(), result.acceptedAt(), true, null));
+                .body(new UploadResponse(result.key().value(), result.acceptedAt(), true, null));
     }
 }

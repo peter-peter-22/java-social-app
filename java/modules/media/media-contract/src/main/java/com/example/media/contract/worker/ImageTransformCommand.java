@@ -12,7 +12,8 @@ import java.util.Objects;
  * The worker allocates a fresh asset id and prefix for every output on every execution.
  * It deliberately carries no registry entities: the worker does not know the database.
  */
-public record ImageTransformCommand(AttemptId attemptId, ObjectRef source, List<PlannedImageOutput> outputs) {
+public record ImageTransformCommand(AttemptId attemptId, ObjectRef source, List<PlannedImageOutput> outputs)
+        implements TransformCommand<PlannedImageOutput> {
     public ImageTransformCommand {
         Objects.requireNonNull(attemptId, "attemptId");
         Objects.requireNonNull(source, "source");

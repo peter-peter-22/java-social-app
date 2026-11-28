@@ -18,7 +18,7 @@ cd "$DEPLOYMENT_DIR/../../../"
 echo "work directory:"
 pwd
 
-./gradlew --no-daemon :media-api:bootJar :image-worker:bootJar
+./gradlew --no-daemon :media-api:bootJar :image-worker:bootJar :video-worker:bootJar
 
 cd "$DEPLOYMENT_DIR"
 

@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
 public class ImageTransformFailedListener {
     private final FailImageUpload failImageUpload;
 
-    @RabbitListener(queues = MediaQueue.FAILED)
+    @RabbitListener(queues = MediaQueue.IMAGE_FAILED)
     public void onFailed(ImageTransformCommand command) {
         failImageUpload.fail(command.attemptId());
     }

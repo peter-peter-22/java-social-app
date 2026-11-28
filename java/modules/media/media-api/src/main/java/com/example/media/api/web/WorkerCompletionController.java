@@ -1,7 +1,8 @@
 package com.example.media.api.web;
 
-import com.example.media.api.upload.CompleteImageUpload;
+import com.example.media.api.upload.CompleteMediaUpload;
 import com.example.media.contract.worker.ImageTransformResult;
+import com.example.media.contract.worker.VideoTransformResult;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.HttpStatus;
@@ -14,8 +15,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The endpoint the worker calls back with an async result. It only maps HTTP: the result becomes the
- * finalize use case's input, so a duplicate delivery finalizes idempotently on the attempt id.
+ * The endpoint a worker calls back with an async result, one path per media kind. It only maps
+ * HTTP: the result becomes the finalize use case's input, so a duplicate delivery finalizes
+ * idempotently on the attempt id.
  *
  * <p>The answers stop the worker's retries: success (including a duplicate delivery) is 204, a
  * result the attempt can never accept (already failed, or a different attempt) is a 4xx, and an
@@ -26,11 +28,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 @NullMarked
 public class WorkerCompletionController {
-    private final CompleteImageUpload completeImageUpload;
+    private final CompleteMediaUpload completeMediaUpload;
 
     @PostMapping(path = "/completion/image", consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<Void> complete(@RequestBody ImageTransformResult result) {
-        completeImageUpload.complete(result.attemptId(), result);
+    ResponseEntity<Void> completeImage(@RequestBody ImageTransformResult result) {
+        completeMediaUpload.complete(result.attemptId(), result);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(path = "/completion/video", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> completeVideo(@RequestBody VideoTransformResult result) {
+        completeMediaUpload.complete(result.attemptId(), result);
         return ResponseEntity.noContent().build();
     }
 

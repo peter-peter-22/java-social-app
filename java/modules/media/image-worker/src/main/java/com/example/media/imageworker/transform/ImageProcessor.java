@@ -45,14 +45,14 @@ public class ImageProcessor implements ImageProcessing {
      * the prototype.
      */
     @Override
-    public ProcessedFile process(Path source, Path outputDir, ImageTransformationSpec spec) {
-        var result = new AtomicReference<@Nullable ProcessedFile>();
+    public ProcessedFile<ImageMetadata> process(Path source, Path outputDir, ImageTransformationSpec spec) {
+        var result = new AtomicReference<@Nullable ProcessedFile<ImageMetadata>>();
         Vips.run(arena -> {
             VImage image = VImage.newFromFile(arena, source.toAbsolutePath().toString());
             image = applyAspectRatio(image, spec.aspectRatio());
             image = applyLimitResolution(image, spec.limitWidth(), spec.limitHeight());
             var entryPoint = encode(image, outputDir, spec.encoding());
-            result.set(new ProcessedFile(entryPoint, new ImageMetadata(image.getWidth(), image.getHeight())));
+            result.set(new ProcessedFile<>(entryPoint, new ImageMetadata(image.getWidth(), image.getHeight())));
         });
         return Objects.requireNonNull(result.get(), "the image could not be transformed: " + source);
     }

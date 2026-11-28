@@ -16,7 +16,7 @@ public record ImageTransformResult(
         AttemptId attemptId,
         List<CompletedImageOutput> outputs,
         @Nullable ImageMetadata sourceMetadata
-) {
+) implements TransformResult<CompletedImageOutput> {
     public ImageTransformResult {
         Objects.requireNonNull(attemptId, "attemptId");
         Objects.requireNonNull(outputs, "outputs");

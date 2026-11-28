@@ -28,6 +28,8 @@
             <option value="$PROJECT_DIR$/java/modules/media/media-contract" />
             <option value="$PROJECT_DIR$/java/modules/media/media-json" />
             <option value="$PROJECT_DIR$/java/modules/media/media-registry" />
+            <option value="$PROJECT_DIR$/java/modules/media/media-worker-core" />
+            <option value="$PROJECT_DIR$/java/modules/media/media-worker-spring" />
             <option value="$PROJECT_DIR$/java/modules/media/object-storage" />
             <option value="$PROJECT_DIR$/java/modules/media/video-worker" />
           </set>

@@ -4,13 +4,13 @@ This tree is the media service: it registers named transformations, accepts imag
 
 ## Design
 
-Two deployables.
+Three deployables.
 
 - `media-api` owns the registry and the upload lifecycle. It runs the registry's migrations and finalizes each upload.
-- `image-worker` only transforms files and moves them through object storage. No database and no migrations.
+- `image-worker` and `video-worker` only transform files and move them through object storage. No database and no migrations. They are thin adapters: the same algorithm and transport adapters live in `media-worker-core` (plain Java) and `media-worker-spring`, so the two workers cannot drift apart.
 - `media-registry` implements the registry ports with JPA and Liquibase.
 - `media-client` is the client SDK: two REST facades (`MediaAdminClient`, `MediaClient`) over the shared media JSON shape. The end-to-end test drives the stack through it. The TypeScript browser client in `../typescript` is deprecated and will be generated from the future OpenAPI definition instead (`../typescript/media-client/AGENTS.md`).
-- Shared code is plain Java in `media-contract` and `media-json`, not a Spring service library. The JSON shape of the contract types is defined by the mixins in `media-json`; the domain carries no serialization framework.
+- Shared code is plain Java in `media-contract` and `media-json`, not a Spring service library. The JSON shape of the contract types is defined by the mixins in `media-json`; the domain carries no serialization framework. The worker runtime is shared as `media-worker-core` (no framework) plus `media-worker-spring` (the transport adapters), never as a shared deployable.
 - The video codec catalogue, the ffmpeg encoder behind each codec, the client support and the measured effect of the settings: `video-worker/video-codecs.md`.
 
 A separate registry service is not the target: it would add a network hop without removing a file
@@ -28,7 +28,8 @@ response carries an `async` boolean, so the client knows whether the upload exis
 - `media-registry` and the Minio adapter (`object-storage`) depend on the contract, not on each other. The registry depends on `media-json` for the jsonb shape.
 - `media-api` depends on the contract, `media-json`, the registry, and the Minio adapter.
 - `media-client` depends on the contract and `media-json` (plus the Spring RestClient); it never depends on the registry, the API, the worker, or the Minio adapter (its `ArchitectureTest` guards this).
-- `image-worker` depends on the contract, `media-json`, and the Minio adapter. It must not depend on `media-registry`, `media-api`, or a shared Spring service module.
+- `image-worker` and `video-worker` depend on the contract, `media-json`, `media-worker-core`, `media-worker-spring`, and the Minio adapter. They must not depend on `media-registry`, `media-api`, or each other.
+- `media-worker-core` is plain Java on the contract: the transform algorithm, the processing port, and the work-directory helpers. `media-worker-spring` is the transport layer (completion client, listener, controller, advice, JSON customizer, Rabbit configuration) and depends on the core.
 - Cockroach and Minio remain infrastructure, not services we write.
 
 Package root: `com.example.media`. No underscores.
@@ -93,9 +94,9 @@ The video output is locked the same way by `VideoProcessorTest` in the `video-wo
 
 ## Future work (planned, not built)
 
-Leave room for, but do not build yet: video worker, periodic cleanup, on-demand transformations,
-completion webhooks, and the full CDN. A video worker is another deployable with the same command
-shape, not another shared Spring module.
+Leave room for, but do not build yet: periodic cleanup, on-demand transformations, completion
+webhooks, the video HLS read route, and the full CDN. A new media kind is another deployable that
+selects a `WorkerMedia` constant and supplies its processing adapter.
 
 The full CDN is deferred in two independent steps:
 

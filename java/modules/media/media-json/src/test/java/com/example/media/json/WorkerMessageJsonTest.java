@@ -3,14 +3,21 @@ package com.example.media.json;
 import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.ImageMetadata;
+import com.example.media.contract.asset.VideoMetadata;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
+import com.example.media.contract.transformation.VideoEncoding;
+import com.example.media.contract.transformation.VideoTransformationSpec;
 import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.CompletedImageOutput;
+import com.example.media.contract.worker.CompletedVideoOutput;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.PlannedImageOutput;
+import com.example.media.contract.worker.PlannedVideoOutput;
+import com.example.media.contract.worker.VideoTransformCommand;
+import com.example.media.contract.worker.VideoTransformResult;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
@@ -84,5 +91,83 @@ class WorkerMessageJsonTest {
         var json = objectMapper.writeValueAsString(result);
 
         assertThat(objectMapper.readValue(json, ImageTransformResult.class)).isEqualTo(result);
+    }
+
+    /** The video command travels in the same shape as the image one; only the spec type differs. */
+    @Test
+    void videoCommandRoundTrip() {
+        var command = new VideoTransformCommand(
+                attemptId,
+                new ObjectRef("eu-west", "uploads", "3f2b/original_mp4"),
+                List.of(
+                        new PlannedVideoOutput(null, PLACEMENT, mp4()),
+                        new PlannedVideoOutput("preview", PLACEMENT, hls())));
+
+        var json = objectMapper.writeValueAsString(command);
+
+        assertThat(json).contains("\"type\":\"video\"");
+        assertThat(json).contains("\"transformationName\":\"preview\"");
+        assertThat(objectMapper.readValue(json, VideoTransformCommand.class)).isEqualTo(command);
+    }
+
+    @Test
+    void videoResultRoundTrip() {
+        var outputId = AssetId.generate();
+        var result = new VideoTransformResult(
+                attemptId,
+                List.of(new CompletedVideoOutput(
+                        outputId,
+                        PLACEMENT.prefixOf(outputId),
+                        "master.m3u8",
+                        List.of("master.m3u8", "var-0/index.m3u8"),
+                        1234,
+                        "application/vnd.apple.mpegurl",
+                        new VideoMetadata(320, 240, 10_000)
+                )),
+                new VideoMetadata(320, 240, 10_000));
+
+        var json = objectMapper.writeValueAsString(result);
+
+        assertThat(objectMapper.readValue(json, VideoTransformResult.class)).isEqualTo(result);
+    }
+
+    /**
+     * The incoming flag is part of the shape the API and the workers already exchange (the record's
+     * {@code isIncoming()} accessor is serialized as a boolean property). It is read-only on the
+     * wire, so it must stay exactly as it is: both kinds derive it from a null transformation name
+     * and no consumer sets it.
+     */
+    @Test
+    void theIncomingFlagStaysPartOfTheWireShape() {
+        var incoming = objectMapper.writeValueAsString(new PlannedImageOutput(
+                null,
+                PLACEMENT,
+                new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(50))));
+        var named = objectMapper.writeValueAsString(new PlannedImageOutput(
+                "profile",
+                PLACEMENT,
+                new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(50))));
+
+        assertThat(incoming).contains("\"incoming\":true");
+        assertThat(named).contains("\"incoming\":false");
+    }
+
+    private static VideoTransformationSpec mp4() {
+        return new VideoTransformationSpec(VideoEncoding.Mp4.builder()
+                .video(VideoEncoding.VideoSettings.h264())
+                .audio(VideoEncoding.AudioSettings.aac())
+                .build());
+    }
+
+    private static VideoTransformationSpec hls() {
+        return new VideoTransformationSpec(VideoEncoding.Hls.builder()
+                .video(VideoEncoding.VideoSettings.h264())
+                .audio(VideoEncoding.AudioSettings.aac())
+                .segmentSeconds(2)
+                .tracks(List.of(VideoEncoding.Hls.HlsTrack.builder()
+                        .name("single")
+                        .videoBitrate(800_000)
+                        .build()))
+                .build());
     }
 }

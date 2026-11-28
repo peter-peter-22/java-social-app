@@ -1,0 +1,167 @@
+package com.example.media.worker;
+
+import com.example.media.contract.asset.AssetPlacement;
+import com.example.media.contract.asset.ImageMetadata;
+import com.example.media.contract.object.ObjectLifetime;
+import com.example.media.contract.object.ObjectRef;
+import com.example.media.contract.port.ObjectStore;
+import com.example.media.contract.transformation.ImageEncoding;
+import com.example.media.contract.transformation.ImageTransformationSpec;
+import com.example.media.contract.upload.AttemptId;
+import com.example.media.contract.worker.ImageTransformCommand;
+import com.example.media.contract.worker.PlannedImageOutput;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+/**
+ * The shared algorithm downloads the source, transforms it per planned output, uploads the produced
+ * files under fresh prefixes as temporary objects, and reports them in the command's order. The
+ * processing is an in-memory fake: the real libvips and ffmpeg behavior is locked by each worker's
+ * {@code integrationTest} suite.
+ */
+class TransformMediaTest {
+
+    private final ObjectStore objectStore = mock();
+    private final FakeMediaProcessing processing = new FakeMediaProcessing();
+    private final TransformMedia transformMedia = new TransformMedia(objectStore, "media-worker-test");
+
+    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final ObjectRef SOURCE = new ObjectRef("eu-west", "uploads", "3f2b/original_jpg");
+    private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
+    private static final ImageTransformationSpec WEBP_50 =
+            new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(50));
+    private static final ImageTransformationSpec JPEG_80 =
+            new ImageTransformationSpec(null, null, null, new ImageEncoding.Jpeg(80));
+
+    @Test
+    void downloadsTransformsAndUploadsUnderThePlacementWithFreshAssetIds() {
+        var incoming = plannedOutput(null, WEBP_50);
+        var eager = plannedOutput("profile", JPEG_80);
+        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(incoming, eager));
+
+        var outcome = transformMedia.transform(command, processing);
+
+        verify(objectStore).download(eq(SOURCE), any());
+        assertThat(outcome.outputs()).hasSize(2);
+        assertThat(outcome.sourceMetadata()).isEqualTo(new ImageMetadata(400, 300));
+
+        // the outputs are reported in the command's order: the incoming result first
+        var incomingResult = outcome.outputs().getFirst();
+        assertThat(incomingResult.assetId()).isNotNull();
+        assertThat(incomingResult.prefix()).isEqualTo(PLACEMENT.prefixOf(incomingResult.assetId()));
+        assertThat(incomingResult.entryPoint()).isEqualTo("default.webp");
+        assertThat(incomingResult.objects()).containsExactly("default.webp");
+        assertThat(incomingResult.bytes()).isEqualTo(3);
+        assertThat(incomingResult.contentType()).isEqualTo("image/webp");
+        verify(objectStore).put(
+                eq(incomingResult.prefix().resolve("default.webp")),
+                any(Path.class),
+                eq("image/webp"),
+                eq(ObjectLifetime.TEMPORARY));
+
+        var eagerResult = outcome.outputs().get(1);
+        assertThat(eagerResult.entryPoint()).isEqualTo("default.jpg");
+        assertThat(eagerResult.objects()).containsExactly("default.jpg");
+        assertThat(eagerResult.bytes()).isEqualTo(3);
+        assertThat(eagerResult.contentType()).isEqualTo("image/jpeg");
+        verify(objectStore).put(
+                eq(eagerResult.prefix().resolve("default.jpg")),
+                any(Path.class),
+                eq("image/jpeg"),
+                eq(ObjectLifetime.TEMPORARY));
+    }
+
+    /** The overwrite regression: retrying a command must never reuse an object key. */
+    @Test
+    void aRetriedCommandGetsFreshObjectKeys() {
+        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+
+        var first = transformMedia.transform(command, processing);
+        var second = transformMedia.transform(command, processing);
+
+        assertThat(first.outputs().getFirst().assetId())
+                .isNotEqualTo(second.outputs().getFirst().assetId());
+        assertThat(first.outputs().getFirst().prefix())
+                .isNotEqualTo(second.outputs().getFirst().prefix());
+
+        var refs = ArgumentCaptor.forClass(ObjectRef.class);
+        verify(objectStore, times(2)).put(
+                refs.capture(), any(Path.class), eq("image/webp"), eq(ObjectLifetime.TEMPORARY));
+        assertThat(refs.getAllValues()).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void deletesTheWorkDirectoryWhenTheRunEnds() {
+        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+
+        transformMedia.transform(command, processing);
+
+        assertThat(processing.lastOutputDir.get()).isNotNull();
+        assertThat(Files.exists(processing.lastOutputDir.get().getParent())).isFalse();
+    }
+
+    @Test
+    void aFailedTransformUploadsNothingAndCleansUp() {
+        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+        processing.fail.set(true);
+
+        assertThatThrownBy(() -> transformMedia.transform(command, processing))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(objectStore, never()).put(any(), any(), any(), any());
+        assertThat(Files.exists(processing.lastOutputDir.get().getParent())).isFalse();
+    }
+
+    private static PlannedImageOutput plannedOutput(String transformationName, ImageTransformationSpec spec) {
+        return new PlannedImageOutput(transformationName, PLACEMENT, spec);
+    }
+
+    /** The in-memory stand-in for a native processing adapter: writes one encoded file per output. */
+    @NullMarked
+    private static final class FakeMediaProcessing
+            implements MediaProcessing<ImageTransformationSpec, ImageMetadata> {
+        final AtomicReference<@Nullable Path> lastOutputDir = new AtomicReference<>();
+        final AtomicBoolean fail = new AtomicBoolean(false);
+
+        @Override
+        public ImageMetadata readMetadata(Path file) {
+            return new ImageMetadata(400, 300);
+        }
+
+        @Override
+        public ProcessedFile<ImageMetadata> process(
+                Path source, Path outputDir, ImageTransformationSpec spec) {
+            lastOutputDir.set(outputDir);
+            if (fail.get())
+                throw new IllegalStateException("boom");
+            var entryPoint = outputDir.resolve(
+                    spec.encoding() instanceof ImageEncoding.Jpeg ? "default.jpg" : "default.webp");
+            try {
+                Files.write(entryPoint, new byte[3]);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return new ProcessedFile<>(entryPoint, new ImageMetadata(10, 10));
+        }
+    }
+}

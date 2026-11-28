@@ -5,6 +5,8 @@ import com.example.media.client.MediaClient;
 import com.example.media.contract.transformation.AspectRatio;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
+import com.example.media.contract.transformation.VideoEncoding;
+import com.example.media.contract.transformation.VideoTransformationSpec;
 import com.example.media.contract.upload.UploadAttemptStatus;
 import com.example.media.contract.upload.UploadVisibility;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -137,6 +139,62 @@ public class EndToEndTest {
         assertReadable(uploadKey);
     }
 
+    // ---- Video ----
+
+    /** The blocking video journey: the MP4 result is finalized when the response arrives. */
+    @Test
+    void blockingVideoUploadThenRead() throws Exception {
+        registerVideoTransformation();
+        var uploadKey = "video" + UUID.randomUUID();
+
+        var result = client.uploadVideo(
+                videoRequest(videoPermission(uploadKey, 600), uploadKey, false),
+                videoBytes(), "video.mp4", "video/mp4");
+
+        assertThat(result.uploadKey()).isEqualTo(uploadKey);
+        assertThat(result.async()).isFalse();
+        assertThat(result.version()).isNotNull();
+
+        assertVideoReadable(uploadKey);
+    }
+
+    /** The same video upload over the queue: the video worker finalizes it and calls back. */
+    @Test
+    void asyncVideoUploadIsFinalizedByTheWorker() throws Exception {
+        registerVideoTransformation();
+        var uploadKey = "video" + UUID.randomUUID();
+
+        var result = client.uploadVideo(
+                videoRequest(videoPermission(uploadKey, 600), uploadKey, true),
+                videoBytes(), "video.mp4", "video/mp4");
+
+        assertThat(result.async()).isTrue();
+        assertThat(result.version()).isNull();
+
+        // Encoding a video is slower than an image: give the worker a generous budget.
+        awaitUntil(() -> status(uploadKey) == UploadAttemptStatus.SUCCESS, Duration.ofSeconds(180),
+                () -> "the async video attempt of " + uploadKey + " ended in " + status(uploadKey));
+
+        assertThat(client.uploadStatus(uploadKey).version()).isNotNull();
+        assertVideoReadable(uploadKey);
+    }
+
+    /** The video failure lock: a non-video source fails in the worker and the attempt is failed. */
+    @Test
+    void aCorruptVideoMarksTheAsyncAttemptFailed() {
+        registerVideoTransformation();
+        var uploadKey = "video" + UUID.randomUUID();
+
+        var result = client.uploadVideo(
+                videoRequest(videoPermission(uploadKey, 600), uploadKey, true),
+                new byte[]{1, 2, 3}, "video.mp4", "video/mp4");
+
+        assertThat(result.async()).isTrue();
+
+        awaitUntil(() -> status(uploadKey) == UploadAttemptStatus.FAILED, Duration.ofSeconds(180),
+                () -> "the corrupt video attempt of " + uploadKey + " ended in " + status(uploadKey));
+    }
+
     /** The failure lock: a non-image source fails in the worker and the attempt is marked failed. */
     @Test
     void aCorruptSourceMarksTheAsyncAttemptFailed() {
@@ -210,7 +268,7 @@ public class EndToEndTest {
         var content = imageBytes();
         // The permission allows the profile variant only; the request asks for another variant.
         var permission = permission(uploadKey, 600);
-        var mismatched = new MediaClient.UploadImageRequest(
+        var mismatched = new MediaClient.UploadRequest(
                 permission, uploadKey, "jpg", null, null, List.of("profile", "optimize"), null, false);
 
         assertForbidden(() -> client.uploadImage(mismatched, content, "image.jpg", "image/jpeg"));
@@ -507,8 +565,48 @@ public class EndToEndTest {
         assertThat(decoded.getWidth()).isEqualTo(decoded.getHeight());
     }
 
-    private MediaClient.UploadImageRequest request(String permission, String uploadKey, boolean async) {
-        return new MediaClient.UploadImageRequest(
+    /** The video upload is an MP4 that is readable as the original and as the preview variant. */
+    private void assertVideoReadable(String uploadKey) {
+        var original = client.readVideo(uploadKey, "mp4");
+        assertThat(original.contentType()).isEqualTo("video/mp4");
+        assertThat(original.content()).isNotEmpty();
+
+        var variant = client.readVideoVariant(uploadKey, "preview", "mp4");
+        assertThat(variant.contentType()).isEqualTo("video/mp4");
+        assertThat(variant.content()).isNotEmpty();
+    }
+
+    private MediaClient.UploadRequest videoRequest(String permission, String uploadKey, boolean async) {
+        return new MediaClient.UploadRequest(
+                permission, uploadKey, "mp4", "video/mp4", null, List.of("preview"), null, async);
+    }
+
+    /** A one-use public permission for one MP4 with the {@code preview} eager transformation. */
+    private String videoPermission(String uploadKey, long expiresInSeconds) {
+        return adminClient.createUploadPermission(new MediaAdminClient.NewUploadPermission(
+                uploadKey, "mp4", "video/mp4", null, List.of("preview"), null,
+                UploadVisibility.PUBLIC, expiresInSeconds, 1)).permission();
+    }
+
+    /** Registers the video transformation the journeys use: a fast H.264 MP4. */
+    private void registerVideoTransformation() {
+        adminClient.registerTransformation("preview", new VideoTransformationSpec(
+                VideoEncoding.Mp4.builder()
+                        .video(VideoEncoding.VideoSettings.builder()
+                                .codec(VideoEncoding.VideoCodec.H264)
+                                .preset(VideoEncoding.VideoEncodingPreset.veryfast)
+                                .constantRateFactor(30)
+                                .build())
+                        .audio(VideoEncoding.AudioSettings.aac())
+                        .build()));
+    }
+
+    private byte[] videoBytes() throws IOException {
+        return new ClassPathResource("video.mp4").getContentAsByteArray();
+    }
+
+    private MediaClient.UploadRequest request(String permission, String uploadKey, boolean async) {
+        return new MediaClient.UploadRequest(
                 permission, uploadKey, "jpg", null, null, List.of("profile"), "optimize", async);
     }
 

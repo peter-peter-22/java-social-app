@@ -7,4 +7,10 @@ package com.example.media.contract.transformation;
  * property is "type", and the discriminator values are "image" and "video".
  */
 public sealed interface TransformationSpec permits ImageTransformationSpec, VideoTransformationSpec {
+
+    /**
+     * The media type of the entry point of the output this spec produces. It is a type-level
+     * derivation, not a wire property: the encodings own the value.
+     */
+    String contentType();
 }

@@ -35,12 +35,12 @@ import java.util.List;
 public final class MediaClient {
 
     /**
-     * The JSON body part of an image upload; the same shape as the server's request DTO.
-     * {@code permission} is the raw token the admin issued for this upload: when it is present, its
-     * stored constraints are authoritative and the request must match them.
+     * The JSON body part of an upload; the same shape for every media kind and the same shape as the
+     * server's request DTO. {@code permission} is the raw token the admin issued for this upload:
+     * when it is present, its stored constraints are authoritative and the request must match them.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record UploadImageRequest(
+    public record UploadRequest(
             @Nullable String permission,
             @Nullable String uploadKey,
             @Nullable String extension,
@@ -87,7 +87,31 @@ public final class MediaClient {
 
     /** Uploads an image file with its JSON body part; blocking uploads are finalized when this returns. */
     public UploadResult uploadImage(
-            UploadImageRequest request,
+            UploadRequest request,
+            byte[] content,
+            String fileName,
+            String contentType
+    ) {
+        return upload("/api/upload/image", request, content, fileName, contentType);
+    }
+
+    /**
+     * Uploads a video file with its JSON body part. The contract is the image one: the named
+     * transformations decide the encoding, and the async flag decides whether the upload is
+     * finalized before the call returns.
+     */
+    public UploadResult uploadVideo(
+            UploadRequest request,
+            byte[] content,
+            String fileName,
+            String contentType
+    ) {
+        return upload("/api/upload/video", request, content, fileName, contentType);
+    }
+
+    private UploadResult upload(
+            String path,
+            UploadRequest request,
             byte[] content,
             String fileName,
             String contentType
@@ -102,7 +126,7 @@ public final class MediaClient {
         parts.add("file", new HttpEntity<>(new NamedByteArrayResource(content, fileName), fileHeaders));
 
         return restClient.post()
-                .uri("/api/upload/image")
+                .uri(path)
                 .contentType(MediaType.MULTIPART_FORM_DATA)
                 .body(parts)
                 .retrieve()
@@ -141,6 +165,37 @@ public final class MediaClient {
             @Nullable DownloadCredential credential
     ) {
         return read("/api/get/image/%s/%s.%s".formatted(uploadKey, transformation, extension), version, credential);
+    }
+
+    /** Reads the original file of a public video upload. The extension is cosmetic, like on the server. */
+    public DownloadedImage readVideo(String uploadKey, String extension) {
+        return readVideo(uploadKey, extension, null, null);
+    }
+
+    /** Reads the original video file, optionally with the cache version and download credential. */
+    public DownloadedImage readVideo(
+            String uploadKey,
+            String extension,
+            @Nullable String version,
+            @Nullable DownloadCredential credential
+    ) {
+        return read("/api/get/video/%s.%s".formatted(uploadKey, extension), version, credential);
+    }
+
+    /** Reads the named variant of a public video upload. */
+    public DownloadedImage readVideoVariant(String uploadKey, String transformation, String extension) {
+        return readVideoVariant(uploadKey, transformation, extension, null, null);
+    }
+
+    /** Reads the named video variant, optionally with the cache version and download credential. */
+    public DownloadedImage readVideoVariant(
+            String uploadKey,
+            String transformation,
+            String extension,
+            @Nullable String version,
+            @Nullable DownloadCredential credential
+    ) {
+        return read("/api/get/video/%s/%s.%s".formatted(uploadKey, transformation, extension), version, credential);
     }
 
     /** Polls the status of the key's active upload attempt. */

@@ -4,9 +4,13 @@ import com.example.media.api.read.ReadCacheProperties;
 import com.example.media.api.security.DownloadTokenProperties;
 import com.example.media.api.security.UploadPermissionProperties;
 import com.example.media.api.worker.HttpImageTransformer;
+import com.example.media.api.worker.HttpVideoTransformer;
 import com.example.media.api.worker.RabbitImageTransformer;
+import com.example.media.api.worker.RabbitVideoTransformer;
 import com.example.media.contract.port.AsyncImageTransformer;
+import com.example.media.contract.port.AsyncVideoTransformer;
 import com.example.media.contract.port.ImageTransformer;
+import com.example.media.contract.port.VideoTransformer;
 import com.example.media.contract.worker.FailureClassifier;
 import com.example.media.contract.worker.MediaQueue;
 import com.example.media.json.MediaJson;
@@ -59,7 +63,7 @@ public class MediaApiConfiguration {
     }
 
     /**
-     * The blocking {@link ImageTransformer} the upload use case calls: the HTTP adapter to the
+     * The blocking {@link ImageTransformer} the upload use case calls: the HTTP adapter to the image
      * worker's transform endpoint.
      *
      * <p>The adapter retries the failures the shared {@link FailureClassifier} calls recoverable (it
@@ -75,12 +79,69 @@ public class MediaApiConfiguration {
             @Value("${media.worker.connect-timeout-ms:2000}") long connectTimeoutMs,
             @Value("${media.worker.read-timeout-ms:30000}") long readTimeoutMs
     ) {
+        return new HttpImageTransformer(
+                transformRestClient(workerBaseUrl, connectTimeoutMs, readTimeoutMs),
+                transformRetryTemplate(maxRetries, retryDelayMs));
+    }
+
+    /**
+     * The blocking {@link VideoTransformer} the upload use case calls: the HTTP adapter to the video
+     * worker's transform endpoint. Its read timeout is far longer than the image worker's, because
+     * an encode takes minutes.
+     */
+    @Bean
+    VideoTransformer videoTransformer(
+            @Value("${media.video-worker.base-url}") String workerBaseUrl,
+            @Value("${media.video-worker.max-retries:3}") long maxRetries,
+            @Value("${media.video-worker.retry-delay-ms:200}") long retryDelayMs,
+            @Value("${media.video-worker.connect-timeout-ms:2000}") long connectTimeoutMs,
+            @Value("${media.video-worker.read-timeout-ms:300000}") long readTimeoutMs
+    ) {
+        return new HttpVideoTransformer(
+                transformRestClient(workerBaseUrl, connectTimeoutMs, readTimeoutMs),
+                transformRetryTemplate(maxRetries, retryDelayMs));
+    }
+
+    /**
+     * The async {@link AsyncImageTransformer} the upload use case calls: the RabbitMQ adapter that
+     * publishes the same command to the image worker queue and returns immediately.
+     */
+    @Bean
+    AsyncImageTransformer asyncImageTransformer(RabbitTemplate rabbitTemplate) {
+        return new RabbitImageTransformer(rabbitTemplate, MediaQueue.EXCHANGE, MediaQueue.IMAGE_COMMAND_ROUTING_KEY);
+    }
+
+    /**
+     * The async {@link AsyncVideoTransformer} the upload use case calls: the RabbitMQ adapter that
+     * publishes the same command to the video worker queue and returns immediately.
+     */
+    @Bean
+    AsyncVideoTransformer asyncVideoTransformer(RabbitTemplate rabbitTemplate) {
+        return new RabbitVideoTransformer(rabbitTemplate, MediaQueue.EXCHANGE, MediaQueue.VIDEO_COMMAND_ROUTING_KEY);
+    }
+
+    /**
+     * The worker HTTP client speaks the shared media JSON shape (the command carries contract
+     * specs), with one connect timeout and one read timeout.
+     */
+    private static RestClient transformRestClient(
+            String baseUrl, long connectTimeoutMs, long readTimeoutMs) {
         var httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectTimeoutMs))
                 .build();
         var requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
 
+        return RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
+                .configureMessageConverters(converters ->
+                        converters.withJsonConverter(new JacksonJsonHttpMessageConverter(MediaJson.create())))
+                .build();
+    }
+
+    /** One retry policy for every worker call: the shared recoverable vocabulary, exponential backoff. */
+    private static RetryTemplate transformRetryTemplate(long maxRetries, long retryDelayMs) {
         var retryPolicy = RetryPolicy.builder()
                 .predicate(FailureClassifier::isRecoverable)
                 .maxRetries(maxRetries)
@@ -88,25 +149,6 @@ public class MediaApiConfiguration {
                 .multiplier(2)
                 .maxDelay(Duration.ofSeconds(5))
                 .build();
-
-        RestClient restClient = RestClient.builder()
-                .baseUrl(workerBaseUrl)
-                .requestFactory(requestFactory)
-                // The command carries contract specs: the client speaks the shared media JSON shape.
-                .configureMessageConverters(converters ->
-                        converters.withJsonConverter(new JacksonJsonHttpMessageConverter(MediaJson.create())))
-                .build();
-
-        return new HttpImageTransformer(restClient, new RetryTemplate(retryPolicy));
-    }
-
-    /**
-     * The async {@link AsyncImageTransformer} the upload use case calls: the RabbitMQ adapter that
-     * publishes the same command to the worker queue and returns immediately. The worker later calls
-     * the API completion endpoint, which finalizes the attempt.
-     */
-    @Bean
-    AsyncImageTransformer asyncImageTransformer(RabbitTemplate rabbitTemplate) {
-        return new RabbitImageTransformer(rabbitTemplate, MediaQueue.EXCHANGE, MediaQueue.COMMAND_ROUTING_KEY);
+        return new RetryTemplate(retryPolicy);
     }
 }

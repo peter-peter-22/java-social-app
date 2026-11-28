@@ -38,7 +38,7 @@ class StartImageUploadTest {
     private final ObjectStore objectStore = mock();
     private final ImageTransformer imageTransformer = mock();
     private final AsyncImageTransformer asyncImageTransformer = mock();
-    private final CompleteImageUpload completeImageUpload = mock();
+    private final CompleteMediaUpload completeMediaUpload = mock();
     private final FailImageUpload failImageUpload = mock();
     private final UploadPermissionValidator uploadPermissionValidator = mock();
     private final StartImageUpload useCase = new StartImageUpload(
@@ -48,7 +48,7 @@ class StartImageUploadTest {
             objectStore,
             imageTransformer,
             asyncImageTransformer,
-            completeImageUpload,
+            completeMediaUpload,
             failImageUpload,
             uploadPermissionValidator,
             new TransactionTemplate(mock(PlatformTransactionManager.class)));
@@ -81,10 +81,10 @@ class StartImageUploadTest {
         when(imageTransformer.transform(any())).thenReturn(result);
         var upload = new Upload(
                 new UploadId(UUID.randomUUID()), KEY, AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
-        when(completeImageUpload.complete(ATTEMPT_ID, result)).thenReturn(upload);
+        when(completeMediaUpload.complete(ATTEMPT_ID, result)).thenReturn(upload);
 
         var started = useCase.start(
-                new StartImageUpload.Request(null, "cover", "jpg", null, null, List.of("profile"), "optimize", null),
+                new StartMediaUpload.Request(null, "cover", "jpg", null, null, List.of("profile"), "optimize", null),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
         assertThat(started.async()).isFalse();
@@ -125,7 +125,7 @@ class StartImageUploadTest {
         assertThat(command.getValue().outputs().get(1).spec()).isEqualTo(PROFILE.spec());
 
         // the blocking request finalizes before it responds
-        verify(completeImageUpload).complete(ATTEMPT_ID, result);
+        verify(completeMediaUpload).complete(ATTEMPT_ID, result);
     }
 
     @Test
@@ -136,12 +136,12 @@ class StartImageUploadTest {
         when(imageTransformer.transform(any())).thenThrow(new IllegalStateException("worker down"));
 
         assertThatThrownBy(() -> useCase.start(
-                new StartImageUpload.Request(null, "cover", "jpg", null, null, null, "optimize", null),
+                new StartMediaUpload.Request(null, "cover", "jpg", null, null, null, "optimize", null),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg"))
                 .isInstanceOf(IllegalStateException.class);
 
         verify(failImageUpload).fail(ATTEMPT_ID);
-        verify(completeImageUpload, never()).complete(any(), any());
+        verify(completeMediaUpload, never()).complete(any(), any());
     }
 
     @Test
@@ -157,7 +157,7 @@ class StartImageUploadTest {
                 UploadAttemptStatus.PENDING, acceptedAt, null)));
 
         var started = useCase.start(
-                new StartImageUpload.Request(null, "cover", "jpg", null, null, List.of("profile"), "optimize", true),
+                new StartMediaUpload.Request(null, "cover", "jpg", null, null, List.of("profile"), "optimize", true),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
         assertThat(started.async()).isTrue();
@@ -174,7 +174,7 @@ class StartImageUploadTest {
                 .isEqualTo(new ObjectRef("eu-west", "uploads", newAsset.getValue().id().value() + "/original_jpg"));
         assertThat(command.getValue().outputs()).hasSize(2);
         // The attempt stays PENDING; no completion and no failure marking happen here.
-        verify(completeImageUpload, never()).complete(any(), any());
+        verify(completeMediaUpload, never()).complete(any(), any());
         verify(failImageUpload, never()).fail(any());
     }
 
@@ -186,12 +186,12 @@ class StartImageUploadTest {
         doThrow(new IllegalStateException("broker down")).when(asyncImageTransformer).transformAsync(any());
 
         assertThatThrownBy(() -> useCase.start(
-                new StartImageUpload.Request(null, "cover", "jpg", null, null, null, "optimize", true),
+                new StartMediaUpload.Request(null, "cover", "jpg", null, null, null, "optimize", true),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg"))
                 .isInstanceOf(IllegalStateException.class);
 
         verify(failImageUpload).fail(ATTEMPT_ID);
-        verify(completeImageUpload, never()).complete(any(), any());
+        verify(completeMediaUpload, never()).complete(any(), any());
     }
 
     @Test
@@ -200,16 +200,16 @@ class StartImageUploadTest {
         when(uploadRegistry.createAttempt(any())).thenReturn(ATTEMPT_ID);
         var upload = new Upload(
                 new UploadId(UUID.randomUUID()), KEY, AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
-        when(completeImageUpload.complete(eq(ATTEMPT_ID), any())).thenReturn(upload);
+        when(completeMediaUpload.complete(eq(ATTEMPT_ID), any())).thenReturn(upload);
 
         var started = useCase.start(
-                new StartImageUpload.Request(null, "cover", "jpg", null, null, null, null, null),
+                new StartMediaUpload.Request(null, "cover", "jpg", null, null, null, null, null),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
         assertThat(started.async()).isFalse();
         assertThat(started.upload()).isSameAs(upload);
         verifyNoInteractions(imageTransformer);
-        verify(completeImageUpload).complete(eq(ATTEMPT_ID), any());
+        verify(completeMediaUpload).complete(eq(ATTEMPT_ID), any());
         verify(uploadRegistry).createAttempt(any());
     }
 
@@ -223,11 +223,11 @@ class StartImageUploadTest {
         when(imageTransformer.transform(any())).thenReturn(result);
         var upload = new Upload(
                 new UploadId(UUID.randomUUID()), KEY, AssetId.generate(), UploadVisibility.PRIVATE, Instant.now());
-        when(completeImageUpload.complete(ATTEMPT_ID, result)).thenReturn(upload);
+        when(completeMediaUpload.complete(ATTEMPT_ID, result)).thenReturn(upload);
 
         // The request omits the upload key: the permission names it.
         var started = useCase.start(
-                new StartImageUpload.Request("up1_token", null, "jpg", null, null, null, "optimize", null),
+                new StartMediaUpload.Request("up1_token", null, "jpg", null, null, null, "optimize", null),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
         assertThat(started.key()).isEqualTo(KEY);
@@ -256,11 +256,11 @@ class StartImageUploadTest {
                 .thenThrow(new UploadPermissionExhaustedException("no uses left"));
 
         assertThatThrownBy(() -> useCase.start(
-                new StartImageUpload.Request("up1_token", "cover", "jpg", null, null, null, null, null),
+                new StartMediaUpload.Request("up1_token", "cover", "jpg", null, null, null, null, null),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg"))
                 .isInstanceOf(UploadPermissionExhaustedException.class);
 
-        verifyNoInteractions(uploadRegistry, assetStore, imageTransformer, completeImageUpload);
+        verifyNoInteractions(uploadRegistry, assetStore, imageTransformer, completeMediaUpload);
         verify(objectStore, never()).put(any(), any(InputStream.class), anyLong(), any(), any());
     }
 
@@ -347,7 +347,7 @@ class StartImageUploadTest {
         verifyNoInteractions(uploadRegistry, assetStore, objectStore, imageTransformer);
     }
 
-    private static StartImageUpload.Request request(
+    private static StartMediaUpload.Request request(
             String uploadKey,
             String extension,
             String desiredContentType,
@@ -355,7 +355,7 @@ class StartImageUploadTest {
             List<String> eagerTransformationNames,
             String incomingTransformationName
     ) {
-        return new StartImageUpload.Request(
+        return new StartMediaUpload.Request(
                 null, uploadKey, extension, desiredContentType, desiredBytes,
                 eagerTransformationNames, incomingTransformationName, null);
     }

@@ -17,6 +17,6 @@ class ArchitectureTest {
     //  should this be extended?
     @ArchTest
     static final ArchRule workerDoesNotDependOnTheRegistry = noClasses()
-            .that().resideInAnyPackage("com.example.media.imageworker..","com.example.media.video_worker..")
+            .that().resideInAnyPackage("com.example.media.imageworker..","com.example.media.videoworker..")
             .should().dependOnClassesThat().resideInAPackage("com.example.media.registry..");
 }

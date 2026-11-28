@@ -1,7 +1,7 @@
 package com.example.media.api.web;
 
 import com.example.media.api.MediaJsonConfiguration;
-import com.example.media.api.upload.CompleteImageUpload;
+import com.example.media.api.upload.CompleteMediaUpload;
 import com.example.media.api.upload.UploadNotFoundException;
 import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.upload.AttemptId;
@@ -10,6 +10,7 @@ import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadKey;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.media.contract.worker.ImageTransformResult;
+import com.example.media.contract.worker.VideoTransformResult;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -47,7 +48,7 @@ class WorkerCompletionControllerTest {
     ObjectMapper objectMapper;
 
     @MockitoBean
-    CompleteImageUpload completeImageUpload;
+    CompleteMediaUpload completeMediaUpload;
 
     private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
 
@@ -56,20 +57,36 @@ class WorkerCompletionControllerTest {
         var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
         var upload = new Upload(new UploadId(UUID.randomUUID()), new UploadKey("cover"),
                 AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
-        when(completeImageUpload.complete(ATTEMPT_ID, result)).thenReturn(upload);
+        when(completeMediaUpload.complete(ATTEMPT_ID, result)).thenReturn(upload);
 
         mockMvc.perform(post("/api/completion/image")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(result)))
                 .andExpect(status().isNoContent());
 
-        verify(completeImageUpload).complete(ATTEMPT_ID, result);
+        verify(completeMediaUpload).complete(ATTEMPT_ID, result);
+    }
+
+    /** The video path completes the same way; the worker result of the kind is the input. */
+    @Test
+    void completesAVideoAttempt() throws Exception {
+        var result = new VideoTransformResult(ATTEMPT_ID, List.of(), null);
+        var upload = new Upload(new UploadId(UUID.randomUUID()), new UploadKey("cover"),
+                AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
+        when(completeMediaUpload.complete(ATTEMPT_ID, result)).thenReturn(upload);
+
+        mockMvc.perform(post("/api/completion/video")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(result)))
+                .andExpect(status().isNoContent());
+
+        verify(completeMediaUpload).complete(ATTEMPT_ID, result);
     }
 
     @Test
     void anUnacceptableAttemptIsConflict() throws Exception {
         var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
-        when(completeImageUpload.complete(any(), any()))
+        when(completeMediaUpload.complete(any(), any()))
                 .thenThrow(new IllegalStateException("the attempt failed and cannot be completed"));
 
         mockMvc.perform(post("/api/completion/image")
@@ -81,7 +98,7 @@ class WorkerCompletionControllerTest {
     @Test
     void aResultForADifferentAttemptIsBadRequest() throws Exception {
         var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
-        when(completeImageUpload.complete(any(), any()))
+        when(completeMediaUpload.complete(any(), any()))
                 .thenThrow(new IllegalArgumentException("the worker result is for a different attempt"));
 
         mockMvc.perform(post("/api/completion/image")
@@ -93,7 +110,7 @@ class WorkerCompletionControllerTest {
     @Test
     void anUnknownAttemptIsNotFound() throws Exception {
         var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
-        when(completeImageUpload.complete(any(), any()))
+        when(completeMediaUpload.complete(any(), any()))
                 .thenThrow(new UploadNotFoundException("could not find upload attempt"));
 
         mockMvc.perform(post("/api/completion/image")
@@ -105,7 +122,7 @@ class WorkerCompletionControllerTest {
     @Test
     void anUnexpectedFailureIsServerError() throws Exception {
         var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
-        when(completeImageUpload.complete(any(), any())).thenThrow(new RuntimeException("boom"));
+        when(completeMediaUpload.complete(any(), any())).thenThrow(new RuntimeException("boom"));
 
         mockMvc.perform(post("/api/completion/image")
                         .contentType(MediaType.APPLICATION_JSON)

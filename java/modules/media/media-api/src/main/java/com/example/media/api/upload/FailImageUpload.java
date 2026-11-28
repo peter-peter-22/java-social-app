@@ -17,7 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>A failed attempt also revokes what is left of the permission it consumed, in the same
  * transaction. The use the attempt spent stays spent, so a retry needs a new permission. A
- * successful attempt leaves its permission alone (see {@link CompleteImageUpload}).</p>
+ * successful attempt leaves its permission alone (see {@link CompleteMediaUpload}).</p>
  */
 @Service
 @RequiredArgsConstructor

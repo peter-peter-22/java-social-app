@@ -2,7 +2,13 @@
 
 Spring Boot application that transforms images and writes the results to object storage.
 
-Every execution allocates a fresh asset id and prefix for each output, so a retried or redelivered command never overwrites files from an earlier execution.
+The worker is a thin adapter over the shared runtime: `TransformImage` maps the neutral result of
+`media-worker-core`'s `TransformMedia` to the contract's image records, `ImageProcessor` is the
+libvips `MediaProcessing` adapter, and the controller/listener are annotation-only subclasses of
+`media-worker-spring`'s generic adapters. Everything the two workers do the same way lives there.
+
+Every execution allocates a fresh asset id and prefix for each output, so a retried or redelivered
+command never overwrites files from an earlier execution.
 
 No database, no Liquibase, and no dependency on the media API or the registry. The API owns finalization.
 
@@ -13,5 +19,5 @@ libvips against generated fixture images, asserting dimensions of crop and pad, 
 and encoding round-trips. It needs the native libvips library, so it runs in the JDK + libvips dev
 image through `deployment/test-transformations.bash`, not in the normal unit-test run. The suite
 copies every output to `build/reports/transformations/` for visual inspection (the purpose of the
-removed docker test). `TransformImageTest` covers the use case orchestration with an in-memory
-`ImageProcessing` fake.
+removed docker test). `TransformImageTest` covers the mapping to the image records;
+`TransformMediaTest` in `media-worker-core` covers the shared algorithm.

@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -189,7 +190,11 @@ class ImageProcessorTest {
         try {
             var target = reportDir.resolve(reportName);
             Files.createDirectories(target);
-            Files.copy(entryPoint, target.resolve(entryPoint.getFileName().toString()));
+            // The report directory survives between runs, so a repeated run replaces its files.
+            Files.copy(
+                    entryPoint,
+                    target.resolve(entryPoint.getFileName().toString()),
+                    StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             throw new UncheckedIOException("could not save the transformation report", e);
         }

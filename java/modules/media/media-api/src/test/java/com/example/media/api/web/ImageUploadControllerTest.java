@@ -1,6 +1,7 @@
 package com.example.media.api.web;
 
 import com.example.media.api.upload.StartImageUpload;
+import com.example.media.api.upload.StartMediaUpload;
 import com.example.media.api.upload.UploadNotFoundException;
 import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.upload.Upload;
@@ -53,10 +54,10 @@ class ImageUploadControllerTest {
         var upload = new Upload(new UploadId(UUID.randomUUID()), new UploadKey("cover"),
                 AssetId.generate(), UploadVisibility.PUBLIC, Instant.parse("2026-01-01T00:00:00Z"));
         when(startImageUpload.start(any(), any(), anyLong(), any())).thenReturn(
-                new StartImageUpload.StartResult(new UploadKey("cover"), upload, null));
+                new StartMediaUpload.StartResult(new UploadKey("cover"), upload, null));
 
         mockMvc.perform(multipart("/api/upload/image")
-                        .file(bodyPart(new ImageUploadRequest(
+                        .file(bodyPart(new UploadRequest(
                                 "up1_token", "cover", "jpg", null, null, List.of("profile"), "optimize", null)))
                         .file(filePart()))
                 .andExpect(status().isOk())
@@ -80,10 +81,10 @@ class ImageUploadControllerTest {
     @Test
     void queuesAnAsyncImageUpload() throws Exception {
         when(startImageUpload.start(any(), any(), anyLong(), any())).thenReturn(
-                new StartImageUpload.StartResult(new UploadKey("cover"), null, Instant.parse("2026-01-01T00:00:00Z")));
+                new StartMediaUpload.StartResult(new UploadKey("cover"), null, Instant.parse("2026-01-01T00:00:00Z")));
 
         mockMvc.perform(multipart("/api/upload/image")
-                        .file(bodyPart(new ImageUploadRequest(null, "cover", "jpg", null, null, List.of("profile"), "optimize", true)))
+                        .file(bodyPart(new UploadRequest(null, "cover", "jpg", null, null, List.of("profile"), "optimize", true)))
                         .file(filePart()))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.uploadKey").value("cover"))
@@ -103,7 +104,7 @@ class ImageUploadControllerTest {
                 .thenThrow(new UploadNotFoundException("missing"));
 
         mockMvc.perform(multipart("/api/upload/image")
-                        .file(bodyPart(new ImageUploadRequest(null, "missing", "jpg", null, null, null, null, null)))
+                        .file(bodyPart(new UploadRequest(null, "missing", "jpg", null, null, null, null, null)))
                         .file(filePart()))
                 .andExpect(status().isNotFound());
     }
@@ -114,7 +115,7 @@ class ImageUploadControllerTest {
                 .thenThrow(new IllegalArgumentException("the uploaded file is empty"));
 
         mockMvc.perform(multipart("/api/upload/image")
-                        .file(bodyPart(new ImageUploadRequest(null, "cover", "jpg", null, null, null, null, null)))
+                        .file(bodyPart(new UploadRequest(null, "cover", "jpg", null, null, null, null, null)))
                         .file(filePart()))
                 .andExpect(status().isBadRequest());
     }
@@ -122,7 +123,7 @@ class ImageUploadControllerTest {
     @Test
     void missingFilePartIsBadRequest() throws Exception {
         mockMvc.perform(multipart("/api/upload/image")
-                        .file(bodyPart(new ImageUploadRequest(null, "cover", "jpg", null, null, null, null, null))))
+                        .file(bodyPart(new UploadRequest(null, "cover", "jpg", null, null, null, null, null))))
                 .andExpect(status().isBadRequest());
     }
 
@@ -132,7 +133,7 @@ class ImageUploadControllerTest {
                 .thenThrow(new UploadPermissionDeniedException("the upload permission is unknown"));
 
         mockMvc.perform(multipart("/api/upload/image")
-                        .file(bodyPart(new ImageUploadRequest(null, "cover", "jpg", null, null, null, null, null)))
+                        .file(bodyPart(new UploadRequest(null, "cover", "jpg", null, null, null, null, null)))
                         .file(filePart()))
                 .andExpect(status().isForbidden());
     }
@@ -145,7 +146,7 @@ class ImageUploadControllerTest {
 
         for (var attempt = 0; attempt < 2; attempt++) {
             mockMvc.perform(multipart("/api/upload/image")
-                            .file(bodyPart(new ImageUploadRequest(null, "cover", "jpg", null, null, null, null, null)))
+                            .file(bodyPart(new UploadRequest(null, "cover", "jpg", null, null, null, null, null)))
                             .file(filePart()))
                     .andExpect(status().isForbidden());
         }
@@ -157,12 +158,12 @@ class ImageUploadControllerTest {
                 .thenThrow(new RuntimeException("boom"));
 
         mockMvc.perform(multipart("/api/upload/image")
-                        .file(bodyPart(new ImageUploadRequest(null, "cover", "jpg", null, null, null, null, null)))
+                        .file(bodyPart(new UploadRequest(null, "cover", "jpg", null, null, null, null, null)))
                         .file(filePart()))
                 .andExpect(status().isInternalServerError());
     }
 
-    private MockMultipartFile bodyPart(ImageUploadRequest body) throws Exception {
+    private MockMultipartFile bodyPart(UploadRequest body) throws Exception {
         return new MockMultipartFile("body", "", MediaType.APPLICATION_JSON_VALUE,
                 objectMapper.writeValueAsBytes(body));
     }

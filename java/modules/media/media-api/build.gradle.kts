@@ -79,9 +79,9 @@ testing {
                         description = "Runs the end-to-end test: boots the compose stack and drives the API through the media client."
                         group = LifecycleBasePlugin.VERIFICATION_GROUP
                         shouldRunAfter(tasks.test)
-                        // The compose stack runs the worker jar in the dev image and verifies the
+                        // The compose stack runs both worker jars in the dev image and verifies the
                         // download tokens in the edge image; all must exist before the stack starts.
-                        dependsOn(":image-worker:bootJar", buildComposeImages)
+                        dependsOn(":image-worker:bootJar", ":video-worker:bootJar", buildComposeImages)
                     }
                 }
             }

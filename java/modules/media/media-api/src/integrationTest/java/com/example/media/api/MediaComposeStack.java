@@ -82,6 +82,7 @@ final class MediaComposeStack {
                 .withExposedService("minio", 9000, Wait.forListeningPort())
                 .withExposedService("rabbitmq", 5672, Wait.forListeningPort())
                 .withExposedService("image-worker", 8092, Wait.forListeningPort())
+                .withExposedService("video-worker", 8093, Wait.forListeningPort())
                 .withExposedService("cdn", 80, Wait.forListeningPort());
         compose.start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> compose.stop()));
@@ -113,7 +114,7 @@ final class MediaComposeStack {
      * development stack. Fail fast with the fix instead of a cryptic compose error.
      */
     private static void assertHostPortsFree() {
-        for (var port : new int[]{26257, 5672, 9000, 8082, CDN_PORT}) {
+        for (var port : new int[]{26257, 5672, 9000, 8082, 8084, CDN_PORT}) {
             try (var socket = new Socket()) {
                 socket.connect(new InetSocketAddress("localhost", port), 250);
             } catch (IOException e) {

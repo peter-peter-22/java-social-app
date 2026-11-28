@@ -29,11 +29,16 @@ Binding rules for the whole project. Each rule has one home: it is enforced in t
 
 ### Module boundaries
 - The modules follow hexagonal architecture: domain (plain Java), adapter (port implementations and applications), shared infrastructure (`guides/gradle/modules.md`).
-- ArchUnit guards the media boundaries per module: `media-contract` cannot import Spring, JPA, Minio, or Jackson; `media-json` cannot import Spring, JPA, or Minio; the worker and the pure modules cannot depend on `media-registry`. See the per-module `ArchitectureTest` classes and `modules/media/AGENTS.md`.
+- ArchUnit guards the media boundaries per module: `media-contract` cannot import Spring, JPA, Minio, or Jackson; `media-json` cannot import Spring, JPA, or Minio; `media-worker-core` cannot import Spring, JPA, Minio, or Jackson; the workers cannot depend on `media-registry` or `media-api`. See the per-module `ArchitectureTest` classes and `modules/media/AGENTS.md`.
+
+### Workers
+- A media worker is a deployable, never a shared service: it selects one `WorkerMedia` constant (`media-contract`) and supplies one `MediaProcessing` adapter. The transform algorithm (`media-worker-core`) and the transport adapters (`media-worker-spring`) are shared, so the worker classes stay thin and cannot drift apart.
+- The worker message shape is frozen wire vocabulary: a change is additive (a new field with a default, a new subtype), and the `media-json` shape tests plus `MediaQueueTest` are the lock.
+- A result asset's delivery protocol is derived from the resolved encoding (`AssetDeliveryProtocol.of`), never hard-coded by a use case.
 
 ### Testing
 - The compose-backed end-to-end test drives the stack only through the client modules (`media-client`; the TypeScript browser client in `../typescript` is deprecated and will be generated from the future OpenAPI definition). The nginx-edge journeys are the one exception: they use a plain `RestClient` against `/cdn/`, because that URL space belongs to the edge while the client speaks the web API. End-to-end tests never set up or assert through in-process ports or registry internals; the admin web API and the upload status endpoint exist so the tests stay black-box.
-- The image transformation output is locked at the image processing seam (`ImageProcessorTest` in the `image-worker`'s `integrationTest` suite). It asserts structure — dimensions, encodings, sampled pixels — never byte-exact goldens (the libvips version drifts), and runs in the JDK + libvips dev image (`modules/media/deployment/test-transformations.bash`), not in the normal unit-test run. The compose-backed end-to-end test stays out of the normal run too.
+- The image transformation output is locked at the image processing seam (`ImageProcessorTest` in the `image-worker`'s `integrationTest` suite). It asserts structure — dimensions, encodings, sampled pixels — never byte-exact goldens (the libvips version drifts), and runs in the JDK + libvips dev image (`modules/media/deployment/test-transformations.bash`), not in the normal unit-test run. The video output is locked the same way by `VideoProcessorTest` (ffmpeg, `test-video-transformations.bash`). The compose-backed end-to-end test stays out of the normal run too.
 - `modules/media/deployment/compose.yaml` is the single stack definition for both the development workflow and the end-to-end test (Testcontainers local compose boots the same file). It must not set `container_name`. It publishes fixed host ports, so the end-to-end test runs with the development stack stopped (`run.bash down`) and fails fast otherwise.
 
 ### Configuration

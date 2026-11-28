@@ -11,6 +11,7 @@
         <module name="com.example.java.media-contract.test" />
         <module name="java.object-storage.test" />
         <module name="java.video-worker.main" />
+        <module name="java.media-worker-spring.test" />
         <module name="java.media-json.main" />
         <module name="com.example.java.cockroach-db.main" />
         <module name="java.media-client.main" />
@@ -23,7 +24,10 @@
         <module name="java.media-json.test" />
         <module name="com.example.java.media-api.main" />
         <module name="com.example.java.media-contract.main" />
+        <module name="java.media-worker-core.main" />
+        <module name="java.media-worker-spring.main" />
         <module name="com.example.java.media-registry.main" />
+        <module name="java.media-worker-core.test" />
         <module name="com.example.java.media-registry.test" />
       </profile>
     </annotationProcessing>
@@ -128,6 +132,9 @@
       <module name="java.media-registry" options="-parameters" />
       <module name="java.media-registry.main" options="-parameters" />
       <module name="java.media-registry.test" options="-parameters" />
+      <module name="java.media-worker-spring" options="-parameters" />
+      <module name="java.media-worker-spring.main" options="-parameters" />
+      <module name="java.media-worker-spring.test" options="-parameters" />
       <module name="java.object-storage" options="-parameters" />
       <module name="java.object-storage.main" options="-parameters" />
       <module name="java.object-storage.test" options="-parameters" />

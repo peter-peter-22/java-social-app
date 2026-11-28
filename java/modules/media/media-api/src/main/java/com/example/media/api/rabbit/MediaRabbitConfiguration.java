@@ -30,15 +30,27 @@ public class MediaRabbitConfiguration {
     /** The command queue; dead-lettered commands are the attempts the worker gave up on. */
     @Bean
     Queue imageTransformQueue() {
-        return QueueBuilder.durable(MediaQueue.IMAGE_TRANSFORM)
-                .withArgument("x-dead-letter-exchange", MediaQueue.DEAD_LETTER_EXCHANGE)
-                .withArgument("x-dead-letter-routing-key", MediaQueue.FAILED_ROUTING_KEY)
-                .build();
+        return transformQueue(MediaQueue.IMAGE_TRANSFORM, MediaQueue.IMAGE_FAILED_ROUTING_KEY);
     }
 
     @Bean
     Binding imageTransformBinding(Queue imageTransformQueue, DirectExchange mediaWorkerExchange) {
-        return BindingBuilder.bind(imageTransformQueue).to(mediaWorkerExchange).with(MediaQueue.COMMAND_ROUTING_KEY);
+        return BindingBuilder.bind(imageTransformQueue)
+                .to(mediaWorkerExchange)
+                .with(MediaQueue.IMAGE_COMMAND_ROUTING_KEY);
+    }
+
+    /** The video command queue, declared the same way as the image one. */
+    @Bean
+    Queue videoTransformQueue() {
+        return transformQueue(MediaQueue.VIDEO_TRANSFORM, MediaQueue.VIDEO_FAILED_ROUTING_KEY);
+    }
+
+    @Bean
+    Binding videoTransformBinding(Queue videoTransformQueue, DirectExchange mediaWorkerExchange) {
+        return BindingBuilder.bind(videoTransformQueue)
+                .to(mediaWorkerExchange)
+                .with(MediaQueue.VIDEO_COMMAND_ROUTING_KEY);
     }
 
     @Bean
@@ -48,7 +60,7 @@ public class MediaRabbitConfiguration {
 
     @Bean
     Queue imageTransformFailedQueue() {
-        return QueueBuilder.durable(MediaQueue.FAILED).build();
+        return QueueBuilder.durable(MediaQueue.IMAGE_FAILED).build();
     }
 
     @Bean
@@ -56,7 +68,28 @@ public class MediaRabbitConfiguration {
             Queue imageTransformFailedQueue, DirectExchange mediaWorkerDeadLetterExchange) {
         return BindingBuilder.bind(imageTransformFailedQueue)
                 .to(mediaWorkerDeadLetterExchange)
-                .with(MediaQueue.FAILED_ROUTING_KEY);
+                .with(MediaQueue.IMAGE_FAILED_ROUTING_KEY);
+    }
+
+    @Bean
+    Queue videoTransformFailedQueue() {
+        return QueueBuilder.durable(MediaQueue.VIDEO_FAILED).build();
+    }
+
+    @Bean
+    Binding videoTransformFailedBinding(
+            Queue videoTransformFailedQueue, DirectExchange mediaWorkerDeadLetterExchange) {
+        return BindingBuilder.bind(videoTransformFailedQueue)
+                .to(mediaWorkerDeadLetterExchange)
+                .with(MediaQueue.VIDEO_FAILED_ROUTING_KEY);
+    }
+
+    /** A durable command queue whose given-up commands reach the failed queue of its media kind. */
+    private static Queue transformQueue(String name, String failedRoutingKey) {
+        return QueueBuilder.durable(name)
+                .withArgument("x-dead-letter-exchange", MediaQueue.DEAD_LETTER_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", failedRoutingKey)
+                .build();
     }
 
     @Bean

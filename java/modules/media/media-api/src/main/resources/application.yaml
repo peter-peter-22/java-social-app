@@ -81,3 +81,12 @@ media:
     retry-delay-ms: 200
     connect-timeout-ms: 2000
     read-timeout-ms: 30000
+  # The blocking video worker the API calls over HTTP. The compose stack publishes it on 8084, the
+  # same way it publishes the image worker on 8082.
+  video-worker:
+    base-url: ${MEDIA_VIDEO_WORKER_BASE_URL:http://localhost:8084}
+    max-retries: 3
+    retry-delay-ms: 200
+    connect-timeout-ms: 2000
+    # Encoding a video takes minutes, so the blocking call waits much longer than for an image.
+    read-timeout-ms: 300000

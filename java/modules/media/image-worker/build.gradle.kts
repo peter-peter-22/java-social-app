@@ -18,6 +18,9 @@ dependencies {
     implementation(project(":media-contract"))
     // The shared JSON shape of the worker messages and the transformation specs.
     implementation(project(":media-json"))
+    // The transform algorithm and the transport adapters every worker shares.
+    implementation(project(":media-worker-core"))
+    implementation(project(":media-worker-spring"))
     // The Minio adapter behind the ObjectStore port. The worker moves files through object
     // storage and nothing else: no registry, no database, no upload services.
     implementation(project(":object-storage"))
@@ -53,6 +56,8 @@ testing {
             dependencies {
                 implementation(project())
                 implementation(project(":media-contract"))
+                // The processing port the adapter implements lives in the shared core.
+                implementation(project(":media-worker-core"))
 
                 implementation("org.springframework.boot:spring-boot-starter-test")
 

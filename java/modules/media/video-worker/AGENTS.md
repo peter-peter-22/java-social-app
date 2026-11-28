@@ -1,0 +1,42 @@
+# Video worker
+
+Spring Boot application that transforms videos and writes the results to object storage. It is the
+image worker's peer: the same blocking HTTP endpoint, the same queued command with a completion call
+back to the API, the same retry classification, and the same object lifecycle.
+
+The worker is a thin adapter over the shared runtime: `TransformVideo` maps the neutral result of
+`media-worker-core`'s `TransformMedia` to the contract's video records, `VideoProcessor` is the
+ffmpeg `MediaProcessing` adapter, and the controller/listener are annotation-only subclasses of
+`media-worker-spring`'s generic adapters. Its media kind is one `WorkerMedia.VIDEO` bean: the queue,
+the routing keys, the transform path, the completion path, and the original's delivery protocol all
+come from it.
+
+- Blocking: the API posts to `/api/transform/video` and waits for the result. The read timeout of
+  that call is minutes, not seconds.
+- Async: the API publishes the command to `media.worker.video-transform`; the worker runs the same
+  use case and posts the result to `/api/completion/video`. Unrecoverable failures dead-letter to
+  `media.worker.video-transform.failed`, where the API marks the attempt failed.
+
+Every execution allocates a fresh asset id and prefix for each output, so a retried or redelivered
+command never overwrites files from an earlier execution. An MP4 output reports the file as its
+entry point; an HLS output reports the master playlist as the entry point and every playlist and
+segment as an object.
+
+No database, no Liquibase, and no dependency on the media API or the registry. The API owns
+finalization, and it derives the result's delivery protocol from the encoding (`VIDEO` for MP4,
+`HLS_CMAF` for a playlist).
+
+## Tests
+
+The transformation output is locked by `VideoProcessorTest` in the `integrationTest` suite: real
+ffmpeg against the checked-in fixture, asserting dimensions, codecs, playlist structure, and
+relative file sizes (never byte-exact output, because the encoder drifts between versions). It needs
+the ffmpeg/ffprobe binaries, so it runs in the dev image through
+`deployment/test-video-transformations.bash`. `TransformVideoTest` covers the mapping to the video
+records; `TransformMediaTest` in `media-worker-core` covers the shared algorithm. The ffmpeg adapter
+is a lazy bean, so the context smoke test runs on a host without the binaries.
+
+## The codec catalogue
+
+`video-codecs.md` documents every codec, the ffmpeg encoder behind it, client support, the CRF and
+bitrate effects, and the measured sizes.

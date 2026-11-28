@@ -14,4 +14,9 @@ public record VideoTransformationSpec(VideoEncoding encoding) implements Transfo
     public VideoTransformationSpec {
         Objects.requireNonNull(encoding, "encoding");
     }
+
+    @Override
+    public String contentType() {
+        return encoding.contentType();
+    }
 }

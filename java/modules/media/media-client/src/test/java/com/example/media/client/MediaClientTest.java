@@ -46,13 +46,58 @@ class MediaClientTest {
                         MediaType.APPLICATION_JSON));
 
         var result = client.uploadImage(
-                new MediaClient.UploadImageRequest(
+                new MediaClient.UploadRequest(
                         "up1_token", "cover", "jpg", null, null, List.of("profile"), "optimize", true),
                 new byte[]{1, 2, 3}, "image.jpg", "image/jpeg");
 
         assertThat(result.uploadKey()).isEqualTo("cover");
         assertThat(result.createdAt()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
         assertThat(result.async()).isTrue();
+        server.verify();
+    }
+
+    /** The video upload uses the same multipart contract on its own endpoint. */
+    @Test
+    void uploadsAVideo() {
+        server.expect(requestTo("http://api.test/api/upload/video"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(allOf(
+                        containsString("name=\"body\""),
+                        containsString("\"uploadKey\":\"clip\""),
+                        containsString("\"extension\":\"mp4\""),
+                        containsString("name=\"file\""),
+                        containsString("filename=\"clip.mp4\""))))
+                .andRespond(withSuccess(
+                        "{\"uploadKey\":\"clip\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"async\":false,\"version\":\"1\"}",
+                        MediaType.APPLICATION_JSON));
+
+        var result = client.uploadVideo(
+                new MediaClient.UploadRequest(
+                        null, "clip", "mp4", "video/mp4", 3, List.of("preview"), null, false),
+                new byte[]{1, 2, 3}, "clip.mp4", "video/mp4");
+
+        assertThat(result.uploadKey()).isEqualTo("clip");
+        assertThat(result.async()).isFalse();
+        assertThat(result.version()).isEqualTo("1");
+        server.verify();
+    }
+
+    /** The video reads address the video URL space and stream the stored file back. */
+    @Test
+    void readsAVideoOriginalAndVariant() {
+        server.expect(requestTo("http://api.test/api/get/video/clip.mp4"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(new byte[]{5}, MediaType.parseMediaType("video/mp4"))
+                        .header("Content-Disposition", "inline; filename=\"result.mp4\""));
+        server.expect(requestTo("http://api.test/api/get/video/clip/preview.mp4"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(new byte[]{6}, MediaType.parseMediaType("video/mp4")));
+
+        var original = client.readVideo("clip", "mp4");
+        assertThat(original.contentType()).isEqualTo("video/mp4");
+        assertThat(original.fileName()).isEqualTo("result.mp4");
+
+        assertThat(client.readVideoVariant("clip", "preview", "mp4").content()).isEqualTo(new byte[]{6});
         server.verify();
     }
 

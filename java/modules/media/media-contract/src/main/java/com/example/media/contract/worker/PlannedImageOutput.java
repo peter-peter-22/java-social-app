@@ -19,13 +19,14 @@ public record PlannedImageOutput(
         @Nullable String transformationName,
         AssetPlacement placement,
         ImageTransformationSpec spec
-) {
+) implements PlannedOutput<ImageTransformationSpec> {
     public PlannedImageOutput {
         Objects.requireNonNull(placement, "placement");
         Objects.requireNonNull(spec, "spec");
     }
 
     /** Whether this is the incoming result that replaces the uploaded original as the upload's main asset. */
+    @Override
     public boolean isIncoming() {
         return transformationName == null;
     }
