@@ -1,5 +1,7 @@
 package com.example.media.imageworker.transform;
 
+import app.photofox.vipsffm.VImage;
+import app.photofox.vipsffm.Vips;
 import com.example.media.contract.asset.ImageMetadata;
 import com.example.media.contract.transformation.AspectRatio;
 import com.example.media.contract.transformation.ImageEncoding;
@@ -16,10 +18,10 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Arrays;
 import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 /**
  * The transformation output lock: the real libvips processing against generated fixture images.
@@ -44,6 +46,9 @@ class ImageProcessorTest {
     private static final ImageTransformationSpec JPEG_95 =
             new ImageTransformationSpec(null, null, null, new ImageEncoding.Jpeg(95));
 
+    private static final ImageTransformationSpec WEBP_90 =
+            new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(90));
+
     @Test
     void readMetadataReportsTheDimensionsOfTheSource() throws IOException {
         var source = solidJpeg("source", 40, 20, Color.RED);
@@ -61,7 +66,8 @@ class ImageProcessorTest {
 
         assertThat(processed.entryPoint().getFileName().toString()).isEqualTo("default.jpg");
         assertThat(processed.metadata()).isEqualTo(new ImageMetadata(40, 20));
-        assertJpegMagic(processed.entryPoint());
+        assertDecodesAsJpeg(processed.entryPoint(), new ImageMetadata(40, 20));
+        // the independent JDK decoder cross-checks the vips encoding
         var decoded = ImageIO.read(processed.entryPoint().toFile());
         assertThat(decoded.getWidth()).isEqualTo(40);
         assertThat(decoded.getHeight()).isEqualTo(20);
@@ -70,46 +76,47 @@ class ImageProcessorTest {
     @Test
     void webpOutputIsNamedDefaultWebpAndKeepsTheDimensions() throws IOException {
         var source = solidJpeg("source", 40, 20, Color.RED);
-        var spec = new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(90));
 
-        var processed = transform("webp-encoding", source, spec);
+        var processed = transform("webp-encoding", source, WEBP_90);
 
         assertThat(processed.entryPoint().getFileName().toString()).isEqualTo("default.webp");
         assertThat(processed.metadata()).isEqualTo(new ImageMetadata(40, 20));
-        assertWebpMagic(processed.entryPoint());
-        // the encoded webp round-trips through the real vips reader with the same dimensions
-        assertThat(processor.readMetadata(processed.entryPoint())).isEqualTo(new ImageMetadata(40, 20));
+        assertDecodesAsWebp(processed.entryPoint(), new ImageMetadata(40, 20));
     }
 
-    /** FILL crops around the center: the 40x20 source keeps a centered 20x20 window. */
+    /**
+     * FILL crops around the center: the 40x20 source keeps a centered 20x20 window.
+     */
     @Test
     void fillCropsTheSourceCenteredToTheRatio() throws IOException {
         var source = splitJpeg("source", 40, 20, Color.RED, Color.BLUE);
         var spec = new ImageTransformationSpec(
-                null, null, new AspectRatio(1, 1, AspectRatio.Mode.FILL), new ImageEncoding.Jpeg(95));
+                null, null, new AspectRatio(1, 1, AspectRatio.Mode.FILL), JPEG_95.encoding());
 
         var processed = transform("fill-crop", source, spec);
 
         assertThat(processed.metadata()).isEqualTo(new ImageMetadata(20, 20));
         var decoded = ImageIO.read(processed.entryPoint().toFile());
         // the crop window is source x=[10,30): the left of the output is red, the right is blue
-        assertPixel(decoded.getRGB(3, 10), "red");
-        assertPixel(decoded.getRGB(16, 10), "blue");
+        assertPixel(decoded.getRGB(3, 10), Color.RED);
+        assertPixel(decoded.getRGB(16, 10), Color.BLUE);
     }
 
-    /** CONTAIN pads with black: the 40x20 source becomes 40x40 with black bars top and bottom. */
+    /**
+     * CONTAIN pads with black: the 40x20 source becomes 40x40 with black bars top and bottom.
+     */
     @Test
     void containPadsTheSourceWithBlackToTheRatio() throws IOException {
         var source = solidJpeg("source", 40, 20, Color.RED);
         var spec = new ImageTransformationSpec(
-                null, null, new AspectRatio(1, 1, AspectRatio.Mode.CONTAIN), new ImageEncoding.Jpeg(95));
+                null, null, new AspectRatio(1, 1, AspectRatio.Mode.CONTAIN), JPEG_95.encoding());
 
         var processed = transform("contain-pad", source, spec);
 
         assertThat(processed.metadata()).isEqualTo(new ImageMetadata(40, 40));
         var decoded = ImageIO.read(processed.entryPoint().toFile());
-        assertPixel(decoded.getRGB(1, 1), "black");
-        assertPixel(decoded.getRGB(20, 20), "red");
+        assertPixel(decoded.getRGB(1, 1), Color.BLACK);
+        assertPixel(decoded.getRGB(20, 20), Color.RED);
     }
 
     @Test
@@ -148,7 +155,9 @@ class ImageProcessorTest {
         assertThat(processed.metadata()).isEqualTo(new ImageMetadata(40, 20));
     }
 
-    /** The aspect ratio is applied before the resolution limit: 40x20 pads to 40x40, then scales to 10x10. */
+    /**
+     * The aspect ratio is applied before the resolution limit: 40x20 pads to 40x40, then scales to 10x10.
+     */
     @Test
     void theAspectRatioIsAppliedBeforeTheResolutionLimit() throws IOException {
         var source = solidJpeg("source", 40, 20, Color.RED);
@@ -156,14 +165,16 @@ class ImageProcessorTest {
                 new LimitResolution(10, LimitResolution.Mode.KEEP_ASPECT_RATIO),
                 null,
                 new AspectRatio(1, 1, AspectRatio.Mode.CONTAIN),
-                new ImageEncoding.Jpeg(95));
+                JPEG_95.encoding());
 
         var processed = transform("ratio-then-limit", source, spec);
 
         assertThat(processed.metadata()).isEqualTo(new ImageMetadata(10, 10));
     }
 
-    /** The quality is applied: the same noisy image encodes smaller at low quality. */
+    /**
+     * The quality is applied: the same noisy image encodes smaller at low quality.
+     */
     @Test
     void jpegQualityChangesTheFileSize() throws IOException {
         var source = noiseJpeg("source", 64, 64);
@@ -185,7 +196,9 @@ class ImageProcessorTest {
         return processed;
     }
 
-    /** Keeps the outputs for visual inspection: the automated replacement of the removed docker test. */
+    /**
+     * Keeps the outputs for visual inspection: the automated replacement of the removed docker test.
+     */
     private void saveReport(String reportName, Path entryPoint) {
         try {
             var target = reportDir.resolve(reportName);
@@ -202,22 +215,36 @@ class ImageProcessorTest {
 
     private Path solidJpeg(String name, int width, int height, Color color) throws IOException {
         var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        for (var y = 0; y < height; y++)
-            for (var x = 0; x < width; x++)
-                image.setRGB(x, y, color.getRGB());
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(color);
+            graphics.fillRect(0, 0, width, height);
+        } finally {
+            graphics.dispose();
+        }
         return writeJpeg(name, image);
     }
 
-    /** The left half is one color, the right half the other; the crop assertions sample both. */
+    /**
+     * The left half is one color, the right half the other; the crop assertions sample both.
+     */
     private Path splitJpeg(String name, int width, int height, Color left, Color right) throws IOException {
         var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        for (var y = 0; y < height; y++)
-            for (var x = 0; x < width; x++)
-                image.setRGB(x, y, (x < width / 2 ? left : right).getRGB());
+        var graphics = image.createGraphics();
+        try {
+            graphics.setColor(left);
+            graphics.fillRect(0, 0, width / 2, height);
+            graphics.setColor(right);
+            graphics.fillRect(width / 2, 0, width - width / 2, height);
+        } finally {
+            graphics.dispose();
+        }
         return writeJpeg(name, image);
     }
 
-    /** Fixed-seed noise: the JPEG quality must visibly change the file size of this one. */
+    /**
+     * Fixed-seed noise: the JPEG quality must visibly change the file size of this one.
+     */
     private Path noiseJpeg(String name, int width, int height) throws IOException {
         var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         var random = new Random(42);
@@ -233,42 +260,36 @@ class ImageProcessorTest {
         return file;
     }
 
-    /** Asserts one sampled pixel of a JPEG round-trip; the codec shifts colors slightly. */
-    private static void assertPixel(int rgb, String expected) {
-        var red = (rgb >> 16) & 0xFF;
-        var green = (rgb >> 8) & 0xFF;
-        var blue = rgb & 0xFF;
-        switch (expected) {
-            case "red" -> {
-                assertThat(red).isGreaterThan(200);
-                assertThat(green).isLessThan(60);
-                assertThat(blue).isLessThan(60);
-            }
-            case "blue" -> {
-                assertThat(blue).isGreaterThan(200);
-                assertThat(red).isLessThan(60);
-                assertThat(green).isLessThan(60);
-            }
-            case "black" -> {
-                assertThat(red).isLessThan(60);
-                assertThat(green).isLessThan(60);
-                assertThat(blue).isLessThan(60);
-            }
-            default -> throw new IllegalArgumentException("unknown expected color: " + expected);
-        }
+    /**
+     * Asserts one sampled pixel of a lossy round-trip; the codec shifts colors slightly, so each
+     * channel only needs to stay close to the fixture color.
+     */
+    private static void assertPixel(int rgb, Color expected) {
+        assertThat((rgb >> 16) & 0xFF).isCloseTo(expected.getRed(), within(60));
+        assertThat((rgb >> 8) & 0xFF).isCloseTo(expected.getGreen(), within(60));
+        assertThat(rgb & 0xFF).isCloseTo(expected.getBlue(), within(60));
     }
 
-    private static void assertJpegMagic(Path file) throws IOException {
-        var header = Files.readAllBytes(file);
-        assertThat(header.length).isGreaterThan(3);
-        assertThat(header[0]).isEqualTo((byte) 0xFF);
-        assertThat(header[1]).isEqualTo((byte) 0xD8);
+    /**
+     * Proves the output really is a JPEG by decoding it with the documented format-specific vips
+     * loader. A file with the right magic bytes but a broken body fails here; the old
+     * {@code FF D8} prefix check could not catch that.
+     */
+    private static void assertDecodesAsJpeg(Path file, ImageMetadata expected) {
+        Vips.run(arena -> {
+            var image = VImage.jpegload(arena, file.toAbsolutePath().toString());
+            assertThat(new ImageMetadata(image.getWidth(), image.getHeight())).isEqualTo(expected);
+        });
     }
 
-    private static void assertWebpMagic(Path file) throws IOException {
-        var header = Files.readAllBytes(file);
-        assertThat(header.length).isGreaterThan(12);
-        assertThat(Arrays.copyOfRange(header, 0, 4)).isEqualTo("RIFF".getBytes());
-        assertThat(Arrays.copyOfRange(header, 8, 12)).isEqualTo("WEBP".getBytes());
+    /**
+     * Proves the output really is a WebP by decoding it with the documented format-specific vips
+     * loader, replacing the hand-rolled {@code RIFF....WEBP} prefix check.
+     */
+    private static void assertDecodesAsWebp(Path file, ImageMetadata expected) {
+        Vips.run(arena -> {
+            var image = VImage.webpload(arena, file.toAbsolutePath().toString());
+            assertThat(new ImageMetadata(image.getWidth(), image.getHeight())).isEqualTo(expected);
+        });
     }
 }

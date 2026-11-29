@@ -38,7 +38,7 @@ The execution of the steps is not ordered, the order is depending on which one i
 
 - [x] Add the version number to the media read URL paths, not to the URL query. The cache of the media read URLs should be immutable, so the version must be a part of it. 
 
-- [ ] The image transformation tests are over-complicated. At least the format checker utility should be changed. 
+- [x] The image transformation tests are over-complicated. At least the format checker utility should be changed. 
 
 - [ ] Revise the water-falling database queries and transformations in the media service. 
 

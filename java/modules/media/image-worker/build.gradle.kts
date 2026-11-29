@@ -58,6 +58,8 @@ testing {
                 implementation(project(":media-contract"))
                 // The processing port the adapter implements lives in the shared core.
                 implementation(project(":media-worker-core"))
+                // The format proofs decode outputs with the format-specific vips loaders.
+                implementation(libs.vips.ffm.core)
 
                 implementation("org.springframework.boot:spring-boot-starter-test")
 
