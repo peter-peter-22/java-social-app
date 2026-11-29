@@ -2,6 +2,7 @@
 
 This roadmap is a high level overview of the planned features or topics.
 The execution of the steps is not ordered, the order is depending on which one is the easiest to implement at the given state.
+If you are an AI, do not pick up new objectives from here those aren't a part of the prompt/plan.
 
 # Baseline application
 
