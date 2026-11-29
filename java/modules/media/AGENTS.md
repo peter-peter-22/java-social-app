@@ -51,6 +51,33 @@ unrecoverable. Fresh result asset ids per execution are what make retries safe f
 async delivery. Completion is idempotent on `attemptId`. The attempt has no processing status; a
 dead-lettered command marks the attempt failed.
 
+## Periodic asset cleanup
+
+`media-api` runs the asset cleanup on a Spring schedule (`AssetCleanup`, triggered by
+`AssetCleanupScheduler`, configured by `media.cleanup.*`). Two steps, both batched and idempotent:
+
+- Assets that stayed `FINALIZING` past `media.cleanup.finalizing-max-duration` are failed uploads (a
+  crashed API, a lost async completion, a worker that never called back). They move to `DELETED`, and
+  the still pending attempts of those assets are closed as `FAILED` in the same transaction, so the
+  upload status endpoint stops reporting `PENDING` for an upload that can never arrive. The duration
+  stays below the temporary-object lifetime, so a slow upload cannot be finalized after its objects
+  expired.
+- Assets in `DELETED` (marked by the cleanup or by the admin upload deletion) lose their objects
+  first and their registrations after that. A failed deletion keeps the row `DELETED` and the next
+  cycle retries it; the page cursor moves past the failed asset, so it never holds up the newer ones.
+
+The status moves are guarded (`AssetStore.setStatus(ids, expected, target)`): a transition applies
+only to assets that are still in the expected status. `CompleteMediaUpload` moves `FINALIZING -> READY`
+inside its finalize transaction, so it cannot resurrect an asset the cleanup already deleted, and
+`DeleteUpload` moves `READY -> DELETED`. Two runners may select the same asset; one transition wins
+and the other changes nothing. `stored_asset` carries a `(status, created_at)` index, so a cycle is an
+index range scan rather than a table scan.
+
+`media.cleanup.enabled: false` keeps the use case but stops the in-process schedule, so a deployment
+that runs the cleanup elsewhere (a cron job, a queue, a dedicated cleaner deployable) changes only
+the trigger. The trigger is one `@Scheduled(fixedDelay)` task: cycles never overlap inside one
+instance.
+
 ## Reads, visibility, and the CDN edge
 
 An upload is `PUBLIC` or `PRIVATE`; the visibility is chosen by the upload permission and stored on
@@ -94,7 +121,7 @@ The video output is locked the same way by `VideoProcessorTest` in the `video-wo
 
 ## Future work (planned, not built)
 
-Leave room for, but do not build yet: periodic cleanup, on-demand transformations, completion
+Leave room for, but do not build yet: on-demand transformations, completion
 webhooks, and the full CDN. A new media kind is another deployable that selects a `WorkerMedia`
 constant and supplies its processing adapter.
 

@@ -15,6 +15,8 @@ The goal of the defined upload lifecycle mechanisms is to ensure that there are 
 - Every worker execution allocates fresh result asset ids, so a retried transformation never reuses a key.
 - The registered assets are immutable; a result asset is inserted and never reused or updated.
 - The failed uploads are periodically cleaned up.
+- Every status move is guarded: an asset only moves from the status the step expects, so a
+  completion, an upload deletion, and the cleanup can race without overwriting each other.
 - The existence of the file is proved by removing its expiration, which fails on a missing file.
 - The contents of the asset directories are recorded, other objects cannot be reached from the access methods of this asset.
 
@@ -108,9 +110,11 @@ This would require to:
 
 If this happened, an object would be replaced with another.
 
-Possible fixes:
-- Avoid the finalization of assets those are older than the expiration time.
-- Never delete the asset ids of failed uploads.
+The finalize refuses an asset that the cleanup already deleted, so an upload that outlived its
+registration cannot make its objects permanent; anything it still writes stays temporary and
+expires. That is implemented: the asset is marked deleted once it passes the maximum finalization
+duration, and the ready update accepts only finalizing assets. Keeping the ids of failed uploads is
+therefore unnecessary: the ids are UUIDs and are never reused.
 
 ### A transformation task is retried
 The worker allocates a fresh asset id and prefix for every output on every execution.
@@ -118,3 +122,24 @@ The files of a failed execution stay under prefixes that are never registered; t
 and expire.
 The retry writes to new object keys and cannot overwrite anything.
 Only the successful execution's assets are registered and made permanent.
+
+## The cleanup
+
+One scheduled use case in the API does both cleanups (`AssetCleanup`, configured by
+`media.cleanup.*`):
+
+- **Timed-out finalization.** The assets registered longer ago than `finalizing-max-duration` that are
+  still finalizing are failed uploads. They move to `DELETED`, and the still pending attempts of those
+  assets are closed as `FAILED` in the same transaction, so the upload status endpoint stops reporting
+  `PENDING` for an upload that can never arrive. The duration stays shorter than the temporary-object
+  lifetime (1 day), so the cleanup still sees the objects before the lifecycle rule removes them, and
+  a slow upload can no longer be finalized.
+- **Deletion.** The assets in `DELETED` — marked by the cleanup or by the admin upload deletion — lose
+  their objects first and their registrations after that. A failed deletion keeps the row `DELETED`
+  and the next cycle retries it; the page cursor moves past a failing asset, so it never holds up the
+  newer ones.
+
+Both steps are batched and idempotent: the guarded status move lets one runner win and turns the
+other into a no-op, and deleting an object or a row that is already gone succeeds. The cycle is
+bounded by `batch-size` and `max-batches-per-run`, and the asset status is indexed with the
+registration date, so a cycle costs an index range scan instead of a table scan.

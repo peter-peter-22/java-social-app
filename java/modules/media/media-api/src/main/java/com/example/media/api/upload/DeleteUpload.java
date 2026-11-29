@@ -50,7 +50,8 @@ public class DeleteUpload {
             uploadRegistry.deleteVariants(upload.id());
             uploadRegistry.deleteUpload(upload.id());
             // The asset rows stay until their objects are gone; the status marks them for cleanup.
-            assetStore.setStatus(assetIds, AssetStatus.DELETED);
+            // Only a finalized (ready) asset can be deleted: anything else is an invariant break.
+            assetStore.setStatus(assetIds, AssetStatus.READY, AssetStatus.DELETED);
         });
     }
 }

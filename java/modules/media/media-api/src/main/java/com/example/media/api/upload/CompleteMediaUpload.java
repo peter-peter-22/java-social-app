@@ -30,6 +30,12 @@ import java.util.*;
  * completion. If the finalize fails, the objects expire and the cleanup rules apply. The blocking
  * upload runs this before it responds; the async completion endpoint runs the same use case.</p>
  *
+ * <p>The finalize is guarded by the status change: the ready update only accepts assets that are
+ * still finalizing. The periodic cleanup treats an asset that stayed finalizing past the maximum
+ * finalization duration as a failed upload and moves it to {@code DELETED}, so a result that arrives
+ * after that cannot finalize it: the transaction fails and no upload row points at objects that are
+ * being deleted.</p>
+ *
  * <p>The plan is rebuilt from the attempt row: the transformation names recorded at start are
  * resolved again and the result outputs are matched to them in the command's order, the incoming
  * result first (when requested), then the eager results in the recorded order. The produced
@@ -74,6 +80,14 @@ public class CompleteMediaUpload {
         if (attempt.status() == UploadAttemptStatus.FAILED)
             throw new IllegalStateException(
                     "the attempt " + attemptId.value() + " failed and cannot be completed");
+
+        // The periodic cleanup deletes the registration of an upload that stayed finalizing past
+        // the maximum finalization duration, which also clears the attempt's reference to its
+        // original asset. Such a result can never be finalized: refuse it before any row is written.
+        var originalAssetId = attempt.originalAssetId();
+        if (originalAssetId == null)
+            throw new IllegalStateException(
+                    "the original asset of attempt " + attemptId.value() + " was cleaned up");
 
         var eagerNames = attempt.eagerTransformationNames();
         var incomingName = attempt.incomingTransformationName();
@@ -122,15 +136,15 @@ public class CompleteMediaUpload {
                     AssetDeliveryProtocol.of(plannedTransformations.get(i).spec()));
 
         if (result.sourceMetadata() != null) {
-            var originalAsset = assetStore.findAsset(attempt.originalAssetId())
+            var originalAsset = assetStore.findAsset(originalAssetId)
                     .orElseThrow(() -> new IllegalStateException(
                             "the original asset of attempt " + attemptId.value() + " is missing"));
             if (originalAsset.image() == null && originalAsset.video() == null)
-                attachMetadata(attempt.originalAssetId(), result.sourceMetadata());
+                attachMetadata(originalAssetId, result.sourceMetadata());
         }
 
         // The kept assets: the incoming result replaces the uploaded original as the main asset.
-        var mainAssetId = incomingOutput == null ? attempt.originalAssetId() : incomingOutput.assetId();
+        var mainAssetId = incomingOutput == null ? originalAssetId : incomingOutput.assetId();
         var keptIds = new ArrayList<AssetId>();
         keptIds.add(mainAssetId);
         for (var output : eagerOutputs)
@@ -139,7 +153,7 @@ public class CompleteMediaUpload {
         if (incomingOutput == null) {
             // The uploaded original is the kept main asset; its registered objects are made
             // permanent. Fetching it also proves the row exists before anything is committed.
-            var originalAsset = assetStore.findAsset(attempt.originalAssetId())
+            var originalAsset = assetStore.findAsset(originalAssetId)
                     .orElseThrow(() -> new IllegalStateException(
                             "the original asset of attempt " + attemptId.value() + " is missing"));
             for (var object : originalAsset.objects())
@@ -152,11 +166,14 @@ public class CompleteMediaUpload {
         // The kept objects already exist under their asset prefixes; removing their expiration is
         // the existence check, so a file that expired during the upload fails here. The result
         // assets were inserted in FINALIZING and the uploaded original is in FINALIZING from its
-        // registration, so the only status change left is the READY update of the final transaction.
+        // registration, so the only status change left is the guarded READY update below.
         objectStore.setLifetime(keptRefs, ObjectLifetime.PERMANENT);
 
         return transactions.execute(_ -> {
-            assetStore.setStatus(keptIds, AssetStatus.READY);
+            // The status change is the guard of the finalize: only assets that are still finalizing
+            // become ready. The periodic cleanup moves a timed-out asset to DELETED, so a late result
+            // fails here instead of registering an upload whose objects the cleanup is deleting.
+            assetStore.setStatus(keptIds, AssetStatus.FINALIZING, AssetStatus.READY);
             var upload = uploadRegistry.registerUpload(
                     new NewUpload(attempt.key(), attemptId, mainAssetId, attempt.visibility()));
             var variants = new ArrayList<NewVariant>();

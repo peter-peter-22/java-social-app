@@ -10,11 +10,16 @@ import java.util.Objects;
 /**
  * One try at producing the final upload of a process.
  * Attempt records are kept after failure; they are small and interfere with nothing.
+ *
+ * <p>{@link #originalAssetId} is cleared when the periodic asset cleanup deletes the registration
+ * of the attempt's original asset: an upload that stayed in the finalizing state past the maximum
+ * finalization duration is treated as a failed upload. The attempt row itself stays as the history
+ * of the key.</p>
  */
 public record UploadAttempt(
         AttemptId id,
         UploadKey key,
-        AssetId originalAssetId,
+        @Nullable AssetId originalAssetId,
         List<String> eagerTransformationNames,
         @Nullable String incomingTransformationName,
         UploadVisibility visibility,
@@ -25,7 +30,6 @@ public record UploadAttempt(
     public UploadAttempt {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(key, "key");
-        Objects.requireNonNull(originalAssetId, "originalAssetId");
         Objects.requireNonNull(eagerTransformationNames, "eagerTransformationNames");
         eagerTransformationNames = List.copyOf(eagerTransformationNames);
         Objects.requireNonNull(visibility, "visibility");

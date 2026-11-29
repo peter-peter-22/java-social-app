@@ -4,6 +4,7 @@ import com.example.media.contract.upload.*;
 import com.example.media.contract.variant.NewVariant;
 import com.example.media.contract.variant.Variant;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -66,6 +67,20 @@ public interface UploadRegistry {
      * away. The upload's own asset is not among them: the caller has it from the upload row.
      */
     List<Variant> findVariants(UploadId uploadId);
+
+    /**
+     * Closes the {@code PENDING} attempts whose original asset is in {@link
+     * com.example.media.contract.asset.AssetStatus#DELETED} or whose original asset registration is
+     * already gone, with the given finish date.
+     *
+     * <p>The periodic asset cleanup calls this after it marks the assets of timed-out uploads
+     * deleted: the attempt row is the history of the key and stays, but its status must stop
+     * reporting {@code PENDING} for an upload that can no longer arrive. Idempotent, and it never
+     * touches an attempt that already reached its terminal status.</p>
+     *
+     * @return the number of attempts that were closed
+     */
+    int failAttemptsOfDeletedAssets(Instant now);
 
     /**
      * Deletes the variant rows of the upload.

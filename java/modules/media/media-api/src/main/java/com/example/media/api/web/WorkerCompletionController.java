@@ -1,6 +1,7 @@
 package com.example.media.api.web;
 
 import com.example.media.api.upload.CompleteMediaUpload;
+import com.example.media.contract.asset.AssetStatusConflictException;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.VideoTransformResult;
 import lombok.RequiredArgsConstructor;
@@ -42,9 +43,12 @@ public class WorkerCompletionController {
         return ResponseEntity.noContent().build();
     }
 
-    /** A result the attempt can never accept: stop the worker's retries. */
-    @ExceptionHandler(IllegalStateException.class)
-    ResponseEntity<Void> cannotComplete(IllegalStateException exception) {
+    /**
+     * A result the attempt can never accept: stop the worker's retries. The cleanup already deleted
+     * the asset ({@link AssetStatusConflictException}), so no finalize can succeed anymore.
+     */
+    @ExceptionHandler({IllegalStateException.class, AssetStatusConflictException.class})
+    ResponseEntity<Void> cannotComplete(RuntimeException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
 }

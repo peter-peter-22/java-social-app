@@ -4,16 +4,16 @@ Spring Boot application that owns upload and read requests, the registry, and th
 
 Driving adapters: client upload (image and video) and read, worker completion (one path per media
 kind), admin named transformations, admin upload permissions, admin download permissions, admin
-upload deletion, queued upload status. One application service per use case: start image upload,
-start video upload (both delegate to the shared `StartMediaUpload` with a media pipeline), complete
-upload, read original, read variant (its entry point or any of its objects by a path relative to the
-variant), read upload status, register transformation, issue upload permission, issue download
-token, delete upload. The controllers only map HTTP: a missing upload is 404, bad input is 400, and
-an unexpected failure is 500. Driven ports: `UploadRegistry`, `AssetStore`, `TransformationCatalog`,
-`ObjectStore`, `ImageTransformer`/`AsyncImageTransformer`, and
-`VideoTransformer`/`AsyncVideoTransformer`. The `/api/admin/**` endpoints are guarded by
-`AdminKeyFilter`: the `media.admin-key` property is compared in constant time, and a blank key fails
-startup.
+upload deletion, queued upload status, and the scheduled asset cleanup. One application service per
+use case: start image upload, start video upload (both delegate to the shared `StartMediaUpload`
+with a media pipeline), complete upload, read original, read variant (its entry point or any of its
+objects by a path relative to the variant), read upload status, register transformation, issue upload
+permission, issue download token, delete upload, clean up assets. The controllers only map HTTP: a
+missing upload is 404, bad input is 400, and an unexpected failure is 500. Driven ports:
+`UploadRegistry`, `AssetStore`, `TransformationCatalog`, `ObjectStore`,
+`ImageTransformer`/`AsyncImageTransformer`, and `VideoTransformer`/`AsyncVideoTransformer`. The
+`/api/admin/**` endpoints are guarded by `AdminKeyFilter`: the `media.admin-key` property is compared
+in constant time, and a blank key fails startup.
 
 Upload permission issuance and enforcement live in the `security` package: the token is `up1_` plus
 32 random bytes in unpadded base64url, only its SHA-256 hash is stored, and the TTL and use budget
@@ -31,11 +31,21 @@ endpoint is `POST /api/admin/download-permission` and is `Cache-Control: no-stor
 
 `DELETE /api/admin/upload/{uploadKey}` deletes one finalized upload (`DeleteUpload`): the variant
 rows and the upload row in one transaction, with the upload's assets and the variants' assets moved
-to `AssetStatus.DELETED`. The objects are a separate concern and stay until their cleanup deletes
+to `AssetStatus.DELETED`. The objects are a separate concern and stay until `AssetCleanup` deletes
 them, then the asset registrations can go. The process and its attempts keep their rows; the
 `upload_process.upload_id` foreign key clears the process's upload reference, so the key can be
 uploaded again. Deleting the registry rows does not delete objects, so the transaction never spans a
 remote storage call.
+
+`AssetCleanup` is the periodic cleanup of both cases, triggered by `AssetCleanupScheduler`: a
+`@Scheduled` task with `media.cleanup.interval`/`initial-delay` that exists only while
+`media.cleanup.enabled` is true. It moves the assets that stayed finalizing past
+`media.cleanup.finalizing-max-duration` to deleted (and closes their pending attempts), then deletes
+the objects and the registrations of the deleted assets in pages of `media.cleanup.batch-size`, up to
+`media.cleanup.max-batches-per-run` pages per cycle. The object calls stay outside every transaction,
+and a failed deletion keeps the asset marked for the next cycle. The status updates are guarded with
+the expected status, so the cleanup and the completion can race without corrupting the lifecycle, and
+`CompleteMediaUpload` cannot finalize an asset that the cleanup already deleted.
 
 The blocking worker adapters retry recoverable transport and worker 5xx failures. Every worker execution allocates fresh result asset ids, so a retry writes to new object keys; the API registers the reported assets at completion. The finalize derives each result's delivery protocol from the resolved encoding (`AssetDeliveryProtocol.of`), so an MP4 result is `VIDEO`, an HLS playlist is `HLS_CMAF`, and an image is `IMAGE`, and it attaches the metadata type the worker reported.
 

@@ -73,6 +73,24 @@ media:
   read:
     public-cache-control: "public, max-age=31536000, immutable"
     private-cache-control: "private, max-age=300"
+  # The periodic asset cleanup. An asset that stays in the finalizing state longer than
+  # `finalizing-max-duration` is treated as a failed upload: it moves to the deleted status, its
+  # objects are removed, and then its registration. Keep the duration well above the slowest
+  # legitimate finalize (a video encode plus the completion call) and below the lifetime of a
+  # temporary object (`minio.uploads-configuration.expiration-days`), because it also decides
+  # whether a slow upload can still be finalized after its objects expired. `interval` is the pause
+  # between the end of one cycle and the start of the next, `initial-delay` keeps startup quiet, and
+  # one cycle works through at most `max-batches-per-run` pages of `batch-size` assets per step.
+  # `enabled: false` keeps the use case but stops the in-process schedule, so the cleanup can run
+  # from a different deployable later. Every value is overridable through the environment by relaxed
+  # binding (e.g. MEDIA_CLEANUP_FINALIZING_MAX_DURATION).
+  cleanup:
+    enabled: true
+    finalizing-max-duration: 1h
+    interval: 5m
+    initial-delay: 1m
+    batch-size: 100
+    max-batches-per-run: 10
   worker:
     base-url: ${MEDIA_WORKER_BASE_URL:http://localhost:8082}
     # Recoverable transport failures and worker 5xx answers are retried. Fresh result asset ids

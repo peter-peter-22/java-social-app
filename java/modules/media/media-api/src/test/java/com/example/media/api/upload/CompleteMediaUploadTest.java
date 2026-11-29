@@ -108,7 +108,7 @@ class CompleteMediaUploadTest {
         assertThat(refs.getValue()).containsExactlyInAnyOrder(
                 prefix(INCOMING_ID).resolve("original.webp"),
                 prefix(EAGER_ID).resolve("profile.webp"));
-        inOrder.verify(assetStore).setStatus(kept, AssetStatus.READY);
+        inOrder.verify(assetStore).setStatus(kept, AssetStatus.FINALIZING, AssetStatus.READY);
         inOrder.verify(uploadRegistry).registerUpload(new NewUpload(KEY, ATTEMPT_ID, INCOMING_ID, UploadVisibility.PUBLIC));
         inOrder.verify(uploadRegistry).registerVariants(List.of(new NewVariant(
                 new VariantId(upload.id(), PROFILE.id()), PROFILE.currentVersionId(), EAGER_ID)));
@@ -137,7 +137,7 @@ class CompleteMediaUploadTest {
         useCase.complete(ATTEMPT_ID, result);
 
         var kept = List.of(ORIGINAL_ID, EAGER_ID);
-        verify(assetStore).setStatus(kept, AssetStatus.READY);
+        verify(assetStore).setStatus(kept, AssetStatus.FINALIZING, AssetStatus.READY);
         verify(uploadRegistry).registerUpload(new NewUpload(KEY, ATTEMPT_ID, ORIGINAL_ID, UploadVisibility.PUBLIC));
         // the original's registered object becomes permanent along with the variant's
         var refs = ArgumentCaptor.<List<ObjectRef>>captor();
@@ -197,7 +197,7 @@ class CompleteMediaUploadTest {
         assertThatThrownBy(() -> useCase.complete(ATTEMPT_ID, result))
                 .isInstanceOf(DataIntegrityViolationException.class);
         verify(objectStore, never()).setLifetime(any(), any());
-        verify(assetStore, never()).setStatus(any(), any());
+        verify(assetStore, never()).setStatus(any(), any(), any());
         verify(uploadRegistry, never()).registerUpload(any());
         verify(uploadRegistry, never()).finishAttempt(any(), any());
     }
@@ -274,7 +274,7 @@ class CompleteMediaUploadTest {
         assertThatThrownBy(() -> useCase.complete(ATTEMPT_ID, result))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessage("the object disappeared");
-        verify(assetStore, never()).setStatus(any(), eq(AssetStatus.READY));
+        verify(assetStore, never()).setStatus(any(), any(), eq(AssetStatus.READY));
         verify(uploadRegistry, never()).registerUpload(any());
         verify(uploadRegistry, never()).finishAttempt(ATTEMPT_ID, AttemptOutcome.SUCCESS);
     }
@@ -319,6 +319,56 @@ class CompleteMediaUploadTest {
         verify(assetStore).setVideoMetadata(ORIGINAL_ID, sourceMetadata);
         verify(assetStore, never()).setImageMetadata(any(), any());
         verify(uploadRegistry).finishAttempt(ATTEMPT_ID, AttemptOutcome.SUCCESS);
+    }
+
+    /**
+     * The periodic cleanup deletes the registration of a timed-out upload, which also clears the
+     * attempt's reference to its original asset. A result that arrives after that must be refused
+     * before any row is written.
+     */
+    @Test
+    void rejectsACompletionWhoseOriginalAssetWasCleanedUp() {
+        when(uploadRegistry.findAttempt(ATTEMPT_ID)).thenReturn(Optional.of(new UploadAttempt(
+                ATTEMPT_ID, KEY, null, List.of("profile"), null,
+                UploadVisibility.PUBLIC,
+                UploadAttemptStatus.PENDING, Instant.now(), null)));
+        var eagerOutput = new CompletedImageOutput(
+                EAGER_ID, prefix(EAGER_ID), "profile.webp", List.of("profile.webp"),
+                20, "image/webp", new ImageMetadata(50, 50));
+
+        assertThatThrownBy(() -> useCase.complete(
+                ATTEMPT_ID, new ImageTransformResult(ATTEMPT_ID, List.of(eagerOutput), null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("cleaned up");
+        verify(assetStore, never()).registerAsset(any());
+        verify(objectStore, never()).setLifetime(any(), any());
+        verify(uploadRegistry, never()).registerUpload(any());
+    }
+
+    /**
+     * The guarded status change is the admission check of the finalize: an asset the cleanup moved to
+     * DELETED (or that another finalize already made ready) cannot become ready again, so no upload
+     * row is written for objects that are being deleted.
+     */
+    @Test
+    void doesNotFinalizeAnAssetThatIsNoLongerFinalizing() {
+        stubRegistry();
+        var incomingOutput = new CompletedImageOutput(
+                INCOMING_ID, prefix(INCOMING_ID), "original.webp", List.of("original.webp"),
+                10, "image/webp", new ImageMetadata(100, 50));
+        var eagerOutput = new CompletedImageOutput(
+                EAGER_ID, prefix(EAGER_ID), "profile.webp", List.of("profile.webp"),
+                20, "image/webp", new ImageMetadata(50, 50));
+        var result = new ImageTransformResult(ATTEMPT_ID, List.of(incomingOutput, eagerOutput), null);
+        // The registry's guarded update moves only assets that are still finalizing.
+        doThrow(new AssetStatusConflictException("could not move every asset from FINALIZING to READY"))
+                .when(assetStore).setStatus(any(), eq(AssetStatus.FINALIZING), eq(AssetStatus.READY));
+
+        assertThatThrownBy(() -> useCase.complete(ATTEMPT_ID, result))
+                .isInstanceOf(AssetStatusConflictException.class)
+                .hasMessageContaining("could not move every asset");
+        verify(uploadRegistry, never()).registerUpload(any());
+        verify(uploadRegistry, never()).finishAttempt(any(), any());
     }
 
     private static ObjectPrefix prefix(AssetId id) {

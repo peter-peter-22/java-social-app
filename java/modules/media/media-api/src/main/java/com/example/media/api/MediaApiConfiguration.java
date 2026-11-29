@@ -1,5 +1,6 @@
 package com.example.media.api;
 
+import com.example.media.api.cleanup.AssetCleanupProperties;
 import com.example.media.api.read.ReadCacheProperties;
 import com.example.media.api.security.DownloadTokenProperties;
 import com.example.media.api.security.UploadPermissionProperties;
@@ -47,7 +48,11 @@ import java.time.Duration;
  * single instant source.</p>
  */
 @Configuration
-@EnableConfigurationProperties({UploadPermissionProperties.class, DownloadTokenProperties.class, ReadCacheProperties.class})
+@EnableConfigurationProperties({
+        UploadPermissionProperties.class,
+        DownloadTokenProperties.class,
+        ReadCacheProperties.class,
+        AssetCleanupProperties.class})
 @NullMarked
 public class MediaApiConfiguration {
 

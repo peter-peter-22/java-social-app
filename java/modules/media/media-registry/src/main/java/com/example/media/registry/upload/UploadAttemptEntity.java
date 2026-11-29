@@ -60,10 +60,13 @@ public final class UploadAttemptEntity {
     private @Nullable UploadPermissionEntity uploadPermission;
     /**
      * The original file from the upload request without incoming transformation.
+     * The reference is cleared by the foreign key when the periodic asset cleanup deletes the
+     * registration of a failed upload; the attempt row stays as the history of the key.
      */
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "original_asset_id", nullable = false)
-    private AssetEntity originalAsset;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "original_asset_id")
+    @OnDelete(action = OnDeleteAction.SET_NULL)
+    private @Nullable AssetEntity originalAsset;
     @Column(nullable = false)
     @CreationTimestamp
     private Instant createdAt;
@@ -78,7 +81,7 @@ public final class UploadAttemptEntity {
         return new UploadAttempt(
                 new AttemptId(attemptId),
                 new UploadKey(uploadProcess.getUploadKey()),
-                new AssetId(originalAsset.getId()),
+                originalAsset == null ? null : new AssetId(originalAsset.getId()),
                 eagerTransformationNames == null ? List.of() : List.copyOf(eagerTransformationNames),
                 incomingTransformationName,
                 visibility,

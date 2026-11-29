@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -146,7 +147,8 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
             uploadRegistry.deleteVariants(upload.id());
             uploadRegistry.deleteUpload(upload.id());
             assetStore.setStatus(
-                    List.of(fixture.originalAssetId(), fixture.variantAssetId()), AssetStatus.DELETED);
+                    List.of(fixture.originalAssetId(), fixture.variantAssetId()),
+                    AssetStatus.READY, AssetStatus.DELETED);
         });
 
         assertThat(uploadRegistry.findUpload(fixture.key())).isEmpty();
@@ -224,6 +226,64 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
         assertThat(attempt.finishedAt()).isNotNull();
     }
 
+    /**
+     * The periodic cleanup deletes the registration of a failed upload. The attempt row is the
+     * history of the key and must stay readable, with its asset reference cleared by the foreign key
+     * instead of blocking the deletion.
+     */
+    @Test
+    void deletingTheAssetRegistrationClearsTheAttemptReference() {
+        var key = key("cleanup");
+        var original = insertAsset();
+        uploadRegistry.openOrGetProcess(key);
+        var attemptId = uploadRegistry.createAttempt(
+                new NewUploadAttempt(key, original, List.of(), null, UploadVisibility.PUBLIC, null));
+
+        assetStore.deleteAssets(List.of(original));
+
+        assertThat(assetStore.findAsset(original)).isEmpty();
+        var attempt = uploadRegistry.findAttempt(attemptId).orElseThrow();
+        assertThat(attempt.originalAssetId()).isNull();
+        assertThat(attempt.key()).isEqualTo(key);
+        assertThat(attempt.status()).isEqualTo(UploadAttemptStatus.PENDING);
+
+        // The attempt can never finalize without its original asset, so the cleanup closes it.
+        assertThat(uploadRegistry.failAttemptsOfDeletedAssets(Instant.now())).isGreaterThanOrEqualTo(1);
+        assertThat(uploadRegistry.findAttempt(attemptId).orElseThrow().status())
+                .isEqualTo(UploadAttemptStatus.FAILED);
+    }
+
+    /**
+     * The cleanup closes the pending attempts of the assets it marked deleted, so the upload status
+     * endpoint stops reporting {@code PENDING} for an upload that can never arrive. An attempt whose
+     * asset is still live keeps its status.
+     */
+    @Test
+    void failsThePendingAttemptsWhoseAssetIsMarkedDeleted() {
+        var key = key("stale");
+        var original = insertAsset();
+        uploadRegistry.openOrGetProcess(key);
+        var staleAttemptId = uploadRegistry.createAttempt(
+                new NewUploadAttempt(key, original, List.of(), null, UploadVisibility.PUBLIC, null));
+        var liveKey = key("live");
+        var liveOriginal = insertAsset();
+        uploadRegistry.openOrGetProcess(liveKey);
+        var liveAttemptId = uploadRegistry.createAttempt(
+                new NewUploadAttempt(liveKey, liveOriginal, List.of(), null, UploadVisibility.PUBLIC, null));
+        assetStore.setStatus(List.of(original), AssetStatus.FINALIZING, AssetStatus.DELETED);
+
+        var failed = uploadRegistry.failAttemptsOfDeletedAssets(Instant.now());
+
+        // The shared test database may hold deleted assets from earlier tests, so only the effect on
+        // these two attempts is asserted.
+        assertThat(failed).isGreaterThanOrEqualTo(1);
+        var stale = uploadRegistry.findAttempt(staleAttemptId).orElseThrow();
+        assertThat(stale.status()).isEqualTo(UploadAttemptStatus.FAILED);
+        assertThat(stale.finishedAt()).isNotNull();
+        assertThat(uploadRegistry.findAttempt(liveAttemptId).orElseThrow().status())
+                .isEqualTo(UploadAttemptStatus.PENDING);
+    }
+
     @Test
     void findUploadReturnsEmptyForAnUnknownKey() {
         assertThat(uploadRegistry.findUpload(key("unknown"))).isEmpty();
@@ -235,7 +295,8 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
      */
     private void finalizeAttempt(FinalizeFixture fixture) {
         assetStore.setStatus(
-                List.of(fixture.originalAssetId(), fixture.variantAssetId()), AssetStatus.READY);
+                List.of(fixture.originalAssetId(), fixture.variantAssetId()),
+                AssetStatus.FINALIZING, AssetStatus.READY);
         var upload = uploadRegistry.registerUpload(
                 new NewUpload(
                         fixture.key(), fixture.attemptId(), fixture.originalAssetId(), fixture.visibility()));

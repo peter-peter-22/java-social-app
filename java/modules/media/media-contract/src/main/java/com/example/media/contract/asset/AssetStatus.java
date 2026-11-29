@@ -11,6 +11,8 @@ public enum AssetStatus {
      * the completion inserts them, and the uploaded original gets its row before its object is
      * written. Some objects might already be permanent; the objects must be deleted before deleting
      * the asset registration. New uploads cannot be made.
+     * An asset that stays here longer than the maximum finalization duration is a failed upload:
+     * the periodic cleanup moves it to {@link #DELETED}.
      */
     FINALIZING,
     /**
@@ -19,7 +21,7 @@ public enum AssetStatus {
      */
     READY,
     /**
-     * The upload that owned this asset was deleted.
+     * The upload that owned this asset was deleted, or it never finished finalizing.
      * The row stays as the record of the objects that still exist: the objects are deleted by a
      * separate cleanup, and only then can the registration be deleted too.
      */

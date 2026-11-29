@@ -1,6 +1,7 @@
 package com.example.media.registry.upload;
 
 import com.example.cockroach_db.SQLErrorCodes;
+import com.example.media.contract.asset.AssetStatus;
 import com.example.media.contract.port.UploadRegistry;
 import com.example.media.contract.upload.*;
 import com.example.media.contract.variant.NewVariant;
@@ -108,6 +109,19 @@ public class JpaUploadRegistry implements UploadRegistry {
                 : UploadAttemptStatus.FAILED);
         attempt.setFinishedAt(Instant.now());
         uploadAttemptCrudRepository.saveAndFlush(attempt);
+    }
+
+    @Override
+    @Transactional
+    public int failAttemptsOfDeletedAssets(Instant now) {
+        // One statement for every stale attempt: the cleanup runs on a schedule, so a per-row loop
+        // would add round trips that grow with the backlog. Attempts that already reached a terminal
+        // status are never touched.
+        return uploadAttemptCrudRepository.failPendingAttemptsOfDeletedAssets(
+                UploadAttemptStatus.PENDING,
+                UploadAttemptStatus.FAILED,
+                AssetStatus.DELETED,
+                now);
     }
 
     @Override

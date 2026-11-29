@@ -2,7 +2,9 @@ package com.example.media.contract.port;
 
 import com.example.media.contract.asset.*;
 
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -27,8 +29,31 @@ public interface AssetStore {
     /** Attaches the recorded video metadata of the asset. */
     void setVideoMetadata(AssetId id, VideoMetadata metadata);
 
-    /** Moves all given assets to the same status. */
-    void setStatus(Collection<AssetId> ids, AssetStatus status);
+    /**
+     * The assets of the given status registered strictly after {@code registeredAfter}, oldest
+     * registration first, at most {@code limit} rows. The metadata records are not read: the
+     * lifecycle steps only need the placement and the registered objects.
+     *
+     * <p>The registration date is the cursor of a batched scan: pass {@link Instant#EPOCH} for the
+     * first page and {@link Asset#createdAt()} of the last row for the next one. A keyset cursor keeps
+     * a failing asset from holding its page forever, and an asset skipped by a shared timestamp is
+     * simply seen by the next full scan.</p>
+     *
+     * @param limit the page size; must be positive (the policy record validates the configured size)
+     */
+    List<Asset> findAssetsInStatus(AssetStatus status, Instant registeredAfter, int limit);
+
+    /**
+     * Moves the assets from the expected status to the target status.
+     *
+     * <p>Atomic and idempotent: only the assets that are still in the expected status change, so a
+     * concurrent lifecycle step either wins the transition or changes nothing. This is the guard
+     * that keeps a cleaned-up asset from being finalized later.</p>
+     *
+     * @throws AssetStatusConflictException when any given asset is not in the expected status;
+     *                                      nothing is written in that case
+     */
+    void setStatus(Collection<AssetId> ids, AssetStatus expected, AssetStatus target);
 
     /** Complete deletion of the asset registrations. Their objects must be deleted separately. */
     void deleteAssets(Collection<AssetId> ids);

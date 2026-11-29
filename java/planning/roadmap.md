@@ -7,7 +7,7 @@ The execution of the steps is not ordered, the order is depending on which one i
 
 - [x] Revise the testing architecture and the project structure.
 
-- [ ] Find a reliable cleanup mechanism.
+- [x] Find a reliable cleanup mechanism.
 
 - [ ] Add the video and raw uploads.
   - [x] The video worker (blocking and async, the shared worker runtime, the API's video lifecycle and end-to-end journeys).
