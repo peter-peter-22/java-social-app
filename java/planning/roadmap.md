@@ -29,7 +29,7 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
     - upload authentication
     - CDN behavior (maybe this should be just hidden/removed somehow since I cannot verify how the real CDN will work, the updates might be wasted work)
   - Known issues:
-    - the nginx CDN authentication cannot read the relative asset path endpoint.
+    - the nginx CDN authentication cannot read the relative asset path endpoint. the split and substring mechanism was build to only work with the orginal/variant entrypoint reads. this could be updated, but the nginx behavior will might be completely overwritten by the final CDN/gateway.
     - the content type of the asset registry is served for all objects. the content type should be recorded in the object storage and served from there.
 - The CDN caching, authentication and other details are deferred until a test build can be deployed on a real server provider and the CDN service is chosen. The current decision about the CDN will might be overwritten. The current nginx HMAC authentication is considered as a proof-of-concept prototype.
 

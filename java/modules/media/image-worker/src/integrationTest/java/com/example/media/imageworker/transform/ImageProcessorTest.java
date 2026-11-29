@@ -84,9 +84,7 @@ class ImageProcessorTest {
         assertDecodesAsWebp(processed.entryPoint(), new ImageMetadata(40, 20));
     }
 
-    /**
-     * FILL crops around the center: the 40x20 source keeps a centered 20x20 window.
-     */
+    /** FILL crops around the center: the 40x20 source keeps a centered 20x20 window. */
     @Test
     void fillCropsTheSourceCenteredToTheRatio() throws IOException {
         var source = splitJpeg("source", 40, 20, Color.RED, Color.BLUE);
@@ -102,9 +100,7 @@ class ImageProcessorTest {
         assertPixel(decoded.getRGB(16, 10), Color.BLUE);
     }
 
-    /**
-     * CONTAIN pads with black: the 40x20 source becomes 40x40 with black bars top and bottom.
-     */
+    /** CONTAIN pads with black: the 40x20 source becomes 40x40 with black bars top and bottom. */
     @Test
     void containPadsTheSourceWithBlackToTheRatio() throws IOException {
         var source = solidJpeg("source", 40, 20, Color.RED);
@@ -155,9 +151,7 @@ class ImageProcessorTest {
         assertThat(processed.metadata()).isEqualTo(new ImageMetadata(40, 20));
     }
 
-    /**
-     * The aspect ratio is applied before the resolution limit: 40x20 pads to 40x40, then scales to 10x10.
-     */
+    /** The aspect ratio is applied before the resolution limit: 40x20 pads to 40x40, then scales to 10x10. */
     @Test
     void theAspectRatioIsAppliedBeforeTheResolutionLimit() throws IOException {
         var source = solidJpeg("source", 40, 20, Color.RED);
@@ -172,9 +166,7 @@ class ImageProcessorTest {
         assertThat(processed.metadata()).isEqualTo(new ImageMetadata(10, 10));
     }
 
-    /**
-     * The quality is applied: the same noisy image encodes smaller at low quality.
-     */
+    /** The quality is applied: the same noisy image encodes smaller at low quality. */
     @Test
     void jpegQualityChangesTheFileSize() throws IOException {
         var source = noiseJpeg("source", 64, 64);
@@ -196,9 +188,7 @@ class ImageProcessorTest {
         return processed;
     }
 
-    /**
-     * Keeps the outputs for visual inspection: the automated replacement of the removed docker test.
-     */
+    /** Keeps the outputs for visual inspection: the automated replacement of the removed docker test. */
     private void saveReport(String reportName, Path entryPoint) {
         try {
             var target = reportDir.resolve(reportName);
@@ -225,9 +215,7 @@ class ImageProcessorTest {
         return writeJpeg(name, image);
     }
 
-    /**
-     * The left half is one color, the right half the other; the crop assertions sample both.
-     */
+    /** The left half is one color, the right half the other; the crop assertions sample both. */
     private Path splitJpeg(String name, int width, int height, Color left, Color right) throws IOException {
         var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         var graphics = image.createGraphics();
@@ -242,9 +230,7 @@ class ImageProcessorTest {
         return writeJpeg(name, image);
     }
 
-    /**
-     * Fixed-seed noise: the JPEG quality must visibly change the file size of this one.
-     */
+    /** Fixed-seed noise: the JPEG quality must visibly change the file size of this one. */
     private Path noiseJpeg(String name, int width, int height) throws IOException {
         var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         var random = new Random(42);
