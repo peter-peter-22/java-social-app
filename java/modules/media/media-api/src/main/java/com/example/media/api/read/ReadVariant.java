@@ -24,8 +24,10 @@ import org.springframework.stereotype.Service;
  * master playlist, so every object must be readable under the variant's URL path.</p>
  *
  * <p>Like the original read, a public upload is readable by anyone and a private upload requires a
- * download credential bound to the upload's current version. The upload is loaded first so the same
- * visibility and version rules guard every variant of the key.</p>
+ * download credential bound to this upload id and the variant asset's current version. The variant
+ * is resolved first so the authorization checks the file version of the asset being read, not the
+ * upload's original asset; one token still opens every object of one variant asset (an HLS player
+ * needs this), while the original and each variant need their own tokens.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -59,7 +61,7 @@ public class ReadVariant {
         return StoredFile.open(variant.asset(), relativePath, objectStore, variant.visibility());
     }
 
-    /** Loads the variant's asset after applying the upload's visibility and version rules. */
+    /** Loads the variant's asset and then applies the upload's visibility and file-version rules. */
     private VariantAsset resolve(
             UploadKey key,
             String transformationName,
@@ -69,13 +71,13 @@ public class ReadVariant {
         var upload = uploadRegistry.findUpload(key)
                 .orElseThrow(() -> new UploadNotFoundException(
                         "could not find upload with key: " + key.value()));
-        downloadTokenService.authorizeRead(upload, key, version, credential);
         var variant = uploadRegistry.findVariant(key, transformationName)
                 .orElseThrow(() -> new VariantNotFoundException(
                         "could not find variant " + transformationName + " of upload " + key.value()));
         var asset = assetStore.findAsset(variant.assetId())
                 .orElseThrow(() -> new IllegalStateException(
                         "the asset of variant " + transformationName + " of upload " + key.value() + " is missing"));
+        downloadTokenService.authorizeVariant(upload, asset, key, version, credential);
         return new VariantAsset(asset, upload.visibility());
     }
 

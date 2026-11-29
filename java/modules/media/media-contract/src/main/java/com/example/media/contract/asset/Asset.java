@@ -59,4 +59,14 @@ public record Asset(
     public ObjectPrefix prefix() {
         return placement.prefixOf(id);
     }
+
+    /**
+     * The read cache version of this asset: its creation instant as decimal epoch milliseconds.
+     * A replaced file is a new asset with a new {@code createdAt}, so its version changes and old
+     * read URLs and download tokens stop matching. The version is part of a download token's
+     * signature, so a token minted for one file version cannot read another.
+     */
+    public String version() {
+        return Long.toString(createdAt.toEpochMilli());
+    }
 }

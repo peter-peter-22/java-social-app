@@ -18,8 +18,8 @@ import org.springframework.stereotype.Service;
  * otherwise. A missing upload is an {@link UploadNotFoundException} (404).
  *
  * <p>A public upload is readable by anyone. A private upload requires a download credential bound to
- * the upload's current version; a missing, foreign, or expired credential is denied (403) by the
- * {@link DownloadTokenService}.</p>
+ * this upload id and the original asset's current version; a missing, foreign, or expired
+ * credential is denied (403) by the {@link DownloadTokenService}.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -38,10 +38,10 @@ public class ReadOriginal {
         var upload = uploadRegistry.findUpload(key)
                 .orElseThrow(() -> new UploadNotFoundException(
                         "could not find upload with key: " + key.value()));
-        downloadTokenService.authorizeRead(upload, key, version, credential);
         var asset = assetStore.findAsset(upload.assetId())
                 .orElseThrow(() -> new IllegalStateException(
                         "the asset of upload " + key.value() + " is missing"));
+        downloadTokenService.authorizeRead(upload, asset, key, version, credential);
         return StoredFile.open(asset, objectStore, upload.visibility());
     }
 }

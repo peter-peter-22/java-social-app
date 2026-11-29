@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * The admin facade of the media service client: defines named transformations and issues upload
@@ -65,28 +66,32 @@ public final class MediaAdminClient {
     }
 
     /**
-     * The body of a download permission request: the upload to authorize and an optional lifetime.
-     * A {@code null} TTL takes the server's default.
+     * The body of a download permission request: the upload and the file to authorize, plus an
+     * optional lifetime. {@code transformation} names the variant file to authorize instead of the
+     * original; null or blank means the original. A {@code null} TTL takes the server's default.
      */
     public record NewDownloadPermission(
             String uploadKey,
+            @Nullable String transformation,
             @Nullable Long expiresInSeconds
     ) {
     }
 
     /**
-     * An issued download permission: the signed token for one private upload version, together with
-     * the version path segment and the {@code e}, {@code s}, and {@code k} query parameters of a read
-     * URL.
+     * An issued download permission: the signed token for one private file (the original or one
+     * named variant), together with the file version path segment and the {@code e}, {@code s},
+     * and {@code k} query parameters of a read URL. {@code uploadId} is the finalized upload the
+     * token is bound to; it never travels in the URL. There is intentionally no revocation: the
+     * token stays valid until it expires.
      */
     public record IssuedDownloadPermission(
             String uploadKey,
+            UUID uploadId,
             String version,
             Instant expiresAt,
             long expires,
             String signature,
-            String keyId,
-            String pathPrefix
+            String keyId
     ) {
     }
 
@@ -130,8 +135,9 @@ public final class MediaAdminClient {
     }
 
     /**
-     * Issues a download permission: the signed token a client presents to read one private upload
-     * version. The token is stateless and valid until it expires.
+     * Issues a download permission: the signed token a client presents to read one private file
+     * (the original or one named variant). The token is stateless and valid until it expires; there
+     * is intentionally no revocation.
      */
     public IssuedDownloadPermission createDownloadPermission(NewDownloadPermission request) {
         return restClient.post()

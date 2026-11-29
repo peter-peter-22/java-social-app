@@ -18,19 +18,19 @@ import java.time.Instant;
  * The admin's download-permission endpoint, guarded by the {@link AdminKeyFilter}. It only maps HTTP:
  * the body becomes the issuance request and the issued token becomes the response.
  *
- * <p>The endpoint loads the finalized upload, computes its cache version, and returns the signed
- * token together with the version path segment and the query parameters a client needs to read it.
- * The response carries the credential itself, so it is {@code Cache-Control: no-store}. An unknown
- * upload is 404, bad input is 400, an unexpected failure is 500.</p>
+ * <p>The endpoint loads one file of the finalized upload (the original, or the named variant when
+ * {@code transformation} is set), computes its file version, and returns the signed token together
+ * with the version path segment and the query parameters a client needs to read that file. An
+ * original token does not open a variant and a variant token does not open the original: each file
+ * version needs its own token. The response carries the credential itself, so it is
+ * {@code Cache-Control: no-store}. An unknown upload or variant is 404, bad input is 400, an
+ * unexpected failure is 500.</p>
  */
 @RestController
 @RequestMapping("/api/admin")
 @RequiredArgsConstructor
 @NullMarked
 public class AdminDownloadPermissionController {
-    /** The CDN path prefix a download token authorizes: the upload key's subtree. */
-    private static final String CDN_PREFIX = "/cdn/";
-
     private final DownloadTokenService downloadTokenService;
 
     @PostMapping(path = "/download-permission", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -38,16 +38,18 @@ public class AdminDownloadPermissionController {
         if (body.uploadKey() == null)
             throw new IllegalArgumentException("the upload key is required");
         var key = new UploadKey(body.uploadKey());
-        var issued = downloadTokenService.issue(key, body.expiresInSeconds());
+        var issued = body.transformation() == null || body.transformation().isBlank()
+                ? downloadTokenService.issue(key, body.expiresInSeconds())
+                : downloadTokenService.issueVariant(key, body.transformation(), body.expiresInSeconds());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(new AdminDownloadPermissionResponse(
                         key.value(),
+                        issued.uploadId().value(),
                         issued.version(),
                         Instant.ofEpochSecond(issued.expires()),
                         issued.expires(),
                         issued.signature(),
-                        issued.keyId(),
-                        CDN_PREFIX + key.value()));
+                        issued.keyId()));
     }
 }
