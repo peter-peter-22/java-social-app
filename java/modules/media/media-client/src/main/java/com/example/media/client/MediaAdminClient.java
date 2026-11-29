@@ -142,4 +142,16 @@ public final class MediaAdminClient {
                 .retrieve()
                 .body(IssuedDownloadPermission.class);
     }
+
+    /**
+     * Deletes the finalized upload of the key with its variants and marks their assets deleted. The
+     * upload's objects are deleted by a separate cleanup, so the upload stops being readable now.
+     */
+    public void deleteUpload(String uploadKey) {
+        restClient.delete()
+                .uri("/api/admin/upload/{uploadKey}", uploadKey)
+                .header("X-Admin-Key", adminKey)
+                .retrieve()
+                .toBodilessEntity();
+    }
 }

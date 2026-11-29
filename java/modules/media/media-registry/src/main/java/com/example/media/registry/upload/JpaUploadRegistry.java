@@ -30,7 +30,9 @@ import java.util.Optional;
  * <p>Each method is one operation that joins the caller's transaction. The finalize transaction
  * boundary belongs to the application service, not to this adapter: the finalize sequence is the
  * caller's ordering of {@link #registerUpload}, {@link #registerVariants}, the asset status update,
- * and {@link #finishAttempt} inside one commit.</p>
+ * and {@link #finishAttempt} inside one commit. The deletion is ordered the same way:
+ * {@link #deleteVariants} before {@link #deleteUpload}, with the asset status update in the same
+ * commit.</p>
  */
 @Repository
 @RequiredArgsConstructor
@@ -169,6 +171,29 @@ public class JpaUploadRegistry implements UploadRegistry {
     public Optional<Variant> findVariant(UploadKey key, String transformationName) {
         return variantCrudRepository.findByUploadKeyAndTransformationName(key.value(), transformationName)
                 .map(VariantEntity::toModel);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Variant> findVariants(UploadId uploadId) {
+        return variantCrudRepository.findAllByUploadId(uploadId.value()).stream()
+                .map(VariantEntity::toModel)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public void deleteVariants(UploadId uploadId) {
+        variantCrudRepository.deleteAllByUploadId(uploadId.value());
+    }
+
+    @Override
+    @Transactional
+    public void deleteUpload(UploadId uploadId) {
+        // The process's upload reference is cleared by the upload_id foreign key, so the process and
+        // its attempts keep their rows. The assets keep their rows too; the caller marks them.
+        uploadCrudRepository.deleteById(uploadId.value());
+        uploadCrudRepository.flush();
     }
 
     private VariantEntity variantEntity(NewVariant variant) {

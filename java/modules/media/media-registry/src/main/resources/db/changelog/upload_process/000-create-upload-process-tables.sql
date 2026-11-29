@@ -4,7 +4,9 @@
 create table if not exists upload_process (
     upload_key varchar(100) primary key,
     active_attempt_id uuid,
-    upload_id uuid references upload(id)
+    -- The process and its attempts outlive the upload: deleting the upload only clears this
+    -- reference, so the rows stay as the history of the key.
+    upload_id uuid references upload(id) on delete set null
 );
 
 create table if not exists upload_attempt (

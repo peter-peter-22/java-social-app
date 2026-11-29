@@ -5,6 +5,7 @@ import com.example.media.contract.variant.NewVariant;
 import com.example.media.contract.variant.Variant;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -59,4 +60,25 @@ public interface UploadRegistry {
     Optional<Upload> findUpload(UploadKey key);
 
     Optional<Variant> findVariant(UploadKey key, String transformationName);
+
+    /**
+     * Returns the variants of the upload, so a deletion can mark their assets before the rows go
+     * away. The upload's own asset is not among them: the caller has it from the upload row.
+     */
+    List<Variant> findVariants(UploadId uploadId);
+
+    /**
+     * Deletes the variant rows of the upload.
+     * The caller orders this before {@link #deleteUpload}, because the variant rows reference the
+     * upload row.
+     */
+    void deleteVariants(UploadId uploadId);
+
+    /**
+     * Deletes the upload row.
+     * Rows that point at it are not deleted: the process that produced it keeps its row, with its
+     * upload reference cleared by the foreign key. Assets are not deleted either; their rows are the
+     * caller's to mark deleted, and their objects are deleted separately.
+     */
+    void deleteUpload(UploadId uploadId);
 }

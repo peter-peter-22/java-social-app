@@ -3,16 +3,17 @@
 Spring Boot application that owns upload and read requests, the registry, and the upload lifecycle. It runs the registry's migrations and finalizes each upload (blocking on the image or video worker).
 
 Driving adapters: client upload (image and video) and read, worker completion (one path per media
-kind), admin named transformations, admin upload permissions, admin download permissions, queued
-upload status. One application service per use case: start image upload, start video upload (both
-delegate to the shared `StartMediaUpload` with a media pipeline), complete upload, read original,
-read variant (its entry point or any of its objects by a path relative to the variant), read upload
-status, register transformation, issue upload permission, issue download token. The controllers only
-map HTTP: a missing upload is 404, bad input is 400, and an unexpected failure is 500. Driven ports:
-`UploadRegistry`, `AssetStore`, `TransformationCatalog`, `ObjectStore`,
-`ImageTransformer`/`AsyncImageTransformer`, and `VideoTransformer`/`AsyncVideoTransformer`. The
-`/api/admin/**` endpoints are guarded by `AdminKeyFilter`: the `media.admin-key` property is compared
-in constant time, and a blank key fails startup.
+kind), admin named transformations, admin upload permissions, admin download permissions, admin
+upload deletion, queued upload status. One application service per use case: start image upload,
+start video upload (both delegate to the shared `StartMediaUpload` with a media pipeline), complete
+upload, read original, read variant (its entry point or any of its objects by a path relative to the
+variant), read upload status, register transformation, issue upload permission, issue download
+token, delete upload. The controllers only map HTTP: a missing upload is 404, bad input is 400, and
+an unexpected failure is 500. Driven ports: `UploadRegistry`, `AssetStore`, `TransformationCatalog`,
+`ObjectStore`, `ImageTransformer`/`AsyncImageTransformer`, and
+`VideoTransformer`/`AsyncVideoTransformer`. The `/api/admin/**` endpoints are guarded by
+`AdminKeyFilter`: the `media.admin-key` property is compared in constant time, and a blank key fails
+startup.
 
 Upload permission issuance and enforcement live in the `security` package: the token is `up1_` plus
 32 random bytes in unpadded base64url, only its SHA-256 hash is stored, and the TTL and use budget
@@ -27,6 +28,14 @@ Download tokens live in the same package: `DownloadTokenService` signs with
 `previous-key-id`/`previous-secret` of a rotation, within `clock-skew` of the expiry. The issuance
 endpoint is `POST /api/admin/download-permission` and is `Cache-Control: no-store`; a private read is
 403 without a valid token for the current version. Reads answer with `Referrer-Policy: no-referrer`.
+
+`DELETE /api/admin/upload/{uploadKey}` deletes one finalized upload (`DeleteUpload`): the variant
+rows and the upload row in one transaction, with the upload's assets and the variants' assets moved
+to `AssetStatus.DELETED`. The objects are a separate concern and stay until their cleanup deletes
+them, then the asset registrations can go. The process and its attempts keep their rows; the
+`upload_process.upload_id` foreign key clears the process's upload reference, so the key can be
+uploaded again. Deleting the registry rows does not delete objects, so the transaction never spans a
+remote storage call.
 
 The blocking worker adapters retry recoverable transport and worker 5xx failures. Every worker execution allocates fresh result asset ids, so a retry writes to new object keys; the API registers the reported assets at completion. The finalize derives each result's delivery protocol from the resolved encoding (`AssetDeliveryProtocol.of`), so an MP4 result is `VIDEO`, an HLS playlist is `HLS_CMAF`, and an image is `IMAGE`, and it attaches the metadata type the worker reported.
 

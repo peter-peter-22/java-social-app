@@ -112,6 +112,18 @@ class MediaAdminClientTest {
     }
 
     @Test
+    void deletesAnUpload() {
+        server.expect(requestTo("http://api.test/api/admin/upload/cover_123"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header("X-Admin-Key", "test-key"))
+                .andRespond(withNoContent());
+
+        client.deleteUpload("cover_123");
+
+        server.verify();
+    }
+
+    @Test
     void anErrorAnswerIsThrownToTheCaller() {
         server.expect(requestTo("http://api.test/api/admin/transformation"))
                 .andRespond(withStatus(org.springframework.http.HttpStatus.FORBIDDEN));

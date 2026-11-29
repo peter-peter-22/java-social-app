@@ -125,6 +125,43 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
                 .isEqualTo(AssetStatus.FINALIZING);
     }
 
+    /**
+     * The deletion the application service will own: the registry operations and the asset status
+     * update run in one caller transaction. The variant rows go first because they reference the
+     * upload row; the process and its attempt keep their rows, and the process's upload reference is
+     * cleared by the foreign key.
+     */
+    @Test
+    void theCallerDeletesTheUploadAndItsVariantsAsOneUnit() {
+        var fixture = prepareFinalize();
+        var template = new TransactionTemplate(transactionManager);
+        template.executeWithoutResult(status -> finalizeAttempt(fixture));
+
+        var upload = uploadRegistry.findUpload(fixture.key()).orElseThrow();
+        var variants = uploadRegistry.findVariants(upload.id());
+        assertThat(variants).hasSize(1);
+        assertThat(variants.getFirst().assetId()).isEqualTo(fixture.variantAssetId());
+
+        template.executeWithoutResult(status -> {
+            uploadRegistry.deleteVariants(upload.id());
+            uploadRegistry.deleteUpload(upload.id());
+            assetStore.setStatus(
+                    List.of(fixture.originalAssetId(), fixture.variantAssetId()), AssetStatus.DELETED);
+        });
+
+        assertThat(uploadRegistry.findUpload(fixture.key())).isEmpty();
+        assertThat(uploadRegistry.findVariant(fixture.key(), fixture.transformation().name())).isEmpty();
+        // The process and its attempt outlive the upload: only the upload reference is cleared.
+        assertThat(uploadRegistry.findProcess(fixture.key()).orElseThrow().uploadId()).isNull();
+        var attempt = uploadRegistry.findAttempt(fixture.attemptId()).orElseThrow();
+        assertThat(attempt.status()).isEqualTo(UploadAttemptStatus.SUCCESS);
+        // The asset rows stay for the separate object cleanup, marked deleted.
+        assertThat(assetStore.findAsset(fixture.originalAssetId()).orElseThrow().status())
+                .isEqualTo(AssetStatus.DELETED);
+        assertThat(assetStore.findAsset(fixture.variantAssetId()).orElseThrow().status())
+                .isEqualTo(AssetStatus.DELETED);
+    }
+
     @Test
     void aFinishedProcessRejectsNewAttemptsAndUploads() {
         var fixture = prepareFinalize();

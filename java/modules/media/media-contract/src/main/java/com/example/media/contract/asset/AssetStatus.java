@@ -18,6 +18,10 @@ public enum AssetStatus {
      * This asset is no longer the target of cleanup.
      */
     READY,
-    /** Marked for immediate deletion. */
-    DELETE
+    /**
+     * The upload that owned this asset was deleted.
+     * The row stays as the record of the objects that still exist: the objects are deleted by a
+     * separate cleanup, and only then can the registration be deleted too.
+     */
+    DELETED
 }

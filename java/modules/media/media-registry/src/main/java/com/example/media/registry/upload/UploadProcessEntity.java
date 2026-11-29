@@ -9,6 +9,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,10 +34,12 @@ public final class UploadProcessEntity {
     @Setter
     private @Nullable UploadAttemptEntity activeAttempt;
     /**
-     * Set when the upload finished successfully.
+     * Set when the upload finished successfully. The reference is cleared when the upload is
+     * deleted: the process and its attempts keep their rows, the upload does not.
      */
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "upload_id")
+    @OnDelete(action = OnDeleteAction.SET_NULL)
     @Setter
     private @Nullable UploadEntity upload;
 
