@@ -78,41 +78,43 @@ that runs the cleanup elsewhere (a cron job, a queue, a dedicated cleaner deploy
 the trigger. The trigger is one `@Scheduled(fixedDelay)` task: cycles never overlap inside one
 instance.
 
-## Reads, visibility, and the CDN edge
+## Reads, visibility, and download tokens
 
 An upload is `PUBLIC` or `PRIVATE`; the visibility is chosen by the upload permission and stored on
 the attempt and the finalized upload. The upload key is restricted to `[A-Za-z0-9_-]{1,100}`, so it
-is one unambiguous URL segment and one unambiguous HMAC input. Read URLs carry the upload's cache
-version (`upload.createdAt.toEpochMilli()` as a decimal string) as the last path segment before the
-cosmetic extension: a public read ignores it and serves anyone, and a private read requires it
-together with the signed download token. A replaced upload gets a new `createdAt`, so its URLs change
-and caches miss; a replace must therefore create a new upload row, never mutate the old one in place.
+is one unambiguous URL segment and one unambiguous HMAC input. Read URLs carry one file's cache version (that file asset's `createdAt.toEpochMilli()` as a decimal
+string) as the last path segment before the cosmetic extension: a public read ignores it and serves
+anyone, and a private read requires it together with the signed download token for that file. A new
+file is a new asset, so its URLs change and caches miss; a replace must therefore create new asset
+rows, never mutate the old ones in place.
 
 The private-read token is stateless: base64url HMAC-SHA256 over `"m1\nread\n" + keyId + "\n" +
-uploadKey + "\n" + version + "\n" + expires` (`DownloadTokenService` issues and verifies it; the
-admin endpoint is `POST /api/admin/download-permission`). The version is signed, so a token for one
-upload version cannot read another. There is no server-side state, so a token cannot be revoked
-before it expires. A key rotation is an overlap: new tokens are signed with the current key, the
-previous key still verifies, and both the API and the edge tolerate the same small clock skew
-(`deployment/AGENTS.md` has the variables). Media responses stay cacheable — `public,
-max-age=31536000, immutable` for public reads and `private, max-age=300` for private reads — and
-only the credential issuance responses are `Cache-Control: no-store`. Media responses carry
-`Referrer-Policy: no-referrer`.
+uploadId + "\n" + uploadKey + "\n" + version + "\n" + expires` (`DownloadTokenService` issues
+and verifies it; the admin endpoint is `POST /api/admin/download-permission` with an optional
+`transformation`). The upload id and the file version are signed, so a token minted for one upload
+row or one file version cannot read another; deleting and re-uploading the same key rejects the old
+token even on a version collision. One token opens every object of one file asset (an HLS variant
+needs this); the original and each variant need their own tokens. There is intentionally no
+revocation: a token stays valid until it expires; keep the TTL short. A key rotation is an overlap:
+new tokens are signed with the current key and the previous key still verifies (`deployment/AGENTS.md`
+has the variables). Tokens travel only in the `e`, `s`, `k` query parameters; there is no header
+authentication. Media responses stay cacheable — `public, max-age=31536000, immutable` for public
+reads and `private, max-age=300` for private reads — and only the credential issuance responses are
+`Cache-Control: no-store`. Media responses carry `Referrer-Policy: no-referrer`.
 
-The deployment's minimal nginx edge verifies the same signature at `/cdn/` before proxying, so the
-token contract is exercised at the edge; the API remains authoritative for the visibility, the
-current version, and the expiry (the edge has no database). Details, including the log-redaction
-rule: `deployment/AGENTS.md`. Upload permissions and download tokens are bearer credentials: serve
-the service over TLS and keep them out of logs.
+The old nginx edge is legacy (`deployment/legacy-nginx/`, frozen, not built or tested); the API is
+the only download authority. Details, including the log-redaction rule: `deployment/AGENTS.md`.
+Upload permissions and download tokens are bearer credentials: serve the service over TLS and keep
+them out of logs.
 
 ## Tests
 
 `EndToEndTest` in `media-api` is the behavior lock of the whole path. It boots the API in-process
 and drives the compose stack of `deployment` through the Java client (`media-client`) over HTTP
-only. One command runs it: `./gradlew :media-api:integrationTest` — the task builds the image
-worker's jar and the dev images, and the test boots the compose file with Testcontainers. The CDN
-journeys use a plain `RestClient` against the edge, because the client speaks the web API and
-`/cdn/` is the edge's URL space. Do not fold the compose-backed test into the normal unit-test run.
+only. One command runs it: `./gradlew :media-api:integrationTest` — the task builds both worker
+jars and the dev image, and the test boots the compose file with Testcontainers. There are no edge
+journeys: the legacy nginx edge is frozen and untested. Do not fold the compose-backed test into the
+normal unit-test run.
 
 The transformation output is locked by `ImageProcessorTest` in the `image-worker`'s
 `integrationTest` suite (real libvips, run through `deployment/test-transformations.bash`).
@@ -128,17 +130,16 @@ constant and supplies its processing adapter.
 The API reads every object of a variant: a variant object is addressed by its path relative to the
 variant (`/api/get/{image|video}/{uploadKey}/{transformation}/{version}/{relativePath}`), so an HLS
 player can fetch the master playlist, the track playlists, and the segments from the one URL path.
-The `/cdn/` edge still covers image entry points only: it proxies to `/api/get/image/`, and its
-token verifier reads the version from the last path segment, which a nested object path does not
-carry. Until the edge learns both, video and nested-object reads go to the API directly.
+Reads go to the API directly: `/api/get/{image|video}/...` covers originals, variant entries, and
+variant objects by relative path.
 
 The full CDN is deferred in two independent steps:
 
 - Edge caching needs authorization before the cache lookup: an `auth_request` (or an always-token
   private location) answers 204 for public uploads and valid private tokens and 403 otherwise, the
   cache key is `$uri` (the version is part of it; never the query with `e`, `s`, or `k`), and a
-  token-less private request must never reach the cache. Until then the edge proxies every read and
-  browser caching works through the API headers.
+  token-less private request must never reach the cache. Until then browser caching works through
+  the API headers.
 - Direct Minio proxying needs an upload-key → asset-prefix/variant resolver at the edge, a credential
   for Minio or the resolver served through `auth_request`, private-cache isolation, and regional
-  routing and replication. The API would stay authoritative for visibility and the current version.
+  routing and replication.

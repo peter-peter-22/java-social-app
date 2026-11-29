@@ -20,7 +20,7 @@ import java.util.Base64;
  * are signed with the current key, and both keys verify, so outstanding tokens stay valid until
  * they expire. Both previous values must be set together, the ids must differ, and the secret must
  * be as strong as the current one. {@link #clockSkew()} is the tolerance for the clock difference
- * between this API and a verifier (the nginx edge); the edge must use the same tolerance.</p>
+ * between the issuing and verifying clocks.</p>
  *
  * <p>The issuance clamps a requested TTL to {@link #maxTtl()}; an omitted TTL takes {@link #ttl()}.
  * Unlike upload permissions, a download token has no usage budget: it is valid until it expires.</p>

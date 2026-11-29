@@ -41,19 +41,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * The behavior lock of the media API. It boots the API in-process on a real port and drives the
  * complete stack over HTTP only — no in-process ports, no registry internals: the
- * {@link MediaComposeStack} starts the worker, the database, the object storage, RabbitMQ, and the
- * nginx edge that verifies the download tokens from the deployment compose file. The journeys:
+ * {@link MediaComposeStack} starts the worker, the database, the object storage, and RabbitMQ from
+ * the deployment compose file. The journeys:
  * register {@code optimize} and {@code profile} as the admin, mint an upload permission, upload an
  * image with an incoming and an eager transformation and read the results back (decoding the variant
  * to lock its dimensions), the same upload over the queue finalized by the worker, a corrupt source
  * marked failed, and a variant object read by its path relative to the variant (the image file and an
  * HLS master playlist, track playlist, and segment), the upload-permission enforcement (missing,
  * expired, exhausted, another key, mismatched constraints), the private-read download tokens (closed
- * without a token, one token opens the original and every variant, an expired, foreign-key, or
- * stale-version token is rejected, and a token signed with the previous key of a rotation still
- * opens), and the same reads through the nginx edge (public without a token, private with a valid
- * token, and a missing, incomplete, expired, tampered, foreign-key, or stale-version token
- * rejected). One command runs it:
+ * without a token, a token opens exactly one file (the original or one variant: one variant token
+ * opens every object of that variant asset), an expired, foreign-key, foreign-upload, or
+ * stale-version token is rejected, a deleted and re-uploaded key rejects the old token, and a token
+ * signed with the previous key of a rotation still opens). One command runs it:
  * {@code ./gradlew :media-api:integrationTest}.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
@@ -61,13 +60,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "minio.reconciliation.enabled=true",
         "media.admin-key=e2e-admin-key",
         "media.upload-permission.required=true",
-        // The same signing keys the compose stack hands to the nginx edge, so both verify one token.
         // The test stack runs a rotation: the current key signs, the previous one still verifies.
         "media.download-token.secret=" + MediaComposeStack.DOWNLOAD_TOKEN_SECRET,
         "media.download-token.key-id=" + MediaComposeStack.DOWNLOAD_TOKEN_KEY_ID,
         "media.download-token.previous-secret=" + MediaComposeStack.PREVIOUS_DOWNLOAD_TOKEN_SECRET,
         "media.download-token.previous-key-id=" + MediaComposeStack.PREVIOUS_DOWNLOAD_TOKEN_KEY_ID,
-        // Zero keeps the expiry journeys deterministic; the edge receives the same tolerance.
+        // Zero keeps the expiry journeys deterministic.
         "media.download-token.clock-skew=" + MediaComposeStack.DOWNLOAD_TOKEN_CLOCK_SKEW_SECONDS + "s"
 })
 public class EndToEndTest {
@@ -86,15 +84,11 @@ public class EndToEndTest {
 
     MediaAdminClient adminClient;
 
-    /** The nginx edge of the compose stack; reads through it must pass the token check at the edge. */
-    RestClient cdn;
-
     @BeforeEach
     void createClients() {
         var url = "http://localhost:" + port;
         client = new MediaClient(RestClient.builder(), url);
         adminClient = new MediaAdminClient(RestClient.builder(), url, ADMIN_KEY);
-        cdn = RestClient.builder().baseUrl(MediaComposeStack.cdnBaseUrl()).build();
     }
 
     @Test
@@ -332,26 +326,35 @@ public class EndToEndTest {
         // Without a token the private upload is closed.
         assertForbidden(() -> client.readOriginal(uploadKey, "jpg", versionOf(upload)));
 
-        // With a valid token the original and the named variant both open.
-        var token = downloadToken(uploadKey, 600);
-        assertThat(client.readOriginal(uploadKey, "jpg", token.version(), credential(token)).content()).isNotEmpty();
-        assertThat(client.readVariant(uploadKey, "profile", "jpg", token.version(), credential(token)).content())
+        // Each file needs its own token: the original and the variant have different versions.
+        var originalToken = downloadToken(uploadKey, 600);
+        var variantToken = downloadToken(uploadKey, "profile", 600);
+        assertThat(client.readOriginal(uploadKey, "jpg", originalToken.version(), credential(originalToken)).content())
                 .isNotEmpty();
+        assertThat(client.readVariant(uploadKey, "profile", "jpg", variantToken.version(), credential(variantToken))
+                .content()).isNotEmpty();
     }
 
-    /** One download token grants the original and every variant of that upload version. */
+    /** One variant token opens every object of that variant asset (an HLS player needs this). */
     @Test
-    void oneDownloadTokenReadsTheOriginalAndAllVariants() throws Exception {
+    void oneVariantTokenReadsEveryObjectOfThatVariantAsset() throws Exception {
         registerTransformations();
         var uploadKey = "test" + UUID.randomUUID();
         uploadPrivateBlocking(uploadKey);
 
-        var token = downloadToken(uploadKey, 600);
-        assertThat(client.readOriginal(uploadKey, "jpg", token.version(), credential(token)).content()).isNotEmpty();
-        assertThat(client.readVariant(uploadKey, "profile", "jpg", token.version(), credential(token)).content())
+        var originalToken = downloadToken(uploadKey, 600);
+        var variantToken = downloadToken(uploadKey, "profile", 600);
+        assertThat(client.readOriginal(uploadKey, "jpg", originalToken.version(), credential(originalToken)).content())
                 .isNotEmpty();
-        assertThat(client.readVariantFile(uploadKey, "profile", token.version(), "default.jpg", credential(token))
+        assertThat(client.readVariant(uploadKey, "profile", "jpg", variantToken.version(), credential(variantToken))
                 .content()).isNotEmpty();
+        assertThat(client.readVariantFile(
+                        uploadKey, "profile", variantToken.version(), "default.jpg", credential(variantToken))
+                .content()).isNotEmpty();
+        // The tokens do not cross file boundaries.
+        assertForbidden(() -> client.readVariant(
+                uploadKey, "profile", "jpg", originalToken.version(), credential(originalToken)));
+        assertForbidden(() -> client.readOriginal(uploadKey, "jpg", variantToken.version(), credential(variantToken)));
     }
 
     @Test
@@ -394,7 +397,7 @@ public class EndToEndTest {
 
     /**
      * The overlap of a key rotation keeps outstanding links alive: a token signed with the previous
-     * key reads the upload through the API and through the edge after the current key changed.
+     * key still reads the upload after the current key changed.
      */
     @Test
     void aDownloadTokenSignedWithThePreviousKeyIsAccepted() throws Exception {
@@ -406,177 +409,74 @@ public class EndToEndTest {
 
         assertThat(client.readOriginal(uploadKey, "jpg", token.version(), credential(token)).content())
                 .isNotEmpty();
-        assertThat(cdnContent("/cdn/%s/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(token))))
-                .isNotEmpty();
     }
 
-    // ---- The nginx edge (download token verification) ----
-
-    /** A public upload is readable through the edge without a token, as the original and its variant. */
+    /** A deleted upload stops authorizing the deleted row: re-uploading the key rejects the old token. */
     @Test
-    void theCdnServesAPublicUploadWithoutAToken() throws Exception {
+    void aTokenForADeletedAndRecreatedUploadIsRejected() throws Exception {
         registerTransformations();
         var uploadKey = "test" + UUID.randomUUID();
-        var upload = uploadBlocking(uploadKey, UploadVisibility.PUBLIC);
-        var version = versionOf(upload);
+        uploadPrivateBlocking(uploadKey);
+        var oldToken = downloadToken(uploadKey, 600);
 
-        assertThat(cdnContent("/cdn/%s/%s.jpg".formatted(uploadKey, version))).isNotEmpty();
-        assertThat(cdnContent("/cdn/%s/profile/%s.jpg".formatted(uploadKey, version))).isNotEmpty();
+        adminClient.deleteUpload(uploadKey);
+        uploadPrivateBlocking(uploadKey);
+
+        assertForbidden(() -> client.readOriginal(uploadKey, "jpg", oldToken.version(), credential(oldToken)));
     }
 
-    /** The edge verifies the token and proxies the read; one token opens the original and the variant. */
-    @Test
-    void theCdnServesAPrivateUploadWithAValidToken() throws Exception {
-        registerTransformations();
-        var uploadKey = "test" + UUID.randomUUID();
-        var upload = uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
-
-        var token = downloadToken(uploadKey, 600);
-        assertThat(token.version()).isEqualTo(upload.version());
-        assertThat(cdnContent("/cdn/%s/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(token))))
-                .isNotEmpty();
-        assertThat(cdnContent("/cdn/%s/profile/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(token))))
-                .isNotEmpty();
-    }
-
-    /** The edge passes a token-less request through, and the API (the authority) closes the private read. */
-    @Test
-    void theCdnRejectsAPrivateReadWithoutAToken() throws Exception {
-        registerTransformations();
-        var uploadKey = "test" + UUID.randomUUID();
-        var upload = uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
-
-        assertCdnForbidden("/cdn/%s/%s.jpg".formatted(uploadKey, versionOf(upload)));
-    }
-
-    @Test
-    void theCdnRejectsAnIncompleteToken() throws Exception {
-        registerTransformations();
-        var uploadKey = "test" + UUID.randomUUID();
-        var upload = uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
-
-        // A signature without the other parameters is never a token: the edge rejects it as partial.
-        var token = downloadToken(uploadKey, 600);
-        assertCdnForbidden("/cdn/%s/%s.jpg?s=%s".formatted(uploadKey, versionOf(upload), token.signature()));
-    }
-
-    @Test
-    void theCdnRejectsAnExpiredToken() throws Exception {
-        registerTransformations();
-        var uploadKey = "test" + UUID.randomUUID();
-        uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
-
-        // The token lives one second: once it passes, the edge clock rejects it.
-        var token = downloadToken(uploadKey, 1);
-        Thread.sleep(1500);
-
-        assertCdnForbidden("/cdn/%s/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(token)));
-    }
-
-    @Test
-    void theCdnRejectsATamperedSignature() throws Exception {
-        registerTransformations();
-        var uploadKey = "test" + UUID.randomUUID();
-        uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
-
-        var token = downloadToken(uploadKey, 600);
-        var tampered = new MediaAdminClient.IssuedDownloadPermission(
-                token.uploadKey(), token.version(), token.expiresAt(), token.expires(),
-                tamper(token.signature()), token.keyId(), token.pathPrefix());
-        assertCdnForbidden("/cdn/%s/%s.jpg%s".formatted(uploadKey, token.version(), cdnQuery(tampered)));
-    }
-
-    /** The signature covers the upload key, so a token for key A cannot read key B at the edge. */
-    @Test
-    void theCdnRejectsATokenForAnotherKey() throws Exception {
-        registerTransformations();
-        var keyA = "test" + UUID.randomUUID();
-        var keyB = "test" + UUID.randomUUID();
-        uploadBlocking(keyA, UploadVisibility.PRIVATE);
-        uploadBlocking(keyB, UploadVisibility.PRIVATE);
-
-        var token = downloadToken(keyA, 600);
-        assertCdnForbidden("/cdn/%s/%s.jpg%s".formatted(keyB, token.version(), cdnQuery(token)));
-    }
-
-    /** The signature covers the version, so a token for one version cannot cover another at the edge. */
-    @Test
-    void theCdnRejectsATokenForAnotherVersion() throws Exception {
-        registerTransformations();
-        var uploadKey = "test" + UUID.randomUUID();
-        uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
-
-        var token = downloadToken(uploadKey, 600);
-        assertCdnForbidden("/cdn/%s/%s.jpg%s".formatted(uploadKey, "999999999", cdnQuery(token)));
-    }
-
-    /** Reads through the nginx edge and returns the body the API served through it. */
-    private byte[] cdnContent(String path) {
-        return cdn.get().uri(path).retrieve().toEntity(byte[].class).getBody();
-    }
-
-    /** Asserts that the edge (or the API behind it) rejected the CDN read with 403. */
-    private void assertCdnForbidden(String path) {
-        assertThatThrownBy(() -> cdn.get().uri(path).retrieve().toBodilessEntity())
-                .isInstanceOfSatisfying(RestClientResponseException.class,
-                        failure -> assertThat(failure.getStatusCode().value()).isEqualTo(403));
-    }
-
-    /** The {@code e}, {@code s}, {@code k} query string of an issued download token. */
-    private static String cdnQuery(MediaAdminClient.IssuedDownloadPermission token) {
-        return "?e=%d&s=%s&k=%s".formatted(token.expires(), token.signature(), token.keyId());
-    }
-
-    /** Flips the first base64url character: the signature stays well-formed but no longer matches. */
-    private static String tamper(String signature) {
-        var first = signature.charAt(0) == 'A' ? 'B' : 'A';
-        return first + signature.substring(1);
-    }
-
-    /** Uploads an image blocking and returns its finalized result, which carries the cache version. */
+    /** Uploads an image blocking and returns its finalized result, which carries the file version. */
     private MediaClient.UploadResult uploadBlocking(String uploadKey, UploadVisibility visibility) throws Exception {
         return client.uploadImage(
                 request(permission(uploadKey, 600, visibility), uploadKey, false),
                 imageBytes(), "image.jpg", "image/jpeg");
     }
 
-    /** Uploads a private image blocking and returns its finalized result, which carries the cache version. */
+    /** Uploads a private image blocking and returns its finalized result, which carries the file version. */
     private MediaClient.UploadResult uploadPrivateBlocking(String uploadKey) throws Exception {
         return uploadBlocking(uploadKey, UploadVisibility.PRIVATE);
     }
 
     /**
-     * The cache version of a finalized upload. A blocking upload and a successful status always
-     * carry it; an async acceptance does not, so the journeys unwrap it at the point of use.
+     * The original file version of a finalized upload. A blocking upload and a successful status
+     * always carry it; an async acceptance does not, so the journeys unwrap it at the point of use.
      */
     private static String versionOf(MediaClient.UploadResult upload) {
         return Objects.requireNonNull(upload.version(),
-                "the upload is not finalized, so it carries no cache version");
+                "the upload is not finalized, so it carries no file version");
     }
 
-    /** Mints a download token for the upload's current version. */
+    /** Mints a download token for the original file of the upload. */
     private MediaAdminClient.IssuedDownloadPermission downloadToken(String uploadKey, long expiresInSeconds) {
+        return downloadToken(uploadKey, null, expiresInSeconds);
+    }
+
+    /** Mints a download token for one file: the original, or the named variant when set. */
+    private MediaAdminClient.IssuedDownloadPermission downloadToken(
+            String uploadKey, @org.jspecify.annotations.Nullable String transformation, long expiresInSeconds) {
         return adminClient.createDownloadPermission(
-                new MediaAdminClient.NewDownloadPermission(uploadKey, expiresInSeconds));
+                new MediaAdminClient.NewDownloadPermission(uploadKey, transformation, expiresInSeconds));
     }
 
     /**
      * A token signed with the previous key of the rotation, as it was issued before the key change:
      * the API signs only with the current key now, so the test computes the same HMAC itself.
      */
-    private static MediaAdminClient.IssuedDownloadPermission previousKeyToken(
+    private MediaAdminClient.IssuedDownloadPermission previousKeyToken(
             String uploadKey, String version, long expiresInSeconds) {
+        var current = adminClient.createDownloadPermission(
+                new MediaAdminClient.NewDownloadPermission(uploadKey, null, expiresInSeconds));
         var expires = Instant.now().getEpochSecond() + expiresInSeconds;
         var canonical = "m1\nread\n" + MediaComposeStack.PREVIOUS_DOWNLOAD_TOKEN_KEY_ID + "\n"
-                + uploadKey + "\n" + version + "\n" + expires;
+                + current.uploadId() + "\n" + uploadKey + "\n" + version + "\n" + expires;
         return new MediaAdminClient.IssuedDownloadPermission(
                 uploadKey,
+                current.uploadId(),
                 version,
                 Instant.ofEpochSecond(expires),
                 expires,
                 hmacBase64Url(MediaComposeStack.PREVIOUS_DOWNLOAD_TOKEN_SECRET, canonical),
-                MediaComposeStack.PREVIOUS_DOWNLOAD_TOKEN_KEY_ID,
-                "/cdn/" + uploadKey);
+                MediaComposeStack.PREVIOUS_DOWNLOAD_TOKEN_KEY_ID);
     }
 
     /** The base64url HMAC-SHA256 of the canonical string under a base64 secret. */

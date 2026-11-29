@@ -13,13 +13,13 @@ idea {
     }
 }
 
-// The docker images the compose stack runs: the JDK + libvips development image of the worker and
-// the nginx edge that verifies the download tokens. Building them is cached by docker and cheap
-// when the images exist; one command then covers the whole end-to-end run:
+// The docker image the compose stack runs: the JDK + libvips development image of the worker.
+// (The nginx edge is legacy and is not built.) Building it is cached by docker and cheap
+// when the image exists; one command then covers the whole end-to-end run:
 // ./gradlew :media-api:integrationTest
 val buildComposeImages by tasks.registering(Exec::class) {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = "Builds the docker images used by the compose stack: the worker's dev image and the nginx edge."
+    description = "Builds the docker image used by the compose stack: the worker's dev image."
     workingDir = file("../deployment")
     commandLine("bash", "build.bash")
 }
@@ -79,8 +79,8 @@ testing {
                         description = "Runs the end-to-end test: boots the compose stack and drives the API through the media client."
                         group = LifecycleBasePlugin.VERIFICATION_GROUP
                         shouldRunAfter(tasks.test)
-                        // The compose stack runs both worker jars in the dev image and verifies the
-                        // download tokens in the edge image; all must exist before the stack starts.
+                        // The compose stack runs both worker jars in the dev image; the jars must
+                        // exist before the stack starts.
                         dependsOn(":image-worker:bootJar", ":video-worker:bootJar", buildComposeImages)
                     }
                 }

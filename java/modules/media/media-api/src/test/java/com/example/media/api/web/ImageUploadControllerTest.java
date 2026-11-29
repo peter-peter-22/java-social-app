@@ -3,7 +3,11 @@ package com.example.media.api.web;
 import com.example.media.api.upload.StartImageUpload;
 import com.example.media.api.upload.StartMediaUpload;
 import com.example.media.api.upload.UploadNotFoundException;
+import com.example.media.contract.asset.Asset;
+import com.example.media.contract.asset.AssetDeliveryProtocol;
 import com.example.media.contract.asset.AssetId;
+import com.example.media.contract.asset.AssetPlacement;
+import com.example.media.contract.asset.AssetStatus;
 import com.example.media.contract.upload.Upload;
 import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadKey;
@@ -21,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
 
@@ -49,10 +54,17 @@ class ImageUploadControllerTest {
     @MockitoBean
     StartImageUpload startImageUpload;
 
+    @MockitoBean
+    com.example.media.contract.port.AssetStore assetStore;
+
     @Test
     void uploadsAnImage() throws Exception {
+        var asset = new Asset(AssetId.generate(), new AssetPlacement("eu-west", "uploads"),
+                AssetStatus.READY, AssetDeliveryProtocol.IMAGE, "image/webp", "original.webp", "webp",
+                false, 3, List.of("original.webp"), null, null, Instant.parse("2026-01-01T00:00:00Z"));
         var upload = new Upload(new UploadId(UUID.randomUUID()), new UploadKey("cover"),
-                AssetId.generate(), UploadVisibility.PUBLIC, Instant.parse("2026-01-01T00:00:00Z"));
+                asset.id(), UploadVisibility.PUBLIC, Instant.parse("2026-01-01T00:00:00Z"));
+        when(assetStore.findAsset(upload.assetId())).thenReturn(Optional.of(asset));
         when(startImageUpload.start(any(), any(), anyLong(), any())).thenReturn(
                 new StartMediaUpload.StartResult(new UploadKey("cover"), upload, null));
 

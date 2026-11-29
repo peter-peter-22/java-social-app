@@ -52,7 +52,7 @@ media:
     max-ttl: 1h
     default-max-uses: 1
     max-uses: 10
-  # Download tokens grant read access to one private upload version (POST
+  # Download tokens grant read access to one private file (POST
   # /api/admin/download-permission). The secret is base64 and its decoded bytes are the HMAC-SHA256
   # signing key (at least 32 bytes); the deployment overrides it through MEDIA_DOWNLOAD_TOKEN_SECRET
   # and MEDIA_DOWNLOAD_TOKEN_KEY_ID. A requested TTL above max-ttl is clamped.
@@ -60,14 +60,12 @@ media:
     secret: ${MEDIA_DOWNLOAD_TOKEN_SECRET:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
     key-id: ${MEDIA_DOWNLOAD_TOKEN_KEY_ID:k1}
     # A key rotation is an overlap: new tokens are signed with key-id, and previous-key-id still
-    # verifies the outstanding ones until they expire. Set both or neither; the edge receives the
-    # same pair as MEDIA_DOWNLOAD_TOKEN_PREVIOUS_KEY_ID/_SECRET.
+    # verifies the outstanding ones until they expire. Set both or neither.
     previous-key-id: ${MEDIA_DOWNLOAD_TOKEN_PREVIOUS_KEY_ID:}
     previous-secret: ${MEDIA_DOWNLOAD_TOKEN_PREVIOUS_SECRET:}
     ttl: 15m
     max-ttl: 1h
-    # The tolerated clock difference between this API and the nginx edge. The edge receives the
-    # same window in seconds as MEDIA_DOWNLOAD_TOKEN_CLOCK_SKEW_SECONDS.
+    # The tolerated clock difference between the issuing and verifying clocks.
     clock-skew: ${MEDIA_DOWNLOAD_TOKEN_CLOCK_SKEW:5s}
   # The Cache-Control of media reads. Media stays cacheable; only credential issuance is no-store.
   read:

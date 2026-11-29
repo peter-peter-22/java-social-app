@@ -66,7 +66,7 @@ class ReadOriginalTest {
         assertThat(file.visibility()).isEqualTo(UploadVisibility.PUBLIC);
         verify(objectStore).get(new ObjectRef("eu-west", "uploads", ASSET_ID.value() + "/original_webp"));
         // The read consults the download authorizer before serving.
-        verify(downloadTokenService).authorizeRead(upload, KEY, null, null);
+        verify(downloadTokenService).authorizeRead(upload, asset, KEY, null, null);
     }
 
     @Test
@@ -77,11 +77,20 @@ class ReadOriginalTest {
     }
 
     @Test
+    void missingAssetIsAnInvariantBreak() {
+        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
+        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> useCase.read(KEY, "123", null)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void aDeniedReadPropagates() {
         when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(
                 new Upload(upload.id(), KEY, ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
+        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
         doThrow(new DownloadDeniedException("denied"))
-                .when(downloadTokenService).authorizeRead(any(), any(), any(), any());
+                .when(downloadTokenService).authorizeRead(any(), any(), any(), any(), any());
 
         assertThatThrownBy(() -> useCase.read(KEY, "123", null)).isInstanceOf(DownloadDeniedException.class);
     }

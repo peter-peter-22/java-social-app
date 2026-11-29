@@ -1,7 +1,8 @@
 package com.example.media.api.upload;
 
+import com.example.media.contract.asset.Asset;
+import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.UploadRegistry;
-import com.example.media.contract.upload.Upload;
 import com.example.media.contract.upload.UploadAttemptStatus;
 import com.example.media.contract.upload.UploadKey;
 import lombok.RequiredArgsConstructor;
@@ -21,8 +22,9 @@ import org.springframework.stereotype.Service;
 @NullMarked
 public class ReadUploadStatus {
     private final UploadRegistry uploadRegistry;
+    private final AssetStore assetStore;
 
-    /** The status of the key's active attempt, with the cache version once the upload is final. */
+    /** The status of the key's active attempt, with the original file version once the upload is final. */
     public record Result(UploadKey key, UploadAttemptStatus status, @Nullable String version) {
     }
 
@@ -35,9 +37,12 @@ public class ReadUploadStatus {
                 .orElseThrow(() -> new UploadNotFoundException("no upload attempt: " + key.value()));
         if (attempt.status() != UploadAttemptStatus.SUCCESS)
             return new Result(key, attempt.status(), null);
-        // A successful attempt has finalized its upload; expose the cache version so the client can
-        // build versioned read URLs. The upload is loaded only on the terminal success.
-        var version = uploadRegistry.findUpload(key).map(Upload::version).orElse(null);
+        // A successful attempt has finalized its upload; expose the original file's version so the
+        // client can build versioned read URLs. The upload and its asset load only on terminal success.
+        var upload = uploadRegistry.findUpload(key).orElse(null);
+        var version = upload == null ? null : assetStore.findAsset(upload.assetId())
+                .map(Asset::version)
+                .orElse(null);
         return new Result(key, attempt.status(), version);
     }
 }

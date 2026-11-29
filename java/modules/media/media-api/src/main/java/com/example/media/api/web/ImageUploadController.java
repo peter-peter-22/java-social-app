@@ -2,6 +2,7 @@ package com.example.media.api.web;
 
 import com.example.media.api.upload.StartImageUpload;
 import com.example.media.api.upload.StartMediaUpload;
+import com.example.media.contract.port.AssetStore;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.MediaType;
@@ -26,6 +27,7 @@ import java.io.IOException;
 @NullMarked
 public class ImageUploadController {
     private final StartImageUpload startImageUpload;
+    private final AssetStore assetStore;
 
     @PostMapping(path = "/upload/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<UploadResponse> uploadImage(
@@ -45,10 +47,14 @@ public class ImageUploadController {
                 file.getInputStream(),
                 file.getSize(),
                 file.getContentType());
-        if (result.upload() != null)
+        if (result.upload() != null) {
+            var version = assetStore.findAsset(result.upload().assetId())
+                    .map(com.example.media.contract.asset.Asset::version)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "the asset of upload " + result.key().value() + " is missing"));
             return ResponseEntity.ok(
-                    new UploadResponse(result.key().value(), result.upload().createdAt(), false,
-                            result.upload().version()));
+                    new UploadResponse(result.key().value(), result.upload().createdAt(), false, version));
+        }
         return ResponseEntity.accepted()
                 .body(new UploadResponse(result.key().value(), result.acceptedAt(), true, null));
     }

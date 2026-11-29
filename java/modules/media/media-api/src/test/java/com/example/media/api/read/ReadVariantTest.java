@@ -130,8 +130,14 @@ class ReadVariantTest {
     void aDeniedReadPropagates() {
         when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(
                 new Upload(upload.id(), KEY, ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
+        when(uploadRegistry.findVariant(KEY, "profile")).thenReturn(Optional.of(new Variant(
+                new VariantId(upload.id(), new NamedTransformationId(UUID.randomUUID())),
+                new TransformationVersionId(UUID.randomUUID()),
+                ASSET_ID,
+                Instant.now())));
+        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
         doThrow(new DownloadDeniedException("denied"))
-                .when(downloadTokenService).authorizeRead(any(), any(), any(), any());
+                .when(downloadTokenService).authorizeVariant(any(), any(), any(), any(), any());
 
         assertThatThrownBy(() -> useCase.read(KEY, "profile", "123", null))
                 .isInstanceOf(DownloadDeniedException.class);

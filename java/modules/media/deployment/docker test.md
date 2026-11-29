@@ -7,8 +7,8 @@ Gradle root:
 ./gradlew :media-api:integrationTest
 ```
 
-The task builds both worker jars and the dev images (`build.bash`: the JDK + libvips/ffmpeg worker
-image and the nginx edge), the test boots the compose stack with Testcontainers (local compose, the
+The task builds both worker jars and the dev image (`build.bash`: the JDK + libvips/ffmpeg worker
+image), the test boots the compose stack with Testcontainers (local compose, the
 same `compose.yaml` the development workflow uses), and drives the API through the `media-client`
 module over HTTP only. The containers are reaped when the test JVM exits. The compose file publishes
 fixed host ports, so stop the development stack first (`./run.bash down`); the test fails fast with
@@ -18,7 +18,7 @@ this message when the ports are taken.
 
 `build.bash` builds the images, `run.bash` starts the containers, then start the `media-api`
 application (set `MINIO_RECONCILIATION_ENABLED=true` so it provisions the uploads bucket) or run
-the test suite above. The `cdn` service exposes the `/cdn/` edge on `localhost:8083`.
+the test suite above.
 
 ## Transformation tests
 

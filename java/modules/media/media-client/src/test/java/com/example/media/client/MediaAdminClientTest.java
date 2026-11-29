@@ -94,20 +94,21 @@ class MediaAdminClientTest {
                         containsString("\"uploadKey\":\"cover_123\""),
                         containsString("\"expiresInSeconds\":900"))))
                 .andRespond(withSuccess(
-                        "{\"uploadKey\":\"cover_123\",\"version\":\"1790000000123\","
+                        "{\"uploadKey\":\"cover_123\",\"uploadId\":\"11111111-1111-1111-1111-111111111111\","
+                                + "\"version\":\"1790000000123\","
                                 + "\"expiresAt\":\"2026-11-25T12:15:00Z\",\"expires\":1790000000,"
-                                + "\"signature\":\"sig\",\"keyId\":\"k1\",\"pathPrefix\":\"/cdn/cover_123\"}",
+                                + "\"signature\":\"sig\",\"keyId\":\"k1\"}",
                         MediaType.APPLICATION_JSON));
 
         var issued = client.createDownloadPermission(
-                new MediaAdminClient.NewDownloadPermission("cover_123", 900L));
+                new MediaAdminClient.NewDownloadPermission("cover_123", null, 900L));
 
         assertThat(issued.uploadKey()).isEqualTo("cover_123");
         assertThat(issued.version()).isEqualTo("1790000000123");
         assertThat(issued.expires()).isEqualTo(1790000000L);
         assertThat(issued.signature()).isEqualTo("sig");
         assertThat(issued.keyId()).isEqualTo("k1");
-        assertThat(issued.pathPrefix()).isEqualTo("/cdn/cover_123");
+        assertThat(issued.uploadId()).isEqualTo(java.util.UUID.fromString("11111111-1111-1111-1111-111111111111"));
         server.verify();
     }
 

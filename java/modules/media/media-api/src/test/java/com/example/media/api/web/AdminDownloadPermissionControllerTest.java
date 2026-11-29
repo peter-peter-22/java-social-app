@@ -41,11 +41,14 @@ class AdminDownloadPermissionControllerTest {
     DownloadTokenService downloadTokenService;
 
     @Test
-    void issuesADownloadPermission() throws Exception {
+    void issuesADownloadPermissionForTheOriginal() throws Exception {
+        var uploadId = java.util.UUID.fromString("11111111-1111-1111-1111-111111111111");
         when(downloadTokenService.issue(any(), any()))
-                .thenReturn(new DownloadTokenService.IssuedDownloadToken("1790000000123", 1790000000L, "sig", "k1"));
+                .thenReturn(new DownloadTokenService.IssuedDownloadToken(
+                        new com.example.media.contract.upload.UploadId(uploadId),
+                        "1790000000123", 1790000000L, "sig", "k1"));
 
-        var request = new AdminDownloadPermissionRequest("cover_123", 900L);
+        var request = new AdminDownloadPermissionRequest("cover_123", null, 900L);
 
         mockMvc.perform(post("/api/admin/download-permission")
                         .header(AdminKeyFilter.HEADER, "test-key")
@@ -55,11 +58,12 @@ class AdminDownloadPermissionControllerTest {
                 // The body carries the credential itself: it must not be cached.
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.uploadKey").value("cover_123"))
+                .andExpect(jsonPath("$.uploadId").value("11111111-1111-1111-1111-111111111111"))
                 .andExpect(jsonPath("$.version").value("1790000000123"))
                 .andExpect(jsonPath("$.expires").value(1790000000L))
                 .andExpect(jsonPath("$.signature").value("sig"))
                 .andExpect(jsonPath("$.keyId").value("k1"))
-                .andExpect(jsonPath("$.pathPrefix").value("/cdn/cover_123"));
+                .andExpect(jsonPath("$.pathPrefix").doesNotExist());
 
         verify(downloadTokenService).issue(new UploadKey("cover_123"), 900L);
     }

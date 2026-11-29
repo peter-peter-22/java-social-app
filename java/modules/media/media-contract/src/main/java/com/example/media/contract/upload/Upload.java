@@ -25,11 +25,13 @@ public record Upload(
     }
 
     /**
-     * The read cache version of this upload: its creation instant as decimal epoch milliseconds.
-     * A replaced upload is a new row with a new {@code createdAt}, so its version changes and the
-     * old read URLs and download tokens stop matching. The version is part of a download token's
-     * signature, so a token minted for one version cannot read another.
+     * The read cache version of this upload: its creation instant as decimal epoch milliseconds,
+     * kept for history only. Download authorization and read URLs no longer use it: each file has
+     * its own version from {@link com.example.media.contract.asset.Asset#version()}, and tokens bind
+     * the upload id plus the file version. A replaced upload is a new row with a new
+     * {@code createdAt}, so its version still changes.
      */
+    @Deprecated(forRemoval = true)
     public String version() {
         return Long.toString(createdAt.toEpochMilli());
     }

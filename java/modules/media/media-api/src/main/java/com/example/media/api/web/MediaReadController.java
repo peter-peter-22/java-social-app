@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * The client's read endpoints for every media kind. They only map HTTP: the path becomes the use
  * case's request, and the stored file becomes a streamed response. The extension in the path is
  * cosmetic; it is what a browser displays the media with when the URL is opened directly. The
- * `image` and `video` segments are separate URL spaces so a client (and the edge) can tell the
+ * `image` and `video` segments are separate URL spaces so a client can tell the
  * media kinds apart, while the read use cases stay media-agnostic.
  *
  * <p>The upload's cache version (decimal epoch milliseconds) is the last path segment before the

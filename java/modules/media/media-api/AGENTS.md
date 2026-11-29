@@ -23,11 +23,13 @@ token against every stored constraint, reserves one use, and names the upload ke
 budget counts attempts, not successful uploads. A denial is 403; a request that fails the check
 spends no use. A terminal failure revokes the attempt's remaining uses.
 
-Download tokens live in the same package: `DownloadTokenService` signs with
-`media.download-token.secret`/`key-id` and verifies with that key plus the optional
-`previous-key-id`/`previous-secret` of a rotation, within `clock-skew` of the expiry. The issuance
-endpoint is `POST /api/admin/download-permission` and is `Cache-Control: no-store`; a private read is
-403 without a valid token for the current version. Reads answer with `Referrer-Policy: no-referrer`.
+Download tokens live in the same package: `DownloadTokenService` binds one file version of one
+upload row (`uploadId` + file asset `version`) and signs with `media.download-token.secret`/`key-id`,
+verifying with that key plus the optional `previous-key-id`/`previous-secret` of a rotation, within
+`clock-skew` of the expiry. The issuance endpoint is `POST /api/admin/download-permission` (optional
+`transformation` selects the variant file instead of the original) and is `Cache-Control: no-store`;
+a private read is 403 without a valid query token (`e`, `s`, `k`) for the file version being read.
+Reads answer with `Referrer-Policy: no-referrer`.
 
 `DELETE /api/admin/upload/{uploadKey}` deletes one finalized upload (`DeleteUpload`): the variant
 rows and the upload row in one transaction, with the upload's assets and the variants' assets moved
