@@ -107,5 +107,9 @@ The short plans and responses are faster to read.
 ---
 
 ## Gpt-6.1-sol
+- Tends to over-complicate planning without focusing on the goal.
+- Can implement plans but has minor issues with clean code.
+
+## Acts
 - Used for one planning session where it produced a critically overcomplicated plan that does not address the main goal. 
-- Might worth more testing.
+- Implemented the plan about fixing the shared content types in the media service. (success, minor clean code issues: hard-coded the default content type 2 times, failed to recognize the shared logic with the default content type of the upload, causing 3 hard-coded default content types.)
