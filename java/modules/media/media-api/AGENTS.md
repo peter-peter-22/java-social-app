@@ -2,11 +2,11 @@
 
 Spring Boot application that owns upload and read requests, the registry, and the upload lifecycle. It runs the registry's migrations and finalizes each upload (blocking on the image or video worker).
 
-Driving adapters: client upload (image and video) and read, worker completion (one path per media
+Driving adapters: client upload (image, video, and raw) and read, worker completion (one path per media
 kind), admin named transformations, admin upload permissions, admin download permissions, admin
 upload deletion, queued upload status, and the scheduled asset cleanup. One application service per
 use case: start image upload, start video upload (both delegate to the shared `StartMediaUpload`
-with a media pipeline), complete upload, read original, read variant (its entry point or any of its
+with a media pipeline), start raw upload, complete upload, read original, read variant (its entry point or any of its
 objects by a path relative to the variant), read upload status, register transformation, issue upload
 permission, issue download token, delete upload, clean up assets. The controllers only map HTTP: a
 missing upload is 404, bad input is 400, and an unexpected failure is 500. Driven ports:
@@ -14,6 +14,17 @@ missing upload is 404, bad input is 400, and an unexpected failure is 500. Drive
 `ImageTransformer`/`AsyncImageTransformer`, and `VideoTransformer`/`AsyncVideoTransformer`. The
 `/api/admin/**` endpoints are guarded by `AdminKeyFilter`: the `media.admin-key` property is compared
 in constant time, and a blank key fails startup.
+
+`UploadPreparation` shares file validation (including desired size/content type), the transactional
+permission/asset/attempt reservation, and temporary original-object storage across all upload kinds.
+Transformation resolution stays in `StartMediaUpload`, before preparation writes anything.
+`StartRawUpload` accepts opaque bytes at `POST /api/upload/raw`: the extension is required but is not
+interpreted as a known format, and the multipart content type is stored unchanged (absent means
+`application/octet-stream`). It rejects transformations and `async=true`, then immediately calls
+`CompleteMediaUpload.completeOriginal` after storage and returns 200 with `async=false` and a version.
+Original-only image/video uploads use that same completion path. Raw assets have protocol `RAW`,
+no metadata rows, and no variants; they use no worker or queue. Reads use
+`GET /api/get/raw/{uploadKey}/{version}.{extension}` and the shared original read/auth/cache behavior.
 
 Upload permission issuance and enforcement live in the `security` package: the token is `up1_` plus
 32 random bytes in unpadded base64url, only its SHA-256 hash is stored, and the TTL and use budget

@@ -95,6 +95,34 @@ public class EndToEndTest {
     void contextLoads() {
     }
 
+    @Test
+    void rawUploadIsImmediatelyReadableAndPrivateReadsRequireACredential() {
+        var bytes = "opaque raw content".getBytes(StandardCharsets.UTF_8);
+        for (var visibility : UploadVisibility.values()) {
+            var key = "raw" + UUID.randomUUID();
+            var permission = adminClient.createUploadPermission(new MediaAdminClient.NewUploadPermission(
+                    key, "txt", "text/plain", (long) bytes.length, List.of(), null, visibility, 600L, 1));
+            var result = client.uploadRaw(new MediaClient.UploadRequest(permission.permission(), key, "txt",
+                    "text/plain", bytes.length, null, null, null), bytes, "document.txt", "text/plain");
+            assertThat(result.async()).isFalse();
+            var version = versionOf(result);
+            assertThat(client.uploadStatus(key).status()).isEqualTo(UploadAttemptStatus.SUCCESS);
+            MediaClient.DownloadedImage file;
+            if (visibility == UploadVisibility.PRIVATE) {
+                assertForbidden(() -> client.readRawOriginal(key, "txt", version));
+                file = client.readRawOriginal(key, "txt", version, credential(downloadToken(key, 600)));
+            } else {
+                file = client.readRawOriginal(key, "txt", version);
+            }
+            assertThat(file.content()).isEqualTo(bytes);
+            assertThat(file.contentType()).isEqualTo("text/plain");
+            adminClient.deleteUpload(key);
+            assertThatThrownBy(() -> client.readRawOriginal(key, "txt", version))
+                    .isInstanceOfSatisfying(RestClientResponseException.class,
+                            exception -> assertThat(exception.getStatusCode().value()).isEqualTo(404));
+        }
+    }
+
     /** The eager and incoming transformations run blocking, so the upload is readable when the response arrives. */
     @Test
     void blockingUploadThenRead() throws Exception {

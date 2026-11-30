@@ -61,6 +61,72 @@ class CompleteMediaUploadTest {
             new TransformationVersionId(UUID.randomUUID()));
     private static final ImageMetadata SOURCE_METADATA = new ImageMetadata(400, 300);
 
+    @Test
+    void completesARawOriginalWithoutMetadataOrVariants() {
+        stubRawAttempt(UploadAttemptStatus.PENDING, ORIGINAL_ID);
+        var asset = new Asset(ORIGINAL_ID, PLACEMENT, AssetStatus.FINALIZING, AssetDeliveryProtocol.RAW,
+                "application/pdf", "original.pdf", "pdf", false, 3, List.of("original.pdf"), null, null, Instant.now());
+        when(assetStore.findAsset(ORIGINAL_ID)).thenReturn(Optional.of(asset));
+        var upload = new Upload(new UploadId(UUID.randomUUID()), KEY, ORIGINAL_ID, UploadVisibility.PUBLIC, Instant.now());
+        when(uploadRegistry.registerUpload(any())).thenReturn(upload);
+
+        assertThat(useCase.completeOriginal(ATTEMPT_ID)).isSameAs(upload);
+
+        var order = inOrder(objectStore, assetStore, uploadRegistry);
+        order.verify(objectStore).setLifetime(List.of(asset.prefix().resolve("original.pdf")), ObjectLifetime.PERMANENT);
+        order.verify(assetStore).setStatus(List.of(ORIGINAL_ID), AssetStatus.FINALIZING, AssetStatus.READY);
+        order.verify(uploadRegistry).registerUpload(new NewUpload(KEY, ATTEMPT_ID, ORIGINAL_ID, UploadVisibility.PUBLIC));
+        order.verify(uploadRegistry).registerVariants(List.of());
+        order.verify(uploadRegistry).finishAttempt(ATTEMPT_ID, AttemptOutcome.SUCCESS);
+        verify(assetStore, never()).registerAsset(any());
+        verify(assetStore, never()).setImageMetadata(any(), any());
+        verify(assetStore, never()).setVideoMetadata(any(), any());
+        verifyNoInteractions(transformationCatalog);
+    }
+
+    @Test
+    void originalCompletionIsIdempotent() {
+        stubRawAttempt(UploadAttemptStatus.SUCCESS, ORIGINAL_ID);
+        var upload = new Upload(new UploadId(UUID.randomUUID()), KEY, ORIGINAL_ID, UploadVisibility.PUBLIC, Instant.now());
+        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
+        assertThat(useCase.completeOriginal(ATTEMPT_ID)).isSameAs(upload);
+        verifyNoInteractions(assetStore, objectStore, transformationCatalog);
+    }
+
+    @Test
+    void originalCompletionRejectsPlannedTransformations() {
+        stubRegistry();
+        assertThatThrownBy(() -> useCase.completeOriginal(ATTEMPT_ID)).isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(assetStore, objectStore);
+    }
+
+    @Test
+    void originalCompletionRejectsFailedOrCleanedUpAttempts() {
+        stubRawAttempt(UploadAttemptStatus.FAILED, ORIGINAL_ID);
+        assertThatThrownBy(() -> useCase.completeOriginal(ATTEMPT_ID)).isInstanceOf(IllegalStateException.class);
+        stubRawAttempt(UploadAttemptStatus.PENDING, null);
+        assertThatThrownBy(() -> useCase.completeOriginal(ATTEMPT_ID)).isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(assetStore, objectStore, transformationCatalog);
+    }
+
+    @Test
+    void originalCompletionCannotResurrectAnAssetDeletedByCleanup() {
+        stubRawAttempt(UploadAttemptStatus.PENDING, ORIGINAL_ID);
+        var asset = new Asset(ORIGINAL_ID, PLACEMENT, AssetStatus.DELETED, AssetDeliveryProtocol.RAW,
+                "text/plain", "original.txt", "txt", false, 3, List.of("original.txt"), null, null, Instant.now());
+        when(assetStore.findAsset(ORIGINAL_ID)).thenReturn(Optional.of(asset));
+        doThrow(new AssetStatusConflictException("deleted"))
+                .when(assetStore).setStatus(List.of(ORIGINAL_ID), AssetStatus.FINALIZING, AssetStatus.READY);
+        assertThatThrownBy(() -> useCase.completeOriginal(ATTEMPT_ID)).isInstanceOf(AssetStatusConflictException.class);
+        verify(uploadRegistry, never()).registerUpload(any());
+        verify(uploadRegistry, never()).finishAttempt(any(), any());
+    }
+
+    private void stubRawAttempt(UploadAttemptStatus status, AssetId originalId) {
+        when(uploadRegistry.findAttempt(ATTEMPT_ID)).thenReturn(Optional.of(new UploadAttempt(
+                ATTEMPT_ID, KEY, originalId, List.of(), null, UploadVisibility.PUBLIC, status, Instant.now(), null)));
+    }
+
     private void stubRegistry() {
         when(uploadRegistry.findAttempt(ATTEMPT_ID)).thenReturn(Optional.of(new UploadAttempt(
                 ATTEMPT_ID, KEY, ORIGINAL_ID, List.of("profile"), "optimize",

@@ -63,11 +63,6 @@ final class ImageMediaPipeline implements MediaPipeline<
     }
 
     @Override
-    public ImageTransformResult emptyResult(AttemptId attemptId) {
-        return new ImageTransformResult(attemptId, List.of(), null);
-    }
-
-    @Override
     public ImageTransformResult transform(ImageTransformCommand command) {
         return imageTransformer.transform(command);
     }

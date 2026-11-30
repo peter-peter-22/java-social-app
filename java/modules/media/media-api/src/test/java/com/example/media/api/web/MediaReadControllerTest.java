@@ -49,6 +49,30 @@ class MediaReadControllerTest {
     ReadVariant readVariant;
 
     @ParameterizedTest
+    @CsvSource({"zip, application/zip", "pdf, application/pdf", "txt, text/plain", "opaque, application/x-custom"})
+    void readsRawBytesWithTheStoredContentType(String extension, String contentType) throws Exception {
+        when(readOriginal.read(any(), any(), any())).thenReturn(new StoredFile(contentType, "original." + extension,
+                new ByteArrayInputStream(new byte[]{1, 2, 3}), UploadVisibility.PUBLIC));
+        mockMvc.perform(get("/api/get/raw/document/123." + extension))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(contentType))
+                .andExpect(content().bytes(new byte[]{1, 2, 3}))
+                .andExpect(header().string("Cache-Control", "public, max-age=31536000, immutable"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"));
+        verify(readOriginal).read(new UploadKey("document"), "123", null);
+    }
+
+    @Test
+    void rawReadPassesThePrivateDownloadCredential() throws Exception {
+        when(readOriginal.read(any(), any(), any())).thenReturn(new StoredFile("application/pdf", "original.pdf",
+                new ByteArrayInputStream(new byte[]{1}), UploadVisibility.PRIVATE));
+        mockMvc.perform(get("/api/get/raw/document/123.pdf?e=1790000000&s=sig&k=k1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, max-age=300"));
+        verify(readOriginal).read(new UploadKey("document"), "123", new DownloadCredential(1790000000L, "sig", "k1"));
+    }
+
+    @ParameterizedTest
     @CsvSource({
             "index.m3u8, application/vnd.apple.mpegurl",
             "init_0.mp4, video/mp4",

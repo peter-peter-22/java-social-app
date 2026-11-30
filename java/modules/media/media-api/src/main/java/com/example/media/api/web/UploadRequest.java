@@ -6,9 +6,9 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 
 /**
- * The JSON body part of an image upload request. Unknown fields are ignored, so the client shape
+ * The JSON body part of an upload request. Unknown fields are ignored, so the client shape
  * can grow without breaking this DTO. {@code async} requests queued eager and incoming
- * transformations.
+ * transformations. Raw uploads reject transformations and {@code async=true}.
  *
  * <p>{@code permission} is the raw upload token issued by the admin endpoint. When it is present,
  * the constraints stored with it are authoritative: the upload must match them, and it takes its

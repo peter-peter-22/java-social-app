@@ -1,6 +1,6 @@
 # Media service
 
-This tree is the media service: it registers named transformations, accepts image uploads, transforms them through a worker, and serves the originals and named variants.
+This tree is the media service: it registers named transformations, accepts image/video uploads for worker processing and opaque raw uploads without processing, and serves originals and named variants.
 
 ## Design
 
@@ -35,6 +35,12 @@ response carries an `async` boolean, so the client knows whether the upload exis
 Package root: `com.example.media`. No underscores.
 
 ## Upload flow
+
+Raw uploads use `POST /api/upload/raw` and `GET /api/get/raw/{uploadKey}/{version}.{extension}`.
+They share upload validation, permission reservation, asset/attempt registration, and temporary
+object storage with image/video uploads, then finalize the original immediately in-process. They
+have protocol `RAW`, preserve the multipart content type, and register no image/video metadata or
+variants. Transformations and `async=true` are rejected. No raw worker or worker message exists.
 
 Blocking and async share the same bytes path; only the control message changes.
 

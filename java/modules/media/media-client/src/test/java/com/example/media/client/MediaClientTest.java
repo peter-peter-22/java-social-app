@@ -31,6 +31,39 @@ class MediaClientTest {
     private final MediaClient client = new MediaClient(restClientBuilder, "http://api.test");
 
     @Test
+    void uploadsARawFile() {
+        server.expect(requestTo("http://api.test/api/upload/raw"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().string(allOf(containsString("\"desiredBytes\":3"),
+                        containsString("\"desiredContentType\":\"application/pdf\""),
+                        containsString("filename=\"document.pdf\""), containsString("Content-Type: application/pdf"))))
+                .andRespond(withSuccess(
+                        "{\"uploadKey\":\"document\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"async\":false,\"version\":\"123\"}",
+                        MediaType.APPLICATION_JSON));
+        var result = client.uploadRaw(new MediaClient.UploadRequest(null, "document", "pdf", "application/pdf",
+                3, null, null, null), new byte[]{1, 2, 3}, "document.pdf", "application/pdf");
+        assertThat(result.async()).isFalse();
+        assertThat(result.version()).isEqualTo("123");
+        server.verify();
+    }
+
+    @Test
+    void readsPublicAndPrivateRawOriginals() {
+        server.expect(requestTo("http://api.test/api/get/raw/document/123.pdf"))
+                .andRespond(withSuccess(new byte[]{1, 2, 3}, MediaType.APPLICATION_PDF)
+                        .header("Content-Disposition", "inline; filename=\"original.pdf\""));
+        server.expect(requestTo("http://api.test/api/get/raw/document/123.pdf?e=1790000000&s=sig&k=k1"))
+                .andRespond(withSuccess(new byte[]{1, 2, 3}, MediaType.APPLICATION_PDF));
+        var file = client.readRawOriginal("document", "pdf", "123");
+        assertThat(file.content()).containsExactly(1, 2, 3);
+        assertThat(file.contentType()).isEqualTo("application/pdf");
+        assertThat(file.fileName()).isEqualTo("original.pdf");
+        assertThat(client.readRawOriginal("document", "pdf", "123",
+                new MediaClient.DownloadCredential(1790000000L, "sig", "k1")).content()).containsExactly(1, 2, 3);
+        server.verify();
+    }
+
+    @Test
     void uploadsAnImage() {
         server.expect(requestTo("http://api.test/api/upload/image"))
                 .andExpect(method(HttpMethod.POST))

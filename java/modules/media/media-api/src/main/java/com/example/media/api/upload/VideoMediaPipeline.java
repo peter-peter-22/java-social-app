@@ -67,11 +67,6 @@ final class VideoMediaPipeline implements MediaPipeline<
     }
 
     @Override
-    public VideoTransformResult emptyResult(AttemptId attemptId) {
-        return new VideoTransformResult(attemptId, List.of(), null);
-    }
-
-    @Override
     public VideoTransformResult transform(VideoTransformCommand command) {
         return videoTransformer.transform(command);
     }

@@ -43,15 +43,13 @@ class StartImageUploadTest {
     private final UploadPermissionValidator uploadPermissionValidator = mock();
     private final StartImageUpload useCase = new StartImageUpload(
             uploadRegistry,
-            assetStore,
             transformationCatalog,
-            objectStore,
             imageTransformer,
             asyncImageTransformer,
             completeMediaUpload,
             failImageUpload,
-            uploadPermissionValidator,
-            new TransactionTemplate(mock(PlatformTransactionManager.class)));
+            new UploadPreparation(uploadRegistry, assetStore, objectStore, uploadPermissionValidator,
+                    new TransactionTemplate(mock(PlatformTransactionManager.class))));
 
     private static final UploadKey KEY = new UploadKey("cover");
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
@@ -200,7 +198,7 @@ class StartImageUploadTest {
         when(uploadRegistry.createAttempt(any())).thenReturn(ATTEMPT_ID);
         var upload = new Upload(
                 new UploadId(UUID.randomUUID()), KEY, AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
-        when(completeMediaUpload.complete(eq(ATTEMPT_ID), any())).thenReturn(upload);
+        when(completeMediaUpload.completeOriginal(ATTEMPT_ID)).thenReturn(upload);
 
         var started = useCase.start(
                 new StartMediaUpload.Request(null, "cover", "jpg", null, null, null, null, null),
@@ -209,7 +207,7 @@ class StartImageUploadTest {
         assertThat(started.async()).isFalse();
         assertThat(started.upload()).isSameAs(upload);
         verifyNoInteractions(imageTransformer);
-        verify(completeMediaUpload).complete(eq(ATTEMPT_ID), any());
+        verify(completeMediaUpload).completeOriginal(ATTEMPT_ID);
         verify(uploadRegistry).createAttempt(any());
     }
 

@@ -22,7 +22,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * The client facade of the media service web API: uploads images, reads originals and variants, and
+ * The client facade of the media service web API: uploads images, videos, and raw files, reads originals and variants, and
  * polls the status of queued uploads. This is what the end-to-end test drives the stack with. The
  * wire format is the shared media JSON shape ({@code media-json}).
  *
@@ -106,6 +106,23 @@ public final class MediaClient {
             String contentType
     ) {
         return upload("/api/upload/video", request, content, fileName, contentType);
+    }
+
+    /** Uploads opaque bytes synchronously; transformations and async processing are not supported. */
+    public UploadResult uploadRaw(
+            UploadRequest request, byte[] content, String fileName, String contentType) {
+        return upload("/api/upload/raw", request, content, fileName, contentType);
+    }
+
+    /** Reads a raw original at its cache version. The extension is cosmetic. */
+    public DownloadedImage readRawOriginal(String uploadKey, String extension, String version) {
+        return readRawOriginal(uploadKey, extension, version, null);
+    }
+
+    /** Reads a raw original, optionally with a private-upload download credential. */
+    public DownloadedImage readRawOriginal(
+            String uploadKey, String extension, String version, @Nullable DownloadCredential credential) {
+        return read("/api/get/raw/%s/%s.%s".formatted(uploadKey, version, extension), credential);
     }
 
     private UploadResult upload(

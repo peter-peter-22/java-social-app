@@ -18,7 +18,7 @@ import java.util.List;
  * The per-media-kind part of the start-upload use case. The upload algorithm — validate the
  * request, reserve the permission, write the original, dispatch to the worker, finalize — is one
  * class; everything that names a media kind is here: the spec check, the planned output, the
- * command, the empty result, and the two worker calls.
+ * command, and the two worker calls.
  *
  * @param <S> the transformation spec of the media kind
  * @param <O> the planned output of the media kind
@@ -40,9 +40,6 @@ interface MediaPipeline<
     O plannedOutput(@Nullable String transformationName, AssetPlacement placement, S spec);
 
     C command(AttemptId attemptId, ObjectRef source, List<O> outputs);
-
-    /** The result of an upload that planned no transformation: it keeps the original as-is. */
-    R emptyResult(AttemptId attemptId);
 
     R transform(C command);
 

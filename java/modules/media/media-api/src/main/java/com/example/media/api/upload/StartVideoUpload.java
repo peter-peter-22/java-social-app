@@ -1,9 +1,6 @@
 package com.example.media.api.upload;
 
-import com.example.media.api.security.UploadPermissionValidator;
 import com.example.media.contract.port.AsyncVideoTransformer;
-import com.example.media.contract.port.AssetStore;
-import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.port.TransformationCatalog;
 import com.example.media.contract.port.UploadRegistry;
 import com.example.media.contract.port.VideoTransformer;
@@ -13,7 +10,6 @@ import com.example.media.contract.worker.VideoTransformCommand;
 import com.example.media.contract.worker.VideoTransformResult;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.InputStream;
 
@@ -34,24 +30,19 @@ public class StartVideoUpload {
 
     public StartVideoUpload(
             UploadRegistry uploadRegistry,
-            AssetStore assetStore,
             TransformationCatalog transformationCatalog,
-            ObjectStore objectStore,
             VideoTransformer videoTransformer,
             AsyncVideoTransformer asyncVideoTransformer,
             CompleteMediaUpload completeMediaUpload,
             FailImageUpload failImageUpload,
-            UploadPermissionValidator uploadPermissionValidator,
-            TransactionTemplate transactions
+            UploadPreparation uploadPreparation
     ) {
         this.start = new StartMediaUpload<>(
                 uploadRegistry,
-                assetStore,
                 transformationCatalog,
-                objectStore,
                 failImageUpload,
-                uploadPermissionValidator,
-                transactions,
+                uploadPreparation,
+                completeMediaUpload,
                 new VideoMediaPipeline(videoTransformer, asyncVideoTransformer, completeMediaUpload));
     }
 

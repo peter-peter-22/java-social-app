@@ -21,7 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.*;
 
 /**
- * The complete-upload use case: finish one attempt from a worker's result, whatever the media kind.
+ * The complete-upload use case: finish one attempt from a worker's result or the stored original.
  *
  * <p>This is the finalize of the upload lifecycle: register the result assets in the finalizing
  * state, make the kept objects permanent, and commit one transaction where the assets become ready,
@@ -57,6 +57,20 @@ public class CompleteMediaUpload {
     private final ObjectStore objectStore;
     private final TransactionTemplate transactions;
 
+    /** Finalizes an original-only upload without manufacturing a worker result or metadata. */
+    public Upload completeOriginal(AttemptId attemptId) {
+        var attempt = findAttempt(attemptId);
+        if (!attempt.eagerTransformationNames().isEmpty() || attempt.incomingTransformationName() != null)
+            throw new IllegalArgumentException("the attempt requires transformation results: " + attemptId.value());
+        return complete(attempt, List.of(), null);
+    }
+
+    private UploadAttempt findAttempt(AttemptId attemptId) {
+        return uploadRegistry.findAttempt(attemptId)
+                .orElseThrow(() -> new UploadNotFoundException(
+                        "could not find upload attempt: " + attemptId.value()));
+    }
+
     /**
      * Finishes the attempt and returns the finalized upload.
      *
@@ -64,12 +78,16 @@ public class CompleteMediaUpload {
      * @throws IllegalArgumentException when the result is for a different attempt (400)
      */
     public Upload complete(AttemptId attemptId, TransformResult<?> result) {
-        var attempt = uploadRegistry.findAttempt(attemptId)
-                .orElseThrow(() -> new UploadNotFoundException(
-                        "could not find upload attempt: " + attemptId.value()));
+        var attempt = findAttempt(attemptId);
         if (!attemptId.equals(result.attemptId()))
             throw new IllegalArgumentException(
                     "the worker result is for a different attempt: " + result.attemptId().value());
+        return complete(attempt, result.outputs(), result.sourceMetadata());
+    }
+
+    private Upload complete(
+            UploadAttempt attempt, List<? extends CompletedOutput<?>> outputs, @Nullable Object sourceMetadata) {
+        var attemptId = attempt.id();
 
         // Async completion may be retried. A successful attempt returns its existing upload and
         // ignores later results; a failed attempt accepts no completion at all.
@@ -92,18 +110,18 @@ public class CompleteMediaUpload {
         var eagerNames = attempt.eagerTransformationNames();
         var incomingName = attempt.incomingTransformationName();
         var plannedCount = eagerNames.size() + (incomingName == null ? 0 : 1);
-        if (result.outputs().size() != plannedCount)
+        if (outputs.size() != plannedCount)
             throw new IllegalStateException("the worker returned %d outputs for %d planned outputs of attempt %s"
-                    .formatted(result.outputs().size(), plannedCount, attemptId.value()));
+                    .formatted(outputs.size(), plannedCount, attemptId.value()));
 
         // The plan of the command: the incoming result first, then the eager results in order. The
         // resolved transformations decide each output's delivery protocol, so the finalize does not
         // branch on the media kind.
         var incomingTransformation = incomingName == null ? null : resolveAll(List.of(incomingName)).getFirst();
-        CompletedOutput<?> incomingOutput = incomingName == null ? null : result.outputs().getFirst();
+        CompletedOutput<?> incomingOutput = incomingName == null ? null : outputs.getFirst();
         List<? extends CompletedOutput<?>> eagerOutputs = incomingName == null
-                ? result.outputs()
-                : List.copyOf(result.outputs().subList(1, result.outputs().size()));
+                ? outputs
+                : List.copyOf(outputs.subList(1, outputs.size()));
         var eagerTransformations = resolveAll(eagerNames);
         var plannedTransformations = new ArrayList<NamedTransformation>(plannedCount);
         if (incomingTransformation != null)
@@ -116,7 +134,7 @@ public class CompleteMediaUpload {
         // anything is registered: each id must be unique and its prefix must be the asset id
         // under the placement the command carried.
         var resultIds = new HashSet<AssetId>();
-        for (var output : result.outputs()) {
+        for (var output : outputs) {
             if (!resultIds.add(output.assetId()))
                 throw new IllegalStateException(
                         "the worker returned the same asset id twice for attempt " + attemptId.value());
@@ -129,18 +147,18 @@ public class CompleteMediaUpload {
         // inserted directly in the finalizing state, because the objects under their prefixes already
         // exist. An id that is already registered is a collision and fails the completion; an
         // existing asset is never reused or modified.
-        for (int i = 0; i < result.outputs().size(); i++)
+        for (int i = 0; i < outputs.size(); i++)
             registerResultAsset(
                     placement,
-                    result.outputs().get(i),
+                    outputs.get(i),
                     AssetDeliveryProtocol.of(plannedTransformations.get(i).spec()));
 
-        if (result.sourceMetadata() != null) {
+        if (sourceMetadata != null) {
             var originalAsset = assetStore.findAsset(originalAssetId)
                     .orElseThrow(() -> new IllegalStateException(
                             "the original asset of attempt " + attemptId.value() + " is missing"));
             if (originalAsset.image() == null && originalAsset.video() == null)
-                attachMetadata(originalAssetId, result.sourceMetadata());
+                attachMetadata(originalAssetId, sourceMetadata);
         }
 
         // The kept assets: the incoming result replaces the uploaded original as the main asset.
@@ -159,7 +177,7 @@ public class CompleteMediaUpload {
             for (var object : originalAsset.objects())
                 keptRefs.add(originalAsset.prefix().resolve(object));
         }
-        for (var output : result.outputs())
+        for (var output : outputs)
             for (var object : output.objects())
                 keptRefs.add(output.prefix().resolve(object));
 
