@@ -3,6 +3,7 @@ package com.example.media.api.upload;
 import com.example.media.api.security.UploadPermissionValidator;
 import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.asset.NewAsset;
+import com.example.media.contract.object.ObjectContentTypes;
 import com.example.media.contract.object.ObjectLifetime;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.AssetStore;
@@ -70,8 +71,6 @@ public class StartMediaUpload<
         C extends TransformCommand<O>,
         R extends TransformResult<?>> {
 
-    private static final String DEFAULT_CONTENT_TYPE = "application/octet-stream";
-
     private final UploadRegistry uploadRegistry;
     private final AssetStore assetStore;
     private final TransformationCatalog transformationCatalog;
@@ -126,7 +125,7 @@ public class StartMediaUpload<
             throw new IllegalArgumentException("the uploaded file is empty");
         if (request.desiredBytes() != null && request.desiredBytes() != bytes)
             throw new IllegalArgumentException("the file size does not match the expected value");
-        var resolvedContentType = contentType == null ? DEFAULT_CONTENT_TYPE : contentType;
+        var resolvedContentType = contentType == null ? ObjectContentTypes.defaultContentType() : contentType;
         if (request.desiredContentType() != null && !request.desiredContentType().equals(resolvedContentType))
             throw new IllegalArgumentException("the file content type does not match the expected value");
 

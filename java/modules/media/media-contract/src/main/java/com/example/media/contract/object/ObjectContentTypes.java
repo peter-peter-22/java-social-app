@@ -11,20 +11,27 @@ import java.util.Objects;
 public final class ObjectContentTypes {
     private ObjectContentTypes() {
     }
+//TODO putting this into the domain is questionable. verify later.
 
-    /** Unknown objects are binary, never implicitly the same type as the asset's entry point. */
+    /**
+     * Unknown objects are binary, never implicitly the same type as the asset's entry point.
+     */
     public static String forPath(String relativePath) {
         Objects.requireNonNull(relativePath, "relativePath");
         var dot = relativePath.lastIndexOf('.');
         if (dot <= relativePath.lastIndexOf('/'))
-            return "application/octet-stream";
+            return defaultContentType();
         return switch (relativePath.substring(dot + 1).toLowerCase(Locale.ROOT)) {
             case "jpg", "jpeg" -> "image/jpeg";
             case "webp" -> "image/webp";
             case "m3u8" -> "application/vnd.apple.mpegurl";
             case "mp4" -> "video/mp4";
             case "m4s" -> "video/iso.segment";
-            default -> "application/octet-stream";
+            default -> defaultContentType();
         };
+    }
+
+    public static String defaultContentType() {
+        return "application/octet-stream";
     }
 }
