@@ -2,14 +2,19 @@ package com.example.media.worker;
 
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.ImageMetadata;
+import com.example.media.contract.asset.VideoMetadata;
 import com.example.media.contract.object.ObjectLifetime;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
+import com.example.media.contract.transformation.VideoEncoding;
+import com.example.media.contract.transformation.VideoTransformationSpec;
 import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.PlannedImageOutput;
+import com.example.media.contract.worker.PlannedVideoOutput;
+import com.example.media.contract.worker.VideoTransformCommand;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -89,6 +94,50 @@ class TransformMediaTest {
                 any(Path.class),
                 eq("image/jpeg"),
                 eq(ObjectLifetime.TEMPORARY));
+    }
+
+    /** A multi-file output must not label its initialization and media fragments as playlists. */
+    @Test
+    void uploadsHlsObjectsWithTheirOwnTypesButReportsTheEntryPointType() {
+        var spec = new VideoTransformationSpec(new VideoEncoding.Hls(
+                VideoEncoding.VideoSettings.h264(), VideoEncoding.AudioSettings.aac(), 2,
+                List.of(new VideoEncoding.Hls.HlsTrack("single", null, null, null, 500_000, null))));
+        var paths = List.of("master.m3u8", "var-single/index.m3u8", "var-single/init_0.mp4",
+                "var-single/segment-0.m4s", "var-single/unknown.bin");
+        var metadata = new VideoMetadata(320, 240, 1000);
+        var hlsProcessing = new MediaProcessing<VideoTransformationSpec, VideoMetadata>() {
+            @Override
+            public VideoMetadata readMetadata(Path file) {
+                return metadata;
+            }
+
+            @Override
+            public ProcessedFile<VideoMetadata> process(Path source, Path outputDir, VideoTransformationSpec ignored) {
+                try {
+                    for (var path : paths) {
+                        var file = outputDir.resolve(path);
+                        Files.createDirectories(file.getParent());
+                        Files.write(file, new byte[3]);
+                    }
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                return new ProcessedFile<>(outputDir.resolve("master.m3u8"), metadata);
+            }
+        };
+        var command = new VideoTransformCommand(ATTEMPT_ID, SOURCE,
+                List.of(new PlannedVideoOutput("hls", PLACEMENT, spec)));
+
+        var output = transformMedia.transform(command, hlsProcessing).outputs().getFirst();
+
+        assertThat(output.contentType()).isEqualTo("application/vnd.apple.mpegurl");
+        assertThat(output.objects()).containsExactlyInAnyOrderElementsOf(paths);
+        assertThat(output.bytes()).isEqualTo(15);
+        var types = List.of("application/vnd.apple.mpegurl", "application/vnd.apple.mpegurl",
+                "video/mp4", "video/iso.segment", "application/octet-stream");
+        for (int i = 0; i < paths.size(); i++)
+            verify(objectStore).put(eq(output.prefix().resolve(paths.get(i))), any(Path.class),
+                    eq(types.get(i)), eq(ObjectLifetime.TEMPORARY));
     }
 
     /** The overwrite regression: retrying a command must never reuse an object key. */

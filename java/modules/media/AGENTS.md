@@ -109,6 +109,13 @@ them out of logs.
 
 ## Tests
 
+Content types: `Asset.contentType` and the worker result describe the entry point only. Generated
+non-entry files use `ObjectContentTypes` (on relative paths before key escaping) both when uploaded
+and when served. Unknown extensions use `application/octet-stream`; never inherit the playlist type.
+This also corrects API reads of older HLS assets, but does not repair their existing Minio metadata.
+Before enabling direct object-store delivery, regenerate those assets under fresh ids or explicitly
+repair their metadata and invalidate cached responses. No database or worker JSON shape change is needed.
+
 `EndToEndTest` in `media-api` is the behavior lock of the whole path. It boots the API in-process
 and drives the compose stack of `deployment` through the Java client (`media-client`) over HTTP
 only. One command runs it: `./gradlew :media-api:integrationTest` — the task builds both worker

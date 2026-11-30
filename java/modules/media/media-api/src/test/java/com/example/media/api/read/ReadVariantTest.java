@@ -20,6 +20,8 @@ import com.example.media.contract.upload.UploadVisibility;
 import com.example.media.contract.variant.Variant;
 import com.example.media.contract.variant.VariantId;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
@@ -76,12 +78,20 @@ class ReadVariantTest {
         verify(objectStore).get(new ObjectRef("eu-west", "uploads", ASSET_ID.value() + "/profile_webp"));
     }
 
-    @Test
-    void deliversAnObjectOfTheVariantByItsRelativePath() {
+    @ParameterizedTest
+    @CsvSource({
+            "master.m3u8, application/vnd.apple.mpegurl, master.m3u8",
+            "var-1080p/index.m3u8, application/vnd.apple.mpegurl, index.m3u8",
+            "var-1080p/init_0.mp4, video/mp4, init_0.mp4",
+            "var-1080p/segment-0.m4s, video/iso.segment, segment-0.m4s",
+            "var-1080p/unknown.bin, application/octet-stream, unknown.bin"
+    })
+    void deliversAnObjectOfTheVariantByItsRelativePath(String path, String contentType, String fileName) {
         var hlsAsset = new Asset(ASSET_ID, new AssetPlacement("eu-west", "uploads"),
                 AssetStatus.READY, AssetDeliveryProtocol.HLS_CMAF, "application/vnd.apple.mpegurl",
                 "master.m3u8", "m3u8", true, 9,
-                List.of("master.m3u8", "var-1080p/index.m3u8", "var-1080p/segment-0.m4s"),
+                List.of("master.m3u8", "var-1080p/index.m3u8", "var-1080p/segment-0.m4s",
+                        "var-1080p/init_0.mp4", "var-1080p/unknown.bin"),
                 null, null, Instant.now());
         when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
         when(uploadRegistry.findVariant(KEY, "hls")).thenReturn(Optional.of(new Variant(
@@ -93,13 +103,13 @@ class ReadVariantTest {
         var content = new ByteArrayInputStream(new byte[3]);
         when(objectStore.get(any())).thenReturn(content);
 
-        var file = useCase.readFile(KEY, "hls", null, "var-1080p/index.m3u8", null);
+        var file = useCase.readFile(KEY, "hls", null, path, null);
 
-        assertThat(file.contentType()).isEqualTo("application/vnd.apple.mpegurl");
-        assertThat(file.fileName()).isEqualTo("index.m3u8");
+        assertThat(file.contentType()).isEqualTo(contentType);
+        assertThat(file.fileName()).isEqualTo(fileName);
         assertThat(file.content()).isSameAs(content);
         assertThat(file.visibility()).isEqualTo(UploadVisibility.PUBLIC);
-        verify(objectStore).get(new ObjectRef("eu-west", "uploads", ASSET_ID.value() + "/var-1080p/index_m3u8"));
+        verify(objectStore).get(hlsAsset.prefix().resolve(path));
     }
 
     @Test

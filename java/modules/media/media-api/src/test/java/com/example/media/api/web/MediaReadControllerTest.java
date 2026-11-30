@@ -10,6 +10,8 @@ import com.example.media.api.upload.UploadNotFoundException;
 import com.example.media.contract.upload.UploadKey;
 import com.example.media.contract.upload.UploadVisibility;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -45,6 +47,26 @@ class MediaReadControllerTest {
 
     @MockitoBean
     ReadVariant readVariant;
+
+    @ParameterizedTest
+    @CsvSource({
+            "index.m3u8, application/vnd.apple.mpegurl",
+            "init_0.mp4, video/mp4",
+            "segment-0.m4s, video/iso.segment",
+            "unknown.bin, application/octet-stream"
+    })
+    void preservesEachHlsObjectsContentType(String fileName, String contentType) throws Exception {
+        when(readVariant.readFile(any(), any(), any(), any(), any())).thenReturn(
+                new StoredFile(contentType, fileName, new ByteArrayInputStream(new byte[3]),
+                        UploadVisibility.PUBLIC));
+
+        mockMvc.perform(get("/api/get/video/cover/hls/123/var-single/" + fileName))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(contentType))
+                .andExpect(header().string("Content-Disposition", "inline; filename=\"" + fileName + "\""));
+
+        verify(readVariant).readFile(new UploadKey("cover"), "hls", "123", "var-single/" + fileName, null);
+    }
 
     @Test
     void readsTheOriginalWithThePublicCacheHeader() throws Exception {

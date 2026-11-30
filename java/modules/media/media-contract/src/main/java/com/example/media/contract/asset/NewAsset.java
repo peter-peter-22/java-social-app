@@ -10,6 +10,7 @@ import java.util.Objects;
  * The caller reserves {@link #id} before any object is written, because the id is the object prefix.
  * The status of a new asset is always {@link AssetStatus#FINALIZING}; metadata rows are attached
  * separately through the asset store.
+ * The content type describes the entry point only, not every object in the asset.
  */
 public record NewAsset(
         AssetId id,

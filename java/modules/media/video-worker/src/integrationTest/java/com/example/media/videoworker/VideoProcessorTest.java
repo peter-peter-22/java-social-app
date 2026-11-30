@@ -295,6 +295,15 @@ class VideoProcessorTest {
         assertThat(out.resolve("var-high/index.m3u8")).exists();
         assertThat(out.resolve("var-low/index.m3u8")).exists();
         assertThat(out.resolve("var-high/segment-0.m4s")).exists();
+        // Lock the complete set of output formats that ObjectContentTypes must recognize,
+        // including the initialization files ffmpeg names itself.
+        try (var files = Files.walk(out)) {
+            var extensions = files.filter(Files::isRegularFile)
+                    .map(path -> path.getFileName().toString())
+                    .map(name -> name.substring(name.lastIndexOf('.') + 1))
+                    .distinct().toList();
+            assertThat(extensions).containsExactlyInAnyOrder("m3u8", "mp4", "m4s");
+        }
         assertThat(Files.readString(out.resolve("var-high/index.m3u8")))
                 .contains("#EXT-X-PLAYLIST-TYPE:VOD")
                 .contains("#EXT-X-MAP");

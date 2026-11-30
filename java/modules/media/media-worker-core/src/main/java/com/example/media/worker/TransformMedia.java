@@ -1,10 +1,10 @@
 package com.example.media.worker;
 
 import com.example.media.contract.asset.AssetId;
+import com.example.media.contract.object.ObjectContentTypes;
 import com.example.media.contract.object.ObjectLifetime;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.transformation.TransformationSpec;
-import com.example.media.contract.worker.CompletedOutput;
 import com.example.media.contract.worker.PlannedOutput;
 import com.example.media.contract.worker.TransformCommand;
 
@@ -78,18 +78,21 @@ public final class TransformMedia {
 
         var files = WorkDirectory.files(outputDir);
         var objectPaths = files.stream().map(file -> outputDir.relativize(file).toString()).toList();
+        var entryPoint = outputDir.relativize(processed.entryPoint()).toString();
         var contentType = planned.spec().contentType();
-        for (var file : files)
+        for (var file : files) {
+            var relativePath = outputDir.relativize(file).toString();
             objectStore.put(
-                    prefix.resolve(outputDir.relativize(file).toString()),
+                    prefix.resolve(relativePath),
                     file,
-                    contentType,
+                    relativePath.equals(entryPoint) ? contentType : ObjectContentTypes.forPath(relativePath),
                     ObjectLifetime.TEMPORARY);
+        }
 
         return new MediaOutput<>(
                 assetId,
                 prefix,
-                outputDir.relativize(processed.entryPoint()).toString(),
+                entryPoint,
                 objectPaths,
                 WorkDirectory.totalBytes(files),
                 contentType,

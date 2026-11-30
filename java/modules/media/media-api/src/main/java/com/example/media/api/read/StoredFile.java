@@ -1,6 +1,7 @@
 package com.example.media.api.read;
 
 import com.example.media.contract.asset.Asset;
+import com.example.media.contract.object.ObjectContentTypes;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.upload.UploadVisibility;
 
@@ -13,8 +14,9 @@ import java.util.Objects;
  * cache header. The controller maps it to HTTP.
  *
  * <p>An asset can hold more than one object: an HLS variant is a master playlist, one playlist per
- * track, and the segments. The asset records the content type of its entry point only, so every
- * object of the asset is delivered with that type.</p>
+ * track, and the segments. The asset records the content type of its entry point only. Other
+ * objects use the same path-based content-type policy as the worker's uploads, including for
+ * existing objects whose storage metadata predates that policy.</p>
  */
 public record StoredFile(String contentType, String fileName, InputStream content, UploadVisibility visibility) {
     public StoredFile {
@@ -45,7 +47,8 @@ public record StoredFile(String contentType, String fileName, InputStream conten
             throw new VariantNotFoundException(
                     "the asset " + asset.id().value() + " has no object at " + relativePath);
         return new StoredFile(
-                asset.contentType(),
+                relativePath.equals(asset.entryPoint())
+                        ? asset.contentType() : ObjectContentTypes.forPath(relativePath),
                 fileNameOf(relativePath),
                 objectStore.get(asset.prefix().resolve(relativePath)),
                 visibility);

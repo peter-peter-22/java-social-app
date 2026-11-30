@@ -10,6 +10,7 @@ import java.util.Objects;
 /**
  * A registered asset: an immutable set of objects under one prefix.
  * Registered assets are immutable; new content means a new asset with a new id.
+ * The content type describes the entry point only, not every object in the asset.
  */
 public record Asset(
         AssetId id,

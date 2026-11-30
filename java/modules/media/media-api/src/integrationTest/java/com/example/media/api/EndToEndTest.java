@@ -218,7 +218,15 @@ public class EndToEndTest {
         assertThat(text(playlist)).contains("#EXTM3U").contains("#EXT-X-MAP");
 
         var segment = client.readVideoVariantFile(uploadKey, "hls", version, "var-single/segment-0.m4s");
+        assertThat(segment.contentType()).isEqualTo("video/iso.segment");
         assertThat(segment.content()).isNotEmpty();
+
+        var initUri = java.util.regex.Pattern.compile("#EXT-X-MAP:URI=\"([^\"]+)\"")
+                .matcher(text(playlist));
+        assertThat(initUri.find()).isTrue();
+        var init = client.readVideoVariantFile(uploadKey, "hls", version, "var-single/" + initUri.group(1));
+        assertThat(init.contentType()).isEqualTo("video/mp4");
+        assertThat(init.content()).isNotEmpty();
     }
 
     /** The failure lock: a non-image source fails in the worker and the attempt is marked failed. */
