@@ -49,7 +49,6 @@ public class StartVideoUpload {
                 assetStore,
                 transformationCatalog,
                 objectStore,
-                completeMediaUpload,
                 failImageUpload,
                 uploadPermissionValidator,
                 transactions,

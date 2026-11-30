@@ -48,7 +48,6 @@ public class StartImageUpload {
                 assetStore,
                 transformationCatalog,
                 objectStore,
-                completeMediaUpload,
                 failImageUpload,
                 uploadPermissionValidator,
                 transactions,

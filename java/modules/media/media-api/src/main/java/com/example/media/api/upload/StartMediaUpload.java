@@ -75,18 +75,16 @@ public class StartMediaUpload<
     private final AssetStore assetStore;
     private final TransformationCatalog transformationCatalog;
     private final ObjectStore objectStore;
-    private final CompleteMediaUpload completeMediaUpload;
     private final FailImageUpload failImageUpload;
     private final UploadPermissionValidator uploadPermissionValidator;
     private final TransactionTemplate transactions;
     private final MediaPipeline<S, O, C, R> pipeline;
 
-    public StartMediaUpload(
+    StartMediaUpload(
             UploadRegistry uploadRegistry,
             AssetStore assetStore,
             TransformationCatalog transformationCatalog,
             ObjectStore objectStore,
-            CompleteMediaUpload completeMediaUpload,
             FailImageUpload failImageUpload,
             UploadPermissionValidator uploadPermissionValidator,
             TransactionTemplate transactions,
@@ -96,7 +94,6 @@ public class StartMediaUpload<
         this.assetStore = assetStore;
         this.transformationCatalog = transformationCatalog;
         this.objectStore = objectStore;
-        this.completeMediaUpload = completeMediaUpload;
         this.failImageUpload = failImageUpload;
         this.uploadPermissionValidator = uploadPermissionValidator;
         this.transactions = transactions;
