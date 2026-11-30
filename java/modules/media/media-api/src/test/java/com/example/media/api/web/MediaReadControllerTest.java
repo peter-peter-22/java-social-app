@@ -68,7 +68,7 @@ class MediaReadControllerTest {
                 new ByteArrayInputStream(new byte[]{1}), UploadVisibility.PRIVATE));
         mockMvc.perform(get("/api/get/raw/document/123.pdf?e=1790000000&s=sig&k=k1"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", "private, max-age=300"));
+                .andExpect(header().string("Cache-Control", "private, max-age=300")); // TODO hard-coding the currently unstable cache age is will might cause problems
         verify(readOriginal).read(new UploadKey("document"), "123", new DownloadCredential(1790000000L, "sig", "k1"));
     }
 
