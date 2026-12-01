@@ -32,7 +32,7 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
       `modules/media/deployment/legacy-nginx/`, and removed from the compose
       stack and the tests. Do not revive it; a future CDN choice overwrites it.
   - Known issues:
-    - the content type of the asset registry is served for all objects. the content type should be recorded in the object storage and served from there.
+    - [x] the content type of the asset registry is served for all objects. the content type should be recorded in the object storage and served from there.
 - The CDN caching and other details are deferred until a test build can be deployed on a real server provider and the CDN service is chosen. The nginx edge stays legacy (frozen, untested) until then. The download tokens already carry everything a future edge needs: a versioned path per file plus a stateless `e,s,k` signature bound to the upload id.
 
 # Verify the behavior of the used services
