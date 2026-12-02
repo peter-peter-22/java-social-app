@@ -1,11 +1,7 @@
 package com.example.media.api.upload;
 
 import com.example.media.api.security.UploadPermissionValidator;
-import com.example.media.contract.asset.AssetDeliveryProtocol;
-import com.example.media.contract.asset.AssetId;
-import com.example.media.contract.asset.AssetPlacement;
-import com.example.media.contract.asset.NewAsset;
-import com.example.media.contract.object.ObjectContentTypes;
+import com.example.media.contract.asset.*;
 import com.example.media.contract.object.ObjectLifetime;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.AssetStore;
@@ -23,7 +19,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.io.InputStream;
 import java.util.List;
 
-/** Shared validation, transactional reservation, and original-object storage for every upload. */
+/**
+ * Shared validation, transactional reservation, and original-object storage for every upload.
+ */
 @Service
 @RequiredArgsConstructor
 public class UploadPreparation {
@@ -33,7 +31,9 @@ public class UploadPreparation {
     private final UploadPermissionValidator uploadPermissionValidator;
     private final TransactionTemplate transactions;
 
-    /** Pure validation, before transformation resolution or any reservation and storage calls. */
+    /**
+     * Pure validation, before transformation resolution or any reservation and storage calls.
+     */
     ValidatedFile validate(StartMediaUpload.Request request, long bytes, @Nullable String contentType) {
         var key = request.uploadKey() == null ? null : new UploadKey(request.uploadKey());
         var extension = request.extension();
@@ -43,13 +43,15 @@ public class UploadPreparation {
             throw new IllegalArgumentException("the uploaded file is empty");
         if (request.desiredBytes() != null && request.desiredBytes() != bytes)
             throw new IllegalArgumentException("the file size does not match the expected value");
-        var resolvedContentType = contentType == null ? ObjectContentTypes.defaultContentType() : contentType;
+        var resolvedContentType = contentType == null ? Asset.defaultContentType() : contentType;
         if (request.desiredContentType() != null && !request.desiredContentType().equals(resolvedContentType))
             throw new IllegalArgumentException("the file content type does not match the expected value");
         return new ValidatedFile(key, extension, bytes, resolvedContentType);
     }
 
-    /** Call only after the media-specific transformation checks have succeeded. */
+    /**
+     * Call only after the media-specific transformation checks have succeeded.
+     */
     PreparedUpload prepare(
             StartMediaUpload.Request request,
             ValidatedFile file,

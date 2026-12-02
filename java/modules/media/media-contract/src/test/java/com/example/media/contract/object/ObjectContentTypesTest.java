@@ -1,5 +1,6 @@
 package com.example.media.contract.object;
 
+import com.example.media.contract.asset.Asset;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,12 +20,12 @@ class ObjectContentTypesTest {
             "var-high/segment-0.m4s, video/iso.segment"
     })
     void identifiesGeneratedObjects(String path, String contentType) {
-        assertThat(ObjectContentTypes.forPath(path)).isEqualTo(contentType);
+        assertThat(Asset.contentTypeForPath(path)).isEqualTo(contentType);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"unknown.bin", "no-extension", "trailing.", "dir.mp4/file", "dir.m3u8/file.unknown"})
     void unknownObjectsAreBinary(String path) {
-        assertThat(ObjectContentTypes.forPath(path)).isEqualTo("application/octet-stream");
+        assertThat(Asset.contentTypeForPath(path)).isEqualTo("application/octet-stream");
     }
 }

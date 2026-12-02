@@ -1,7 +1,6 @@
 package com.example.media.api.read;
 
 import com.example.media.contract.asset.Asset;
-import com.example.media.contract.object.ObjectContentTypes;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.upload.UploadVisibility;
 
@@ -48,7 +47,7 @@ public record StoredFile(String contentType, String fileName, InputStream conten
                     "the asset " + asset.id().value() + " has no object at " + relativePath);
         return new StoredFile(
                 relativePath.equals(asset.entryPoint())
-                        ? asset.contentType() : ObjectContentTypes.forPath(relativePath),
+                        ? asset.contentType() : Asset.contentTypeForPath(relativePath),
                 fileNameOf(relativePath),
                 objectStore.get(asset.prefix().resolve(relativePath)),
                 visibility);

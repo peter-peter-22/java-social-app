@@ -1,7 +1,7 @@
 package com.example.media.worker;
 
+import com.example.media.contract.asset.Asset;
 import com.example.media.contract.asset.AssetId;
-import com.example.media.contract.object.ObjectContentTypes;
 import com.example.media.contract.object.ObjectLifetime;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.transformation.TransformationSpec;
@@ -85,7 +85,7 @@ public final class TransformMedia {
             objectStore.put(
                     prefix.resolve(relativePath),
                     file,
-                    relativePath.equals(entryPoint) ? contentType : ObjectContentTypes.forPath(relativePath),
+                    relativePath.equals(entryPoint) ? contentType : Asset.contentTypeForPath(relativePath),
                     ObjectLifetime.TEMPORARY);
         }
 
