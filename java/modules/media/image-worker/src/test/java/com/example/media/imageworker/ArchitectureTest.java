@@ -12,11 +12,11 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  */
 @AnalyzeClasses(packages = "com.example.media.imageworker")
 class ArchitectureTest {
-    // TODO the arch unit rules do not cover all illegal states.
-    //  example: importing the media-client from image-worker, importing the image-worker from the media-api
-    //  should this be extended?
+    // TODO it seems like this doesn't cover all unwanted imports, e.g., importing the `media-api` module
+    //  The archunit of the `videoworker` module prevents the import of the `media-api` the difference is a clear indicator of problems.
+    //  Revise later.
     @ArchTest
     static final ArchRule workerDoesNotDependOnTheRegistry = noClasses()
-            .that().resideInAnyPackage("com.example.media.imageworker..","com.example.media.videoworker..")
+            .that().resideInAPackage("com.example.media.imageworker..")
             .should().dependOnClassesThat().resideInAPackage("com.example.media.registry..");
 }
