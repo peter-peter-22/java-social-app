@@ -12,9 +12,6 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
  */
 @AnalyzeClasses(packages = "com.example.media.imageworker")
 class ArchitectureTest {
-    // TODO it seems like this doesn't cover all unwanted imports, e.g., importing the `media-api` module
-    //  The archunit of the `videoworker` module prevents the import of the `media-api` the difference is a clear indicator of problems.
-    //  Revise later.
     @ArchTest
     static final ArchRule workerDoesNotDependOnTheRegistry = noClasses()
             .that().resideInAPackage("com.example.media.imageworker..")

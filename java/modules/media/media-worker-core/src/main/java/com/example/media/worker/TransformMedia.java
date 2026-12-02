@@ -89,7 +89,6 @@ public final class TransformMedia {
 
             if (isEntryPoint && !entryPointContentType.equals(contentType))
                 throw new IllegalStateException("The entry point with content type '%s' does not match the excepted output of the encoding '%s'.".formatted(entryPoint, planned.spec().contentType()));
-            // TODO test if mismatching content type causes error
 
             objectStore.put(
                     prefix.resolve(relativePath),
