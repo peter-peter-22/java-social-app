@@ -18,7 +18,10 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 
 /**
  * The complete-upload use case: finish one attempt from a worker's result or the stored original.
@@ -57,7 +60,9 @@ public class CompleteMediaUpload {
     private final ObjectStore objectStore;
     private final TransactionTemplate transactions;
 
-    /** Finalizes an original-only upload without manufacturing a worker result or metadata. */
+    /**
+     * Finalizes an original-only upload without manufacturing a worker result or metadata.
+     */
     public Upload completeOriginal(AttemptId attemptId) {
         var attempt = findAttempt(attemptId);
         if (!attempt.eagerTransformationNames().isEmpty() || attempt.incomingTransformationName() != null)
@@ -154,12 +159,7 @@ public class CompleteMediaUpload {
                     AssetDeliveryProtocol.of(plannedTransformations.get(i).spec()));
 
         if (sourceMetadata != null) {
-            // TODO should not read the whole original asset. the foreign key will throw error if it does not exists.
-            var originalAsset = assetStore.findAsset(originalAssetId)
-                    .orElseThrow(() -> new IllegalStateException(
-                            "the original asset of attempt " + attemptId.value() + " is missing"));
-            if (originalAsset.image() == null && originalAsset.video() == null)
-                attachMetadata(originalAssetId, sourceMetadata);
+            attachMetadata(originalAssetId, sourceMetadata);
         }
 
         // The kept assets: the incoming result replaces the uploaded original as the main asset.
@@ -211,7 +211,9 @@ public class CompleteMediaUpload {
         });
     }
 
-    /** The recorded names of the attempt, resolved in the same order. */
+    /**
+     * The recorded names of the attempt, resolved in the same order.
+     */
     private List<NamedTransformation> resolveAll(List<String> names) {
         if (names.isEmpty())
             return List.of();
@@ -250,7 +252,9 @@ public class CompleteMediaUpload {
         attachMetadata(output.assetId(), output.metadata());
     }
 
-    /** Attaches the worker's metadata to the asset row of its media kind. */
+    /**
+     * Attaches the worker's metadata to the asset row of its media kind. Throws when the asset is missing because of the foreign key.
+     */
     private void attachMetadata(AssetId assetId, Object metadata) {
         switch (metadata) {
             case ImageMetadata image -> assetStore.setImageMetadata(assetId, image);

@@ -3,9 +3,11 @@ package com.example.media.registry.asset;
 import com.example.cockroach_db.CockroachIntegrationTest;
 import com.example.media.contract.asset.*;
 import com.example.media.contract.port.AssetStore;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Instant;
 import java.util.Comparator;
@@ -71,6 +73,17 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
         assetStore.setVideoMetadata(id, metadata);
 
         assertThat(assetStore.findAsset(id).orElseThrow().video()).isEqualTo(metadata);
+    }
+
+    @Test
+    void settingMetadataOnMissingAssetThrows() {
+        var id = AssetId.generate();
+
+        var imageMetadata = new ImageMetadata(1280, 720);
+        assertThatThrownBy(() -> assetStore.setImageMetadata(id, imageMetadata)).hasCauseInstanceOf(ConstraintViolationException.class);
+
+        var videoMetadata = new VideoMetadata(1280, 720, 1_000);
+        assertThatThrownBy(() -> assetStore.setVideoMetadata(id, videoMetadata)).hasCauseInstanceOf(ConstraintViolationException.class);
     }
 
     @Test
