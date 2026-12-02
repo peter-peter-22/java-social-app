@@ -40,7 +40,9 @@ public final class TransformMedia {
         this.workDirectoryPrefix = Objects.requireNonNull(workDirectoryPrefix, "workDirectoryPrefix");
     }
 
-    /** Runs one transform command and reports the produced outputs and the source metadata. */
+    /**
+     * Runs one transform command and reports the produced outputs and the source metadata.
+     */
     public <S extends TransformationSpec, M> MediaTransformOutcome<M> transform(
             TransformCommand<? extends PlannedOutput<S>> command,
             MediaProcessing<S, M> processing
@@ -79,13 +81,20 @@ public final class TransformMedia {
         var files = WorkDirectory.files(outputDir);
         var objectPaths = files.stream().map(file -> outputDir.relativize(file).toString()).toList();
         var entryPoint = outputDir.relativize(processed.entryPoint()).toString();
-        var contentType = planned.spec().contentType();
+        var entryPointContentType = planned.spec().contentType();
         for (var file : files) {
             var relativePath = outputDir.relativize(file).toString();
+            var contentType = Asset.contentTypeForPath(relativePath);
+            var isEntryPoint = relativePath.equals(entryPoint);
+
+            if (isEntryPoint && !entryPointContentType.equals(contentType))
+                throw new IllegalStateException("The entry point with content type '%s' does not match the excepted output of the encoding '%s'.".formatted(entryPoint, planned.spec().contentType()));
+            // TODO test if mismatching content type causes error
+
             objectStore.put(
                     prefix.resolve(relativePath),
                     file,
-                    relativePath.equals(entryPoint) ? contentType : Asset.contentTypeForPath(relativePath),
+                    contentType,
                     ObjectLifetime.TEMPORARY);
         }
 
@@ -95,7 +104,7 @@ public final class TransformMedia {
                 entryPoint,
                 objectPaths,
                 WorkDirectory.totalBytes(files),
-                contentType,
+                entryPointContentType,
                 processed.metadata());
     }
 }

@@ -154,6 +154,7 @@ public class CompleteMediaUpload {
                     AssetDeliveryProtocol.of(plannedTransformations.get(i).spec()));
 
         if (sourceMetadata != null) {
+            // TODO should not read the whole original asset. the foreign key will throw error if it does not exists.
             var originalAsset = assetStore.findAsset(originalAssetId)
                     .orElseThrow(() -> new IllegalStateException(
                             "the original asset of attempt " + attemptId.value() + " is missing"));

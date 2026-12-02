@@ -20,7 +20,7 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
 
 - [ ] Investigate how a realistic modern microservice application works. (How the internal communication works. Edge or cluster deployment? How security and authentication is done?)
 
-- [ ] Revise the water-falling database queries and transformations in the media service. 
+- [ ] Revise the water-falling database queries and transformations in the media service. Deferred until it is decided how the caching will affect this.
 
 - [ ] Revise the code when all functions except the live steams of the media cloud are ready. (The live streams would depend on faulty logic otherwise.)
   - Risky parts: 

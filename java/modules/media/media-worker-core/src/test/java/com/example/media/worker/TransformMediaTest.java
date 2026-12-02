@@ -181,6 +181,43 @@ class TransformMediaTest {
         assertThat(Files.exists(processing.lastOutputDir.get().getParent())).isFalse();
     }
 
+    /** The entry-point guard: a file whose extension does not match the encoding must fail fast. */
+    @Test
+    void mismatchedEntryPointContentTypeUploadsNothingAndCleansUp() {
+        var lastOutputDir = new AtomicReference<Path>();
+        MediaProcessing<ImageTransformationSpec, ImageMetadata> mismatchedProcessing =
+                new MediaProcessing<>() {
+                    @Override
+                    public ImageMetadata readMetadata(Path file) {
+                        return new ImageMetadata(400, 300);
+                    }
+
+                    @Override
+                    public MediaProcessing.ProcessedFile<ImageMetadata> process(
+                            Path source, Path outputDir, ImageTransformationSpec spec) {
+                        lastOutputDir.set(outputDir);
+                        // WEBP_50 expects "image/webp" but "default.jpg" resolves to "image/jpeg".
+                        var entryPoint = outputDir.resolve("default.jpg");
+                        try {
+                            Files.write(entryPoint, new byte[3]);
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                        return new MediaProcessing.ProcessedFile<>(entryPoint, new ImageMetadata(10, 10));
+                    }
+                };
+        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+
+        assertThatThrownBy(() -> transformMedia.transform(command, mismatchedProcessing))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("default.jpg")
+                .hasMessageContaining("image/webp");
+
+        verify(objectStore, never()).put(any(), any(), any(), any());
+        assertThat(lastOutputDir.get()).isNotNull();
+        assertThat(Files.exists(lastOutputDir.get().getParent())).isFalse();
+    }
+
     private static PlannedImageOutput plannedOutput(String transformationName, ImageTransformationSpec spec) {
         return new PlannedImageOutput(transformationName, PLACEMENT, spec);
     }

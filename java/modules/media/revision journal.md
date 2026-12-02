@@ -1,0 +1,7 @@
+- [ ] Organize the plans and MD documentations.
+- [ ] Write a documentation about all rabbit MQ features and their practical use case.
+- [ ] Write a sequence diagram about the upload, download and other main mechanisms. 
+- [ ] Consider an architecture diagram.
+- [ ] Investigate why the Minio client is autocloseable at `MinioObjectStore`.
+- [ ] Fix needless database query at `CompleteMediaUpload` line 158.
+- [X] Validate if the excepted entry point content type of the encoding matches the real value after a transformation.
