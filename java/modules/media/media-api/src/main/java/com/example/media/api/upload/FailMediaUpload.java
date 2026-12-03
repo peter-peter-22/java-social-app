@@ -21,7 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 @RequiredArgsConstructor
-public class FailImageUpload {
+public class FailMediaUpload {
     private final UploadRegistry uploadRegistry;
     private final UploadPermissionRegistry uploadPermissionRegistry;
     private final TransactionTemplate transactions;

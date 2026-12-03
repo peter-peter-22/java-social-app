@@ -10,7 +10,7 @@ Binding rule: queue, exchange, and routing-key names come only from `MediaQueue`
 | Image command queue | `media.worker.image-transform` + `image.transform` routing key | One image command per async upload. Durable, dead-lettered to the failed exchange with `image-transform.failed`. |
 | Video command queue | `media.worker.video-transform` + `video.transform` routing key | Same for video. Dead-lettered with `video-transform.failed`. |
 | Dead-letter exchange | `media.worker.dead-letter.exchange` | Receives given-up commands. |
-| Image failed queue | `media.worker.image-transform.failed` + `image-transform.failed` key | Consumed by the API (`ImageTransformFailedListener` → `FailImageUpload`). |
+| Image failed queue | `media.worker.image-transform.failed` + `image-transform.failed` key | Consumed by the API (`ImageTransformFailedListener` → `FailMediaUpload`). |
 | Video failed queue | `media.worker.video-transform.failed` + `video-transform.failed` key | Same for video (`VideoTransformFailedListener` → `FailVideoUpload`). |
 
 Declarations: the API declares exchange + both command queues + DLX + both failed queues (`media-api/.../rabbit/MediaRabbitConfiguration`); each worker declares only its own command queue from its `WorkerMedia` constant (`media-worker-spring/.../WorkerRabbitConfiguration`). Same arguments on both sides (durable + DLX + routing key), so neither side can drift.
@@ -32,7 +32,7 @@ Declarations: the API declares exchange + both command queues + DLX + both faile
 
 - `WorkerCompletionController` answers: success incl. duplicates → 204 (stop retries); `IllegalStateException`/`AssetStatusConflictException`/`DataIntegrityViolationException` → 409 (attempt can never accept, stop retries); `IllegalArgumentException` → 400 (wrong attempt); unknown attempt → 404; else 500 (retry).
 - `CompleteMediaUpload.complete` is idempotent on `attemptId`: `SUCCESS` returns the existing upload; `FAILED`/cleaned-up/guard-failed → 409 path above, never a new upload row.
-- `FailImageUpload`/`FailVideoUpload` are idempotent: missing/terminal attempts are no-ops; otherwise `finishAttempt(FAILED)` + `revokeForAttempt` in one transaction.
+- `FailMediaUpload` is idempotent: missing/terminal attempts are no-ops; otherwise `finishAttempt(FAILED)` + `revokeForAttempt` in one transaction.
 
 ## Payload
 

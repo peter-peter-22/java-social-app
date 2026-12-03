@@ -39,7 +39,7 @@ class StartImageUploadTest {
     private final ImageTransformer imageTransformer = mock();
     private final AsyncImageTransformer asyncImageTransformer = mock();
     private final CompleteMediaUpload completeMediaUpload = mock();
-    private final FailImageUpload failImageUpload = mock();
+    private final FailMediaUpload failMediaUpload = mock();
     private final UploadPermissionValidator uploadPermissionValidator = mock();
     private final StartImageUpload useCase = new StartImageUpload(
             uploadRegistry,
@@ -47,7 +47,7 @@ class StartImageUploadTest {
             imageTransformer,
             asyncImageTransformer,
             completeMediaUpload,
-            failImageUpload,
+            failMediaUpload,
             new UploadPreparation(uploadRegistry, assetStore, objectStore, uploadPermissionValidator,
                     new TransactionTemplate(mock(PlatformTransactionManager.class))));
 
@@ -138,7 +138,7 @@ class StartImageUploadTest {
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg"))
                 .isInstanceOf(IllegalStateException.class);
 
-        verify(failImageUpload).fail(ATTEMPT_ID);
+        verify(failMediaUpload).fail(ATTEMPT_ID);
         verify(completeMediaUpload, never()).complete(any(), any());
     }
 
@@ -173,7 +173,7 @@ class StartImageUploadTest {
         assertThat(command.getValue().outputs()).hasSize(2);
         // The attempt stays PENDING; no completion and no failure marking happen here.
         verify(completeMediaUpload, never()).complete(any(), any());
-        verify(failImageUpload, never()).fail(any());
+        verify(failMediaUpload, never()).fail(any());
     }
 
     @Test
@@ -188,7 +188,7 @@ class StartImageUploadTest {
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg"))
                 .isInstanceOf(IllegalStateException.class);
 
-        verify(failImageUpload).fail(ATTEMPT_ID);
+        verify(failMediaUpload).fail(ATTEMPT_ID);
         verify(completeMediaUpload, never()).complete(any(), any());
     }
 

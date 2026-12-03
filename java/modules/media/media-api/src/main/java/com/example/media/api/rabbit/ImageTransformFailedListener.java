@@ -1,6 +1,6 @@
 package com.example.media.api.rabbit;
 
-import com.example.media.api.upload.FailImageUpload;
+import com.example.media.api.upload.FailMediaUpload;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.MediaQueue;
 import lombok.RequiredArgsConstructor;
@@ -17,10 +17,10 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 @NullMarked
 public class ImageTransformFailedListener {
-    private final FailImageUpload failImageUpload;
+    private final FailMediaUpload failMediaUpload;
 
     @RabbitListener(queues = MediaQueue.IMAGE_FAILED)
     public void onFailed(ImageTransformCommand command) {
-        failImageUpload.fail(command.attemptId());
+        failMediaUpload.fail(command.attemptId());
     }
 }

@@ -34,13 +34,13 @@ public class StartVideoUpload {
             VideoTransformer videoTransformer,
             AsyncVideoTransformer asyncVideoTransformer,
             CompleteMediaUpload completeMediaUpload,
-            FailImageUpload failImageUpload,
+            FailMediaUpload failMediaUpload,
             UploadPreparation uploadPreparation
     ) {
         this.start = new StartMediaUpload<>(
                 uploadRegistry,
                 transformationCatalog,
-                failImageUpload,
+                failMediaUpload,
                 uploadPreparation,
                 completeMediaUpload,
                 new VideoMediaPipeline(videoTransformer, asyncVideoTransformer, completeMediaUpload));

@@ -18,7 +18,6 @@ import java.util.HexFormat;
 final class UploadTokenHash {
     private UploadTokenHash() {
     }
-
     static String of(String token) {
         try {
             var digest = MessageDigest.getInstance("SHA-256")

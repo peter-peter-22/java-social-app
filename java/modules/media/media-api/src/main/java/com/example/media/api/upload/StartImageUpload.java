@@ -33,13 +33,13 @@ public class StartImageUpload {
             ImageTransformer imageTransformer,
             AsyncImageTransformer asyncImageTransformer,
             CompleteMediaUpload completeMediaUpload,
-            FailImageUpload failImageUpload,
+            FailMediaUpload failMediaUpload,
             UploadPreparation uploadPreparation
     ) {
         this.start = new StartMediaUpload<>(
                 uploadRegistry,
                 transformationCatalog,
-                failImageUpload,
+                failMediaUpload,
                 uploadPreparation,
                 completeMediaUpload,
                 new ImageMediaPipeline(imageTransformer, asyncImageTransformer, completeMediaUpload));

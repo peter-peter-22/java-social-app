@@ -63,7 +63,7 @@ public class StartMediaUpload<
 
     private final UploadRegistry uploadRegistry;
     private final TransformationCatalog transformationCatalog;
-    private final FailImageUpload failImageUpload;
+    private final FailMediaUpload failMediaUpload;
     private final UploadPreparation uploadPreparation;
     private final CompleteMediaUpload completeMediaUpload;
     private final MediaPipeline<S, O, C, R> pipeline;
@@ -71,14 +71,14 @@ public class StartMediaUpload<
     StartMediaUpload(
             UploadRegistry uploadRegistry,
             TransformationCatalog transformationCatalog,
-            FailImageUpload failImageUpload,
+            FailMediaUpload failMediaUpload,
             UploadPreparation uploadPreparation,
             CompleteMediaUpload completeMediaUpload,
             MediaPipeline<S, O, C, R> pipeline
     ) {
         this.uploadRegistry = uploadRegistry;
         this.transformationCatalog = transformationCatalog;
-        this.failImageUpload = failImageUpload;
+        this.failMediaUpload = failMediaUpload;
         this.uploadPreparation = uploadPreparation;
         this.completeMediaUpload = completeMediaUpload;
         this.pipeline = pipeline;
@@ -158,7 +158,7 @@ public class StartMediaUpload<
      */
     private void failAttempt(AttemptId attemptId) {
         try {
-            failImageUpload.fail(attemptId);
+            failMediaUpload.fail(attemptId);
         } catch (RuntimeException cleanupFailure) {
             // Keep the original worker failure as the primary error.
             log.warn("Could not mark upload attempt {} as failed", attemptId.value(), cleanupFailure);

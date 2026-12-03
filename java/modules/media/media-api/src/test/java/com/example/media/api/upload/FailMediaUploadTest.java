@@ -25,11 +25,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-class FailImageUploadTest {
+class FailMediaUploadTest {
 
     private final UploadRegistry uploadRegistry = mock();
     private final UploadPermissionRegistry uploadPermissionRegistry = mock();
-    private final FailImageUpload useCase = new FailImageUpload(
+    private final FailMediaUpload useCase = new FailMediaUpload(
             uploadRegistry, uploadPermissionRegistry,
             new TransactionTemplate(mock(PlatformTransactionManager.class)));
 
