@@ -6,7 +6,7 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
 
 # Baseline application
 
-- [ ] Add raw uploads.
+- [x] Add raw uploads.
 
 - [ ] Test multi region object storage behavior in reproducible integration test.
 
@@ -22,18 +22,8 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
 
 - [ ] Revise the water-falling database queries and transformations in the media service. Deferred until it is decided how the caching will affect this.
 
-- [ ] Revise the code when all functions except the live steams of the media cloud are ready. (The live streams would depend on faulty logic otherwise.)
-  - Risky parts: 
-    - arch unit tests
-    - download authentication (Phase 1 done: per-file query tokens bound to
-      the upload id + file asset version; no header auth, no revocation)
-    - upload authentication
-    - CDN behavior: the nginx edge is legacy, frozen in
-      `modules/media/deployment/legacy-nginx/`, and removed from the compose
-      stack and the tests. Do not revive it; a future CDN choice overwrites it.
-  - Known issues:
-    - [x] the content type of the asset registry is served for all objects. the content type should be recorded in the object storage and served from there.
-    - extend and validate the HLS documentation after further tests were made. (deferred until the live streams work)
+- [ ] Extend and validate the HLS documentation after further tests were made. (deferred until the live streams work)
+
 - The CDN caching and other details are deferred until a test build can be deployed on a real server provider and the CDN service is chosen. The nginx edge stays legacy (frozen, untested) until then. The download tokens already carry everything a future edge needs: a versioned path per file plus a stateless `e,s,k` signature bound to the upload id.
 
 # Verify the behavior of the used services
@@ -54,8 +44,7 @@ Validate the seemingly pointless usage of transactions and flushing on some repo
 Check the advantages of package scoped constructors. (probably useless)
 
 Seek for improvements in the microservice architecture.
-- gRPC? 
-- [x] Arch unit 
+- gRPC?
 - JDK 28 value classes?
 
 # Explore real deployment and architectures
