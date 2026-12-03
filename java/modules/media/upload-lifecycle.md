@@ -1,4 +1,7 @@
-# The rules of upload lifecycle
+# The rules of the upload lifecycle
+
+Binding rules live in `AGENTS.md`; this document is the lifecycle reference the code is held to:
+the states, the failure cases, and why each mechanism exists.
 
 ## Goal
 The goal of the defined upload lifecycle mechanisms is to ensure that there are no orphan files, accidental errors, stuck uploads, and other problems.
@@ -36,10 +39,10 @@ The completion registers the result assets by insert, so an id that is already r
 An existing asset is never reused or modified.
 
 In the worst case, the work fails at the finalization step, meaning that the transformation time and cost is doubled.
-The chance of the overlapping UUIDv4s is excepted to be very small, this probably won't require further optimization.
+The chance of the overlapping UUIDv4s is expected to be very small, this probably won't require further optimization.
 
 ### Fail during upload
-The upload can be retried from the nginx proxy that buffers the uploads, or the browser.
+The upload can be retried from the client (for example the browser).
 The registration of the upload attempt and its assets might be present in the database.
 The asset registries are cleaned up periodically.
 
@@ -62,8 +65,12 @@ The asset should be stuck in "FINALIZING" state and the periodic cleanup removes
 This works the same way as failing after finalization, the point is the permanent files might be present.
 
 ### An upload is stuck or lasts too long
-The maximum upload duration is limited to 1 day by the object storage.
-(This is the shortest possible value.)
+The maximum upload duration is bounded by the temporary-object lifetime
+(`minio.uploads-configuration.expiration-days`) and the cleanup's
+`media.cleanup.finalizing-max-duration`: a `FINALIZING` asset older than the latter is a failed
+upload and moves to `DELETED`, so it can no longer be finalized after its objects expired.
+See `media-api/.../cleanup/AssetCleanupProperties` and
+`object-storage/.../regional/MinioProperties.UploadsConfiguration`.
 
 ### Fail while writing the final upload registry
 The files are proved to exist by the expiration change, and the final write is done in a transaction.
@@ -132,7 +139,7 @@ One scheduled use case in the API does both cleanups (`AssetCleanup`, configured
   still finalizing are failed uploads. They move to `DELETED`, and the still pending attempts of those
   assets are closed as `FAILED` in the same transaction, so the upload status endpoint stops reporting
   `PENDING` for an upload that can never arrive. The duration stays shorter than the temporary-object
-  lifetime (1 day), so the cleanup still sees the objects before the lifecycle rule removes them, and
+  lifetime, so the cleanup still sees the objects before the lifecycle rule removes them, and
   a slow upload can no longer be finalized.
 - **Deletion.** The assets in `DELETED` — marked by the cleanup or by the admin upload deletion — lose
   their objects first and their registrations after that. A failed deletion keeps the row `DELETED`

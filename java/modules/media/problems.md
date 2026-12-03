@@ -1,5 +1,9 @@
 # Risks, limitations and flaws of the media service
 
+Check here first when something goes wrong: this is the known-vulnerability log. Binding rules
+live in `AGENTS.md`; this document records accepted flaws and deferred revisions, not plans to
+execute.
+
 ## Upload versioning in the authentication
 The version in the upload read URLs refers to the asset version of the upload/variant
 that is derived from the creation date of the asset to ensure one immutable cache per read URL.

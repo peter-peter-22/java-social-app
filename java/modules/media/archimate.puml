@@ -1,0 +1,34 @@
+@startuml
+' ArchiMate technology + application view of the media service (existing only: no CDN, no live-streams).
+' Behavior lives in upload-sequence.puml + AGENTS.md; queue details in rabbitmq.md.
+' Syntax: https://plantuml.com/archimate-diagram
+!theme plain
+title Media service — deployables and connections
+
+archimate #Application "media-client\n(Java SDK)" as client <<application-component>>
+archimate #Application "media-api\n:8090" as api <<application-component>>
+archimate #Application "image-worker\n:8092 (host :8082)" as imageWorker <<application-component>>
+archimate #Application "video-worker\n:8093 (host :8084)" as videoWorker <<application-component>>
+archimate #Technology "RabbitMQ broker\n:5672 (+mgmt :15672)" as rabbit <<technology-device>>
+archimate #Technology "CockroachDB\n:26257 (+ui :8081)" as db <<technology-device>>
+archimate #Technology "Minio (S3 API)\n:9000 (+console :9001)" as minio <<technology-device>>
+
+client -down-> api : "HTTP REST\n/api/upload/*, /api/get/*,\n/api/admin/*, /api/completion/*"
+api -right-> imageWorker : "blocking HTTP POST\n/api/transform/image"
+api -right-> videoWorker : "blocking HTTP POST\n/api/transform/video"
+api -down-> rabbit : "AMQP publish\nTransformCommand"
+rabbit -down-> imageWorker : "consume\nmedia.worker.image-transform"
+rabbit -down-> videoWorker : "consume\nmedia.worker.video-transform"
+imageWorker -up-> api : "HTTP POST result\n/api/completion/image"
+videoWorker -up-> api : "HTTP POST result\n/api/completion/video"
+api -left-> db : "JDBC\nregistry (Liquibase)"
+imageWorker -left-> minio : "S3\nTEMPORARY results"
+videoWorker -left-> minio : "S3\nTEMPORARY results"
+api -left-> minio : "S3\noriginals, results,\nsetLifetime, get/download"
+
+note bottom of rabbit
+  Dead-lettered commands land in
+  media.worker.*.failed where the
+  API marks the attempt FAILED.
+end note
+@enduml

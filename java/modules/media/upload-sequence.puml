@@ -1,4 +1,6 @@
 ```plantuml
+' Async upload flow (blocking differs only in control flow). Non-binding: EndToEndTest + AGENTS.md stay the lock.
+' Syntax: https://plantuml.com/sequence-diagram
 @startuml
 !theme plain
 title Async upload sequence (blocking differs only in control flow)

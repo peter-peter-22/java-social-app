@@ -6,7 +6,7 @@ public enum AttemptOutcome {
     SUCCESS,
     /**
      * The attempt gave up: the failure was unrecoverable, or the retries were exhausted.
-     * See the failure policy in {@code planning/uploads/upload-lifecycle.md}.
+     * See the failure policy in {@code upload-lifecycle.md}.
      */
     FAILED
 }

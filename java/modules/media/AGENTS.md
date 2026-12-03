@@ -13,6 +13,27 @@ Three deployables.
 - Shared code is plain Java in `media-contract` and `media-json`, not a Spring service library. The JSON shape of the contract types is defined by the mixins in `media-json`; the domain carries no serialization framework. The worker runtime is shared as `media-worker-core` (no framework) plus `media-worker-spring` (the transport adapters), never as a shared deployable.
 - The video codec catalogue, the ffmpeg encoder behind each codec, the client support and the measured effect of the settings: `video-worker/video-codecs.md`.
 
+## Glossary
+
+- Upload: a file uploaded to the service. It has a unique upload key.
+- Transformation: a process that takes an upload and outputs a variant.
+- Variant: the output of a transformation. Can consist of a single file or multiple files.
+- Named transformation: transformation parameters registered with a unique name.
+- Eager transformation: applied after upload; the upload is ready only after these finish.
+- Incoming transformation: overwrites the original upload when completed; applied together with the eager transformations, which use the original upload, not the incoming result.
+- Async transformation: the eager+incoming transformations can be blocking or async (queued).
+- Asset: objects registered in the database with a directory-like structure. Every asset has an entry point highlighting one of its objects; some assets hold a single object, some hold several (directory assets).
+- Upload permission: a database record registering the upload key, parameters, constraints, transformations, and visibility of an upload. It permits the client to upload one file, has an expiry, and has a limited use budget. The budget counts attempts, not successful uploads.
+- Download token (signature): a stateless HMAC-SHA256-signed credential for one private file version, presented as the `e`, `s`, `k` query parameters; also grants every object of that file asset.
+
+## Docs
+
+- Lifecycle rules and failure cases: `upload-lifecycle.md`.
+- Known risks, limitations, and flaws: `problems.md`.
+- Queue topology, retry policy, idempotency: `rabbitmq.md`.
+- Deployment topology (ArchiMate): `archimate.puml`. Async flow (sequence): `upload-sequence.puml`.
+  Syntax: https://plantuml.com/archimate-diagram and https://plantuml.com/sequence-diagram.
+
 A separate registry service is not the target: it would add a network hop without removing a file
 copy, and the lifecycle transaction needs one writer. One shared database is acceptable here.
 
@@ -52,7 +73,7 @@ Blocking and async share the same bytes path; only the control message changes.
 4. The API inserts the result assets in the finalizing state (an asset id that is already registered fails the completion; the rows are never reused), removes the expiration tags (which fails when a kept object is missing), then commits one transaction: assets become ready, the upload and variant rows are inserted, and the attempt becomes successful. If that transaction fails, the objects expire and the existing cleanup rules apply.
 5. Blocking waits for the worker HTTP call, then runs step 4 before responding. Async publishes the same command and runs step 4 when the worker calls the API completion endpoint.
 
-Failure policy (`planning/uploads/upload-lifecycle.md` has the lifecycle rules): retry recoverable
+Failure policy (`upload-lifecycle.md` has the lifecycle rules): retry recoverable
 worker failures, and mark the attempt failed when retries are exhausted or the error is
 unrecoverable. Fresh result asset ids per execution are what make retries safe for both blocking and
 async delivery. Completion is idempotent on `attemptId`. The attempt has no processing status; a
