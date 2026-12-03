@@ -161,6 +161,7 @@ public class MinioObjectStore implements ObjectStore {
     }
 
     private MinioClient client(String region) {
+        // Shared client: owned and closed by MinioConfig, never by this call site.
         return minioConfig.getClient(region);
     }
 

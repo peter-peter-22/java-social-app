@@ -88,7 +88,9 @@ public final class TransformMedia {
             var isEntryPoint = relativePath.equals(entryPoint);
 
             if (isEntryPoint && !entryPointContentType.equals(contentType))
-                throw new IllegalStateException("The entry point with content type '%s' does not match the excepted output of the encoding '%s'.".formatted(entryPoint, planned.spec().contentType()));
+                throw new IllegalStateException(
+                        "the entry point '%s' with content type '%s' does not match the expected output '%s' of the encoding."
+                                .formatted(relativePath, contentType, entryPointContentType));
 
             objectStore.put(
                     prefix.resolve(relativePath),

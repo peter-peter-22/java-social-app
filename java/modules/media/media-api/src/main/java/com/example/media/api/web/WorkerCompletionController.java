@@ -6,6 +6,7 @@ import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.VideoTransformResult;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -45,9 +46,12 @@ public class WorkerCompletionController {
 
     /**
      * A result the attempt can never accept: stop the worker's retries. The cleanup already deleted
-     * the asset ({@link AssetStatusConflictException}), so no finalize can succeed anymore.
+     * the asset ({@link AssetStatusConflictException}), so no finalize can succeed anymore. A foreign
+     * key failure ({@link DataIntegrityViolationException}) is the same case: the completion ran
+     * against an asset the cleanup already removed (for example, attaching source metadata after
+     * the original was deleted), so retrying cannot succeed either.
      */
-    @ExceptionHandler({IllegalStateException.class, AssetStatusConflictException.class})
+    @ExceptionHandler({IllegalStateException.class, AssetStatusConflictException.class, DataIntegrityViolationException.class})
     ResponseEntity<Void> cannotComplete(RuntimeException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }

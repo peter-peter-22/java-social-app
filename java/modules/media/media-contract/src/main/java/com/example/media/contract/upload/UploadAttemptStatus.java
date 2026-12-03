@@ -22,7 +22,10 @@ public enum UploadAttemptStatus {
      * This state makes it possible to check if the currently active asynchronous transformation failed.
      * The client-visible check is the upload status endpoint ({@code /api/upload/status/{uploadKey}},
      * read by the {@code media-client} and the browser client).
-     * TODO When the upload permissions are implemented, the failed state of an attempt should invalidate the upload signature and prevent further attempts. (Unrecoverable errors are not excepted to be fixed by trying again. A few false-positives are okay here.)
+     * TODO Open question: should a terminal failure revoke the remaining uses of the attempt's upload
+     * permission (unrecoverable errors are not expected to be fixed by trying again), and if so,
+     * with what false-positive tolerance? Today only start-time failures revoke; completion-time
+     * and failed-poll failures do not.
      * </p>
      * */
     FAILED

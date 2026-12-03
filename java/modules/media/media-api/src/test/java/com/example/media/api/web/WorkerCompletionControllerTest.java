@@ -120,6 +120,18 @@ class WorkerCompletionControllerTest {
     }
 
     @Test
+    void aForeignKeyFailureOnCompletionIsConflict() throws Exception {
+        var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+        when(completeMediaUpload.complete(any(), any()))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("FK media FK"));
+
+        mockMvc.perform(post("/api/completion/image")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(result)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void anUnexpectedFailureIsServerError() throws Exception {
         var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
         when(completeMediaUpload.complete(any(), any())).thenThrow(new RuntimeException("boom"));

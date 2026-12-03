@@ -1,0 +1,44 @@
+```plantuml
+@startuml
+!theme plain
+title Async upload sequence (blocking differs only in control flow)
+
+actor Client
+participant "media-api" as API
+database "registry" as REG
+database "Minio" as S3
+participant "media.worker.exchange\n+ command queue" as Q
+participant "worker\n(TransformListener)" as W
+participant "media-api\nWorkerCompletionController" as C
+participant "dead-letter\nfailed queue" as DLQ
+
+Client -> API : POST upload (async=true)
+API -> REG : reserve permission use +\nregister FINALIZING original + PENDING attempt
+API -> S3 : put TEMPORARY original
+API -> Q : publish TransformCommand\n(source, placement, outputs in wire order)
+API --> Client : 202 queued (attempt PENDING)
+
+Q -> W : consume command
+W -> S3 : download source
+W -> S3 : put TEMPORARY results\n(fresh asset ids per execution)
+W -> C : POST result (completionPath)
+
+C -> API : CompleteMediaUpload.complete(attemptId, result)
+API -> REG : insert FINALIZING result rows
+API -> REG : attach source metadata (FK: original must exist)
+API -> S3 : setLifetime PERMANENT (kept refs;\nfails on expired/missing object)
+API -> REG : guarded FINALIZING→READY +\nupload + variants + SUCCESS (one tx)
+C --> W : 204 (ack; duplicates also 204)
+
+group retry / give-up
+  W -> W : recoverable (transport/5xx/storage-transient):\n  retry with fresh asset ids
+  W -> DLQ : unrecoverable or exhausted\n  (reject to dead-letter exchange)
+  DLQ -> API : FailedListener\n  API -> REG : finishAttempt FAILED +\n  revoke remaining permission uses
+end
+
+group late / slow result
+  API -> REG : AssetCleanup: timed-out FINALIZING→DELETED\n  (+ close PENDING attempts)
+  C --> W : 409 on late result\n  (guarded READY update / FK: retry cannot succeed)
+end
+@enduml
+```

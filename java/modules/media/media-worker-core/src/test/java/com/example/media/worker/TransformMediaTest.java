@@ -211,6 +211,7 @@ class TransformMediaTest {
         assertThatThrownBy(() -> transformMedia.transform(command, mismatchedProcessing))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("default.jpg")
+                .hasMessageContaining("image/jpeg")
                 .hasMessageContaining("image/webp");
 
         verify(objectStore, never()).put(any(), any(), any(), any());

@@ -20,6 +20,7 @@ Blocking waits on the worker's HTTP call. Async uses the same file path plus a q
 call back to the API: the API publishes the same worker command to RabbitMQ and returns immediately,
 and when the worker calls the API completion endpoint, the API runs the same finalize. The upload
 response carries an `async` boolean, so the client knows whether the upload exists yet.
+Details (topology, retry policy, idempotency): `rabbitmq.md`.
 
 ## Dependency direction
 

@@ -73,10 +73,17 @@ public record Asset(
     }
 
     /**
-     * Deterministic content types for worker-generated object paths, before object-key escaping.
-     * The encoding still owns the entry-point type; this policy identifies the other files of an
-     * output without depending on the host's MIME database. Add mappings when adding output formats.
-     * Unknown objects are binary, never implicitly the same type as the asset's entry point.
+     * The content type policy for generated object names, applied before object-key escaping.
+     * The encoding owns the entry-point type; this policy identifies the other files of an
+     * output without depending on the host's MIME database. Unknown extensions are binary, never
+     * implicitly the same type as the asset's entry point.
+     *
+     * <p>Supported today because the workers produce them: JPEG and WebP images, MP4 files, HLS
+     * playlists ({@code .m3u8}), and fMP4 init/segment files ({@code .mp4}/{@code .m4s}). The video
+     * worker muxes HLS as fMP4 only (see {@code FfmpegCommandBuilder}: {@code -hls_segment_type
+     * fmp4}, init {@code init_0.mp4}, segments {@code segment-%d.m4s}), so MPEG-TS
+     * ({@code .ts}) is intentionally absent: adding it means the worker can emit it.
+     * Add mappings when adding output formats.</p>
      */
     public static String contentTypeForPath(String relativePath) {
         Objects.requireNonNull(relativePath, "relativePath");
