@@ -16,3 +16,4 @@ Apply these conventions to generic Java implementation, refactoring, and code-re
 - Follow the repository's existing Java, framework, naming, formatting, and dependency conventions when they are more
   specific.
 - The code must follow the hexagonal architecture.
+- When logging, use the lombok `@Slf4j` annotation. Avoid the manual creation of the logger and `IO.println`. 
