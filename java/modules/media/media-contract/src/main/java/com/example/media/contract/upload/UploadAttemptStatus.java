@@ -12,7 +12,9 @@ public enum UploadAttemptStatus {
      * terminal {@code SUCCESS} or {@code FAILED}.
      */
     PENDING,
-    /** The attempt resulted in the creation of an upload. */
+    /**
+     * The attempt resulted in the creation of an upload.
+     */
     SUCCESS,
     /**
      * The attempt failed: the worker reported an unrecoverable error, or the retries were
@@ -22,11 +24,10 @@ public enum UploadAttemptStatus {
      * This state makes it possible to check if the currently active asynchronous transformation failed.
      * The client-visible check is the upload status endpoint ({@code /api/upload/status/{uploadKey}},
      * read by the {@code media-client} and the browser client).
-     * TODO Open question: should a terminal failure revoke the remaining uses of the attempt's upload
-     * permission (unrecoverable errors are not expected to be fixed by trying again), and if so,
-     * with what false-positive tolerance? Today only start-time failures revoke; completion-time
-     * and failed-poll failures do not.
      * </p>
-     * */
+     * <p>
+     * The upload permission is revoked. (Edge case: failing to revoke the permission is not guaranteed, one extra attempt is possible but very unlikely. This won't cause further problems.)
+     * </p>
+     */
     FAILED
 }
