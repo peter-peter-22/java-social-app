@@ -1,4 +1,3 @@
-```plantuml
 @startuml
 !theme plain
 title Media service (existing only: no CDN, no live-streams)
@@ -49,4 +48,3 @@ FAILED -> [Image/VideoTransformFailedListener] : consume
 [AssetCleanup] -> REG : delete registrations
 Client -> [WorkerCompletionController] : note: 204 success/dupe,\n409 never-acceptable, 500 retry
 @enduml
-```
