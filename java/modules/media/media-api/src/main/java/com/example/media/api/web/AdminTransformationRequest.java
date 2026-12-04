@@ -2,6 +2,7 @@ package com.example.media.api.web;
 
 import com.example.media.contract.transformation.TransformationSpec;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -13,6 +14,14 @@ import org.jspecify.annotations.Nullable;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AdminTransformationRequest(
         @Nullable String name,
+        @Schema(description = "The resolved operations; polymorphic on the `type` property "
+                + "(`image` or `video`, the stored discriminator values).",
+                // Sealed interface without Jackson annotations on the classpath type: name the
+                // concrete shapes so orval emits a union instead of an empty object.
+                oneOf = {
+                        com.example.media.contract.transformation.ImageTransformationSpec.class,
+                        com.example.media.contract.transformation.VideoTransformationSpec.class
+                })
         @Nullable TransformationSpec spec
 ) {
 }

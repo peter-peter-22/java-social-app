@@ -4,6 +4,9 @@ import com.example.media.api.upload.CompleteMediaUpload;
 import com.example.media.contract.asset.AssetStatusConflictException;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.VideoTransformResult;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,15 +32,26 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api")
 @RequiredArgsConstructor
 @NullMarked
+@Tag(name = "completion", description = "Worker async completion callbacks; internal, never given to browsers.")
 public class WorkerCompletionController {
     private final CompleteMediaUpload completeMediaUpload;
 
+    @Operation(
+            summary = "Complete an image transform",
+            description = "Idempotent on the attempt id; a duplicate delivery finalizes the same way. "
+                    + "The answers stop the worker's retries: success is 204, a result the attempt "
+                    + "can never accept is a 4xx (stop retries), an unexpected failure is 500 (retry).",
+            responses = {@ApiResponse(responseCode = "204", description = "Finalized (or duplicate); stop retries.")})
     @PostMapping(path = "/completion/image", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> completeImage(@RequestBody ImageTransformResult result) {
         completeMediaUpload.complete(result.attemptId(), result);
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(
+            summary = "Complete a video transform",
+            description = "Same idempotency and retry-stop contract as the image completion.",
+            responses = {@ApiResponse(responseCode = "204", description = "Finalized (or duplicate); stop retries.")})
     @PostMapping(path = "/completion/video", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> completeVideo(@RequestBody VideoTransformResult result) {
         completeMediaUpload.complete(result.attemptId(), result);

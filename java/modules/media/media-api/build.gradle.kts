@@ -1,5 +1,6 @@
 plugins {
     id("spring-project-conventions")
+    id("openapi-conventions")
     `jvm-test-suite`
     idea
 }

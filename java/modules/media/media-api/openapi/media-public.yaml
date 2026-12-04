@@ -1,0 +1,782 @@
+# The media service OpenAPI contract (media-public).
+openapi: 3.1.0
+info:
+  title: Media service API
+  description: "Uploads images, videos, and raw files, transforms them through a worker,\
+    \ and serves the originals and named variants. The read URLs are immutable per\
+    \ upload version; the download credential travels in the `e`, `s`, `k` query parameters\
+    \ and never in a header. Never log the query string."
+  version: 0.0.1-SNAPSHOT
+servers:
+- url: http://localhost
+  description: Generated server url
+tags:
+- name: status
+  description: "Queued upload status: poll until the attempt finalizes."
+- name: read
+  description: "Client read endpoints: originals, variant entries, and variant objects\
+    \ by relative path."
+- name: upload
+  description: "Client upload endpoints: one multipart call per media kind."
+paths:
+  /api/upload/video:
+    post:
+      tags:
+      - upload
+      summary: Upload a video
+      description: Multipart upload with a JSON body part and a file part. The blocking
+        call may wait minutes (video encode); use async=true and poll the status endpoint
+        for long encodes.
+      operationId: uploadVideo
+      requestBody:
+        description: "Two parts: `body` (upload parameters as JSON) and `file` (the\
+          \ video bytes)."
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+            encoding:
+              body:
+                contentType: application/json
+              file:
+                contentType: application/octet-stream
+        required: true
+      responses:
+        "200":
+          description: Finalized upload; version is its read cache version.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "202":
+          description: Queued upload; version is null until it finalizes.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "403":
+          description: Denied or missing upload permission.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/upload/raw:
+    post:
+      tags:
+      - upload
+      summary: Upload an opaque raw file
+      description: Stores and finalizes the bytes before responding; never queued.
+        The extension is required but not interpreted; the stored content type is
+        the multipart content type. Transformations and async=true are rejected.
+      operationId: uploadRaw
+      requestBody:
+        description: "Two parts: `body` (upload parameters as JSON, no transformations)\
+          \ and `file` (the opaque bytes)."
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+            encoding:
+              body:
+                contentType: application/json
+              file:
+                contentType: application/octet-stream
+        required: true
+      responses:
+        "200":
+          description: Finalized upload; version is its read cache version.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "403":
+          description: Denied or missing upload permission.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/upload/image:
+    post:
+      tags:
+      - upload
+      summary: Upload an image
+      description: Multipart upload with a JSON body part and a file part. A blocking
+        upload finalizes before responding (200); a queued upload returns 202 with
+        async=true and the client polls the status endpoint. A permission-less request
+        is public and is accepted only while the deployment does not require a permission.
+      operationId: uploadImage
+      requestBody:
+        description: "Two parts: `body` (upload parameters as JSON) and `file` (the\
+          \ image bytes)."
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+            encoding:
+              body:
+                contentType: application/json
+              file:
+                contentType: application/octet-stream
+        required: true
+      responses:
+        "200":
+          description: Finalized upload; version is its read cache version.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "202":
+          description: Queued upload; version is null until it finalizes.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "403":
+          description: Denied or missing upload permission.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/upload/status/{uploadKey}:
+    get:
+      tags:
+      - status
+      summary: Poll a queued upload
+      description: After an async upload (202 with async=true) the client polls this
+        until the status leaves PENDING. version is set only on SUCCESS.
+      operationId: status
+      parameters:
+      - name: uploadKey
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The attempt status; version only on SUCCESS.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadStatusResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/get/video/{uploadKey}/{version}.{extension}:
+    get:
+      tags:
+      - read
+      summary: Read the original file
+      description: "One URL of one upload version is immutable. The extension is cosmetic.\
+        \ A public read ignores the credential; a private read is 403 without a valid\
+        \ `e`, `s`, `k` trio for the file being read. Answers carry Referrer-Policy:\
+        \ no-referrer."
+      operationId: readOriginal
+      parameters:
+      - name: uploadKey
+        in: path
+        description: The upload key.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        description: "The file asset version (epoch millis): one URL per version is\
+          \ immutable."
+        required: true
+        schema:
+          type: string
+      - name: extension
+        in: path
+        description: Cosmetic extension; the stored content type is answered.
+        required: true
+        schema:
+          type: string
+      - name: e
+        in: query
+        description: "Token expiry (epoch seconds) of the download credential; all\
+          \ three of e, s, k are required for a private read."
+        required: false
+        schema:
+          type:
+          - integer
+          - "null"
+          format: int64
+      - name: s
+        in: query
+        description: HMAC-SHA256 signature of the download credential.
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      - name: k
+        in: query
+        description: Signing key id of the download credential.
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      responses:
+        "200":
+          description: The stored bytes with the stored content type.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: Private file without a valid download credential.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/get/raw/{uploadKey}/{version}.{extension}:
+    get:
+      tags:
+      - read
+      summary: Read the original file
+      description: "One URL of one upload version is immutable. The extension is cosmetic.\
+        \ A public read ignores the credential; a private read is 403 without a valid\
+        \ `e`, `s`, `k` trio for the file being read. Answers carry Referrer-Policy:\
+        \ no-referrer."
+      operationId: readOriginal_1
+      parameters:
+      - name: uploadKey
+        in: path
+        description: The upload key.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        description: "The file asset version (epoch millis): one URL per version is\
+          \ immutable."
+        required: true
+        schema:
+          type: string
+      - name: extension
+        in: path
+        description: Cosmetic extension; the stored content type is answered.
+        required: true
+        schema:
+          type: string
+      - name: e
+        in: query
+        description: "Token expiry (epoch seconds) of the download credential; all\
+          \ three of e, s, k are required for a private read."
+        required: false
+        schema:
+          type:
+          - integer
+          - "null"
+          format: int64
+      - name: s
+        in: query
+        description: HMAC-SHA256 signature of the download credential.
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      - name: k
+        in: query
+        description: Signing key id of the download credential.
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      responses:
+        "200":
+          description: The stored bytes with the stored content type.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: Private file without a valid download credential.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/get/image/{uploadKey}/{version}.{extension}:
+    get:
+      tags:
+      - read
+      summary: Read the original file
+      description: "One URL of one upload version is immutable. The extension is cosmetic.\
+        \ A public read ignores the credential; a private read is 403 without a valid\
+        \ `e`, `s`, `k` trio for the file being read. Answers carry Referrer-Policy:\
+        \ no-referrer."
+      operationId: readOriginal_2
+      parameters:
+      - name: uploadKey
+        in: path
+        description: The upload key.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        description: "The file asset version (epoch millis): one URL per version is\
+          \ immutable."
+        required: true
+        schema:
+          type: string
+      - name: extension
+        in: path
+        description: Cosmetic extension; the stored content type is answered.
+        required: true
+        schema:
+          type: string
+      - name: e
+        in: query
+        description: "Token expiry (epoch seconds) of the download credential; all\
+          \ three of e, s, k are required for a private read."
+        required: false
+        schema:
+          type:
+          - integer
+          - "null"
+          format: int64
+      - name: s
+        in: query
+        description: HMAC-SHA256 signature of the download credential.
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      - name: k
+        in: query
+        description: Signing key id of the download credential.
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      responses:
+        "200":
+          description: The stored bytes with the stored content type.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: Private file without a valid download credential.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/get/image/{uploadKey}/{transformation}/{version}/{relativePath}:
+    get:
+      tags:
+      - read
+      summary: Read one object of a variant
+      description: "Appends the object's path relative to the variant to the variant\
+        \ URL. An HLS player resolves the master playlist, track playlists, and segments\
+        \ relative to the master playlist's URL."
+      operationId: readVariantFile
+      parameters:
+      - name: uploadKey
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: transformation
+        in: path
+        description: The registered transformation name.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: relativePath
+        in: path
+        description: "The object path relative to the variant, including its extension."
+        required: true
+        schema:
+          type: string
+      - name: e
+        in: query
+        required: false
+        schema:
+          type:
+          - integer
+          - "null"
+          format: int64
+      - name: s
+        in: query
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      - name: k
+        in: query
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      responses:
+        "200":
+          description: The variant object bytes.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: Private file without a valid download credential.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/get/video/{uploadKey}/{transformation}/{version}/{relativePath}:
+    get:
+      tags:
+      - read
+      summary: Read one object of a variant
+      description: "Appends the object's path relative to the variant to the variant\
+        \ URL. An HLS player resolves the master playlist, track playlists, and segments\
+        \ relative to the master playlist's URL."
+      operationId: readVariantFile_1
+      parameters:
+      - name: uploadKey
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: transformation
+        in: path
+        description: The registered transformation name.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: relativePath
+        in: path
+        description: "The object path relative to the variant, including its extension."
+        required: true
+        schema:
+          type: string
+      - name: e
+        in: query
+        required: false
+        schema:
+          type:
+          - integer
+          - "null"
+          format: int64
+      - name: s
+        in: query
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      - name: k
+        in: query
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      responses:
+        "200":
+          description: The variant object bytes.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: Private file without a valid download credential.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/get/image/{uploadKey}/{transformation}/{version}.{extension}:
+    get:
+      tags:
+      - read
+      summary: Read a variant entry
+      description: The entry object of one named transformation. One token opens every
+        object of one file asset (an HLS variant needs this); the original and each
+        variant need their own tokens.
+      operationId: readVariant
+      parameters:
+      - name: uploadKey
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: transformation
+        in: path
+        description: The registered transformation name.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: extension
+        in: path
+        description: Cosmetic extension; the stored content type is answered.
+        required: true
+        schema:
+          type: string
+      - name: e
+        in: query
+        required: false
+        schema:
+          type:
+          - integer
+          - "null"
+          format: int64
+      - name: s
+        in: query
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      - name: k
+        in: query
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      responses:
+        "200":
+          description: The variant entry bytes.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: Private file without a valid download credential.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/get/video/{uploadKey}/{transformation}/{version}.{extension}:
+    get:
+      tags:
+      - read
+      summary: Read a variant entry
+      description: The entry object of one named transformation. One token opens every
+        object of one file asset (an HLS variant needs this); the original and each
+        variant need their own tokens.
+      operationId: readVariant_1
+      parameters:
+      - name: uploadKey
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: transformation
+        in: path
+        description: The registered transformation name.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: extension
+        in: path
+        description: Cosmetic extension; the stored content type is answered.
+        required: true
+        schema:
+          type: string
+      - name: e
+        in: query
+        required: false
+        schema:
+          type:
+          - integer
+          - "null"
+          format: int64
+      - name: s
+        in: query
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      - name: k
+        in: query
+        required: false
+        schema:
+          type:
+          - string
+          - "null"
+      responses:
+        "200":
+          description: The variant entry bytes.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: Private file without a valid download credential.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+components:
+  schemas:
+    UploadResponse:
+      type: object
+      properties:
+        uploadKey:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        async:
+          type: boolean
+        version:
+          type: string
+    UploadStatusResponse:
+      type: object
+      properties:
+        uploadKey:
+          type: string
+        status:
+          type: string
+          enum:
+          - PENDING
+          - SUCCESS
+          - FAILED
+        version:
+          type: string
+  securitySchemes:
+    adminKey:
+      type: apiKey
+      description: The static key of the admin endpoints. Compared in constant time;
+        a blank key fails startup.
+      name: X-Admin-Key
+      in: header

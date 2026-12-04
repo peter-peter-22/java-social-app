@@ -32,6 +32,9 @@ minio = "8.6.0" # PRODUCTION: upgrade
 vips-ffm = "1.9.8"
 bramp-ffmpeg = "0.9.2"
 
+# OpenAPI documentation of the Spring deployables.
+springdoc = "3.2.1"
+
 # The plugins used by the build conventions. They are put on the buildSrc classpath
 # (buildSrc/build.gradle.kts) and applied by id in the convention scripts.
 spring-boot = "4.0.7"
@@ -57,6 +60,9 @@ jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref
 
 # The Minio client of the object-storage adapter.
 minio = { module = "io.minio:minio", version.ref = "minio" }
+
+# OpenAPI documentation of the Spring deployables.
+springdoc-openapi-starter-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
 
 # The libvips bindings of the image worker.
 vips-ffm-core = { module = "app.photofox.vips-ffm:vips-ffm-core", version.ref = "vips-ffm" }

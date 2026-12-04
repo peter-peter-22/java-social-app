@@ -1,0 +1,182 @@
+# The media service OpenAPI contract (media-internal).
+openapi: 3.1.0
+info:
+  title: Media service API
+  description: "Uploads images, videos, and raw files, transforms them through a worker,\
+    \ and serves the originals and named variants. The read URLs are immutable per\
+    \ upload version; the download credential travels in the `e`, `s`, `k` query parameters\
+    \ and never in a header. Never log the query string."
+  version: 0.0.1-SNAPSHOT
+servers:
+- url: http://localhost
+  description: Generated server url
+tags:
+- name: completion
+  description: "Worker async completion callbacks; internal, never given to browsers."
+paths:
+  /api/completion/video:
+    post:
+      tags:
+      - completion
+      summary: Complete a video transform
+      description: Same idempotency and retry-stop contract as the image completion.
+      operationId: completeVideo
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VideoTransformResult"
+        required: true
+      responses:
+        "204":
+          description: Finalized (or duplicate); stop retries.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+  /api/completion/image:
+    post:
+      tags:
+      - completion
+      summary: Complete an image transform
+      description: "Idempotent on the attempt id; a duplicate delivery finalizes the\
+        \ same way. The answers stop the worker's retries: success is 204, a result\
+        \ the attempt can never accept is a 4xx (stop retries), an unexpected failure\
+        \ is 500 (retry)."
+      operationId: completeImage
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageTransformResult"
+        required: true
+      responses:
+        "204":
+          description: Finalized (or duplicate); stop retries.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+components:
+  schemas:
+    AssetId:
+      type: object
+      properties:
+        value:
+          type: string
+          format: uuid
+    AttemptId:
+      type: object
+      properties:
+        value:
+          type: string
+          format: uuid
+    CompletedVideoOutput:
+      type: object
+      properties:
+        assetId:
+          $ref: "#/components/schemas/AssetId"
+        prefix:
+          $ref: "#/components/schemas/ObjectPrefix"
+        entryPoint:
+          type: string
+        objects:
+          type: array
+          items:
+            type: string
+        bytes:
+          type: integer
+          format: int64
+        contentType:
+          type: string
+        metadata:
+          $ref: "#/components/schemas/VideoMetadata"
+    ObjectPrefix:
+      type: object
+      properties:
+        region:
+          type: string
+        bucket:
+          type: string
+        keyPrefix:
+          type: string
+    VideoMetadata:
+      type: object
+      properties:
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+        durationMs:
+          type: integer
+          format: int64
+    VideoTransformResult:
+      type: object
+      properties:
+        attemptId:
+          $ref: "#/components/schemas/AttemptId"
+        outputs:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompletedVideoOutput"
+        sourceMetadata:
+          $ref: "#/components/schemas/VideoMetadata"
+    CompletedImageOutput:
+      type: object
+      properties:
+        assetId:
+          $ref: "#/components/schemas/AssetId"
+        prefix:
+          $ref: "#/components/schemas/ObjectPrefix"
+        entryPoint:
+          type: string
+        objects:
+          type: array
+          items:
+            type: string
+        bytes:
+          type: integer
+          format: int64
+        contentType:
+          type: string
+        metadata:
+          $ref: "#/components/schemas/ImageMetadata"
+    ImageMetadata:
+      type: object
+      properties:
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+    ImageTransformResult:
+      type: object
+      properties:
+        attemptId:
+          $ref: "#/components/schemas/AttemptId"
+        outputs:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompletedImageOutput"
+        sourceMetadata:
+          $ref: "#/components/schemas/ImageMetadata"
+  securitySchemes:
+    adminKey:
+      type: apiKey
+      description: The static key of the admin endpoints. Compared in constant time;
+        a blank key fails startup.
+      name: X-Admin-Key
+      in: header

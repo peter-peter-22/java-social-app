@@ -6,6 +6,13 @@ import com.example.media.api.read.ReadVariant;
 import com.example.media.api.read.StoredFile;
 import com.example.media.api.security.DownloadCredential;
 import com.example.media.contract.upload.UploadKey;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -41,6 +48,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api")
 @RequiredArgsConstructor
 @NullMarked
+@Tag(name = "read", description = "Client read endpoints: originals, variant entries, and variant objects by relative path.")
 public class MediaReadController {
     /** The header that keeps token-bearing read URLs out of cross-origin referrers. */
     private static final String REFERRER_POLICY = "Referrer-Policy";
@@ -49,35 +57,66 @@ public class MediaReadController {
     private final ReadVariant readVariant;
     private final ReadCacheProperties cacheProperties;
 
+    @Operation(
+            summary = "Read the original file",
+            description = "One URL of one upload version is immutable. The extension is cosmetic. "
+                    + "A public read ignores the credential; a private read is 403 without a valid "
+                    + "`e`, `s`, `k` trio for the file being read. Answers carry Referrer-Policy: no-referrer.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "The stored bytes with the stored content type.",
+                            content = @Content(mediaType = "application/octet-stream",
+                                    schema = @Schema(type = "string", format = "binary"))),
+                    @ApiResponse(responseCode = "403", description = "Private file without a valid download credential.")
+            })
     @GetMapping(path = {
             "/get/image/{uploadKey}/{version:[0-9]+}.{extension}",
             "/get/video/{uploadKey}/{version:[0-9]+}.{extension}",
             "/get/raw/{uploadKey}/{version:[0-9]+}.{extension}"
     })
     ResponseEntity<InputStreamResource> readOriginal(
-            @PathVariable String uploadKey,
-            @PathVariable String version,
-            @PathVariable String extension,
+            @Parameter(description = "The upload key.", in = ParameterIn.PATH) @PathVariable String uploadKey,
+            @Parameter(description = "The file asset version (epoch millis): one URL per version is immutable.",
+                    in = ParameterIn.PATH) @PathVariable String version,
+            @Parameter(description = "Cosmetic extension; the stored content type is answered.",
+                    in = ParameterIn.PATH) @PathVariable String extension,
+            @Parameter(description = "Token expiry (epoch seconds) of the download credential; "
+                    + "all three of e, s, k are required for a private read.", in = ParameterIn.QUERY)
             @RequestParam(name = "e", required = false) @Nullable Long expires,
+            @Parameter(description = "HMAC-SHA256 signature of the download credential.",
+                    in = ParameterIn.QUERY)
             @RequestParam(name = "s", required = false) @Nullable String signature,
+            @Parameter(description = "Signing key id of the download credential.", in = ParameterIn.QUERY)
             @RequestParam(name = "k", required = false) @Nullable String keyId
     ) {
         return toResponse(readOriginal.read(
                 new UploadKey(uploadKey), version, credential(expires, signature, keyId)));
     }
 
+    @Operation(
+            summary = "Read a variant entry",
+            description = "The entry object of one named transformation. One token opens every "
+                    + "object of one file asset (an HLS variant needs this); the original and each "
+                    + "variant need their own tokens.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "The variant entry bytes.",
+                            content = @Content(mediaType = "application/octet-stream",
+                                    schema = @Schema(type = "string", format = "binary"))),
+                    @ApiResponse(responseCode = "403", description = "Private file without a valid download credential.")
+            })
     @GetMapping(path = {
             "/get/image/{uploadKey}/{transformation}/{version:[0-9]+}.{extension}",
             "/get/video/{uploadKey}/{transformation}/{version:[0-9]+}.{extension}"
     })
     ResponseEntity<InputStreamResource> readVariant(
-            @PathVariable String uploadKey,
+            @Parameter(in = ParameterIn.PATH) @PathVariable String uploadKey,
+            @Parameter(description = "The registered transformation name.", in = ParameterIn.PATH)
             @PathVariable String transformation,
-            @PathVariable String version,
-            @PathVariable String extension,
-            @RequestParam(name = "e", required = false) @Nullable Long expires,
-            @RequestParam(name = "s", required = false) @Nullable String signature,
-            @RequestParam(name = "k", required = false) @Nullable String keyId
+            @Parameter(in = ParameterIn.PATH) @PathVariable String version,
+            @Parameter(description = "Cosmetic extension; the stored content type is answered.",
+                    in = ParameterIn.PATH) @PathVariable String extension,
+            @Parameter(in = ParameterIn.QUERY) @RequestParam(name = "e", required = false) @Nullable Long expires,
+            @Parameter(in = ParameterIn.QUERY) @RequestParam(name = "s", required = false) @Nullable String signature,
+            @Parameter(in = ParameterIn.QUERY) @RequestParam(name = "k", required = false) @Nullable String keyId
     ) {
         return toResponse(readVariant.read(
                 new UploadKey(uploadKey), transformation, version, credential(expires, signature, keyId)));
@@ -87,18 +126,31 @@ public class MediaReadController {
      * Reads one object of a variant by its path relative to the variant's prefix. The relative path
      * keeps the object's extension, because it is the object's name, not a cosmetic suffix.
      */
+    @Operation(
+            summary = "Read one object of a variant",
+            description = "Appends the object's path relative to the variant to the variant URL. "
+                    + "An HLS player resolves the master playlist, track playlists, and segments "
+                    + "relative to the master playlist's URL.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "The variant object bytes.",
+                            content = @Content(mediaType = "application/octet-stream",
+                                    schema = @Schema(type = "string", format = "binary"))),
+                    @ApiResponse(responseCode = "403", description = "Private file without a valid download credential.")
+            })
     @GetMapping(path = {
             "/get/image/{uploadKey}/{transformation}/{version:[0-9]+}/{*relativePath}",
             "/get/video/{uploadKey}/{transformation}/{version:[0-9]+}/{*relativePath}"
     })
     ResponseEntity<InputStreamResource> readVariantFile(
-            @PathVariable String uploadKey,
+            @Parameter(in = ParameterIn.PATH) @PathVariable String uploadKey,
+            @Parameter(description = "The registered transformation name.", in = ParameterIn.PATH)
             @PathVariable String transformation,
-            @PathVariable String version,
-            @PathVariable String relativePath,
-            @RequestParam(name = "e", required = false) @Nullable Long expires,
-            @RequestParam(name = "s", required = false) @Nullable String signature,
-            @RequestParam(name = "k", required = false) @Nullable String keyId
+            @Parameter(in = ParameterIn.PATH) @PathVariable String version,
+            @Parameter(description = "The object path relative to the variant, including its extension.",
+                    in = ParameterIn.PATH) @PathVariable String relativePath,
+            @Parameter(in = ParameterIn.QUERY) @RequestParam(name = "e", required = false) @Nullable Long expires,
+            @Parameter(in = ParameterIn.QUERY) @RequestParam(name = "s", required = false) @Nullable String signature,
+            @Parameter(in = ParameterIn.QUERY) @RequestParam(name = "k", required = false) @Nullable String keyId
     ) {
         return toResponse(readVariant.readFile(
                 new UploadKey(uploadKey), transformation, version, relativePath(relativePath),

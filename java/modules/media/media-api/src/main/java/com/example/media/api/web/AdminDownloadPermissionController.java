@@ -2,6 +2,10 @@ package com.example.media.api.web;
 
 import com.example.media.api.security.DownloadTokenService;
 import com.example.media.contract.upload.UploadKey;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.CacheControl;
@@ -30,9 +34,22 @@ import java.time.Instant;
 @RequestMapping("/api/admin")
 @RequiredArgsConstructor
 @NullMarked
+@Tag(name = "admin-download-permission", description = "Download token issuance (admin backend only).")
 public class AdminDownloadPermissionController {
     private final DownloadTokenService downloadTokenService;
 
+    @Operation(
+            summary = "Issue a download token",
+            description = "Signs one file version of one upload row (the original, or the variant "
+                    + "when transformation is set). Returns the e, s, k query parameters and the "
+                    + "version path segment of a read URL. One token opens every object of one file "
+                    + "asset; the original and each variant need their own tokens. There is no "
+                    + "revocation; keep the TTL short and never log the token.",
+            security = @SecurityRequirement(name = "adminKey"),
+            responses = {
+                    @ApiResponse(responseCode = "200",
+                            description = "The signed token with its version, expiry, and key id; Cache-Control: no-store.")
+            })
     @PostMapping(path = "/download-permission", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<AdminDownloadPermissionResponse> issue(@RequestBody AdminDownloadPermissionRequest body) {
         if (body.uploadKey() == null)

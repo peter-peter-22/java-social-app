@@ -1,0 +1,430 @@
+# The media service OpenAPI contract (media-admin).
+openapi: 3.1.0
+info:
+  title: Media service API
+  description: "Uploads images, videos, and raw files, transforms them through a worker,\
+    \ and serves the originals and named variants. The read URLs are immutable per\
+    \ upload version; the download credential travels in the `e`, `s`, `k` query parameters\
+    \ and never in a header. Never log the query string."
+  version: 0.0.1-SNAPSHOT
+servers:
+- url: http://localhost
+  description: Generated server url
+tags:
+- name: admin-upload
+  description: Upload deletion (admin backend only).
+- name: admin-download-permission
+  description: Download token issuance (admin backend only).
+- name: admin-transformation
+  description: Named transformation registry (admin backend only).
+- name: admin-upload-permission
+  description: Upload permission issuance (admin backend only).
+paths:
+  /api/admin/upload-permission:
+    post:
+      tags:
+      - admin-upload-permission
+      summary: Issue an upload permission
+      description: "Mints one raw up1_ bearer token; only its hash is stored, so the\
+        \ caller must keep the returned token. The stored constraints become authoritative\
+        \ for the upload that consumes it. The answer is Cache-Control: no-store;\
+        \ never log the token."
+      operationId: issue
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminUploadPermissionRequest"
+        required: true
+      responses:
+        "200":
+          description: The issued permission with its raw token.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminUploadPermissionResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+      security:
+      - adminKey: []
+  /api/admin/transformation:
+    post:
+      tags:
+      - admin-transformation
+      summary: Register a named transformation
+      description: Defines or updates the transformation under name; the spec travels
+        in the shared media JSON shape.
+      operationId: register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminTransformationRequest"
+        required: true
+      responses:
+        "200":
+          description: The registered transformation at its current version.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminTransformationResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+      security:
+      - adminKey: []
+  /api/admin/download-permission:
+    post:
+      tags:
+      - admin-download-permission
+      summary: Issue a download token
+      description: "Signs one file version of one upload row (the original, or the\
+        \ variant when transformation is set). Returns the e, s, k query parameters\
+        \ and the version path segment of a read URL. One token opens every object\
+        \ of one file asset; the original and each variant need their own tokens.\
+        \ There is no revocation; keep the TTL short and never log the token."
+      operationId: issue_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminDownloadPermissionRequest"
+        required: true
+      responses:
+        "200":
+          description: "The signed token with its version, expiry, and key id; Cache-Control:\
+            \ no-store."
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AdminDownloadPermissionResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+      security:
+      - adminKey: []
+  /api/admin/upload/{uploadKey}:
+    delete:
+      tags:
+      - admin-upload
+      summary: Delete a finalized upload
+      description: Deletes the variant rows and the upload row; assets move to DELETED
+        and their objects are removed by the cleanup. A successful answer means the
+        upload is no longer readable; the key can be re-uploaded.
+      operationId: delete
+      parameters:
+      - name: uploadKey
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Deleted; objects follow via cleanup.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "404":
+          description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+      security:
+      - adminKey: []
+components:
+  schemas:
+    AdminUploadPermissionRequest:
+      type: object
+      properties:
+        uploadKey:
+          type: string
+        extension:
+          type: string
+        contentType:
+          type: string
+        maxBytes:
+          type: integer
+          format: int64
+        eagerTransformations:
+          type: array
+          items:
+            type: string
+        incomingTransformation:
+          type: string
+        visibility:
+          type: string
+          enum:
+          - PUBLIC
+          - PRIVATE
+        expiresInSeconds:
+          type: integer
+          format: int64
+        maxUses:
+          type: integer
+          format: int32
+    AdminUploadPermissionResponse:
+      type: object
+      properties:
+        permissionId:
+          type: string
+        uploadKey:
+          type: string
+        permission:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        maxUses:
+          type: integer
+          format: int32
+    AdminTransformationRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        spec:
+          description: "The resolved operations; polymorphic on the `type` property\
+            \ (`image` or `video`, the stored discriminator values)."
+          oneOf:
+          - $ref: "#/components/schemas/ImageTransformationSpec"
+          - $ref: "#/components/schemas/VideoTransformationSpec"
+    AspectRatio:
+      type: object
+      properties:
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+        mode:
+          type: string
+          enum:
+          - FILL
+          - CONTAIN
+    AudioSettings:
+      type: object
+      properties:
+        codec:
+          type: string
+          enum:
+          - AAC
+          - OPUS
+          - MP3
+          - FLAC
+        bitrate:
+          type: integer
+          format: int32
+        channels:
+          type: integer
+          format: int32
+        sampleRateHz:
+          type: integer
+          format: int32
+        disabled:
+          type: boolean
+    Hls:
+      allOf:
+      - $ref: "#/components/schemas/VideoEncoding"
+      - type: object
+        properties:
+          video:
+            $ref: "#/components/schemas/VideoSettings"
+          audio:
+            $ref: "#/components/schemas/AudioSettings"
+          segmentSeconds:
+            type: integer
+            format: int32
+          tracks:
+            type: array
+            items:
+              $ref: "#/components/schemas/HlsTrack"
+    HlsTrack:
+      type: object
+      properties:
+        name:
+          type: string
+        limitWidth:
+          $ref: "#/components/schemas/LimitResolution"
+        limitHeight:
+          $ref: "#/components/schemas/LimitResolution"
+        constantRateFactor:
+          type: integer
+          format: int32
+        videoBitrate:
+          type: integer
+          format: int32
+        audioBitrate:
+          type: integer
+          format: int32
+    ImageEncoding: {}
+    ImageTransformationSpec:
+      allOf:
+      - $ref: "#/components/schemas/TransformationSpec"
+      - type: object
+        properties:
+          limitWidth:
+            $ref: "#/components/schemas/LimitResolution"
+          limitHeight:
+            $ref: "#/components/schemas/LimitResolution"
+          aspectRatio:
+            $ref: "#/components/schemas/AspectRatio"
+          encoding:
+            oneOf:
+            - $ref: "#/components/schemas/Jpeg"
+            - $ref: "#/components/schemas/Webp"
+    Jpeg:
+      allOf:
+      - $ref: "#/components/schemas/ImageEncoding"
+      - type: object
+        properties:
+          quality:
+            type: integer
+            format: int32
+    LimitResolution:
+      type: object
+      properties:
+        pixels:
+          type: integer
+          format: int32
+        mode:
+          type: string
+          enum:
+          - KEEP_ASPECT_RATIO
+    Mp4:
+      allOf:
+      - $ref: "#/components/schemas/VideoEncoding"
+      - type: object
+        properties:
+          video:
+            $ref: "#/components/schemas/VideoSettings"
+          audio:
+            $ref: "#/components/schemas/AudioSettings"
+          fastStart:
+            type: boolean
+    TransformationSpec: {}
+    VideoEncoding: {}
+    VideoSettings:
+      type: object
+      properties:
+        codec:
+          type: string
+          enum:
+          - H264
+          - HEVC
+          - VP9
+          - AV1
+        preset:
+          type: string
+          enum:
+          - ultrafast
+          - superfast
+          - veryfast
+          - faster
+          - fast
+          - medium
+          - slow
+          - slower
+          - veryslow
+          - placebo
+        constantRateFactor:
+          type: integer
+          format: int32
+        videoBitrate:
+          type: integer
+          format: int32
+        frameRate:
+          type: integer
+          format: int32
+        limitWidth:
+          $ref: "#/components/schemas/LimitResolution"
+        limitHeight:
+          $ref: "#/components/schemas/LimitResolution"
+        groupOfFrames:
+          type: integer
+          format: int32
+        allowExperimental:
+          type: boolean
+    VideoTransformationSpec:
+      allOf:
+      - $ref: "#/components/schemas/TransformationSpec"
+      - type: object
+        properties:
+          encoding:
+            oneOf:
+            - $ref: "#/components/schemas/Hls"
+            - $ref: "#/components/schemas/Mp4"
+    Webp:
+      allOf:
+      - $ref: "#/components/schemas/ImageEncoding"
+      - type: object
+        properties:
+          quality:
+            type: integer
+            format: int32
+    AdminTransformationResponse:
+      type: object
+      properties:
+        name:
+          type: string
+        spec:
+          oneOf:
+          - $ref: "#/components/schemas/ImageTransformationSpec"
+          - $ref: "#/components/schemas/VideoTransformationSpec"
+    AdminDownloadPermissionRequest:
+      type: object
+      properties:
+        uploadKey:
+          type: string
+        transformation:
+          type: string
+        expiresInSeconds:
+          type: integer
+          format: int64
+    AdminDownloadPermissionResponse:
+      type: object
+      properties:
+        uploadKey:
+          type: string
+        uploadId:
+          type: string
+          format: uuid
+        version:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        expires:
+          type: integer
+          format: int64
+        signature:
+          type: string
+        keyId:
+          type: string
+  securitySchemes:
+    adminKey:
+      type: apiKey
+      description: The static key of the admin endpoints. Compared in constant time;
+        a blank key fails startup.
+      name: X-Admin-Key
+      in: header

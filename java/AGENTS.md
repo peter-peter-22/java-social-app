@@ -23,9 +23,11 @@ Binding rules for the whole project. Each rule has one home: it is enforced in t
 - Libraries the Spring Boot BOM manages are declared without a version; the catalog pins only what no BOM owns (see the catalog header).
 - Plugin versions are pinned as buildSrc classpath dependencies from the catalog and applied by id in the convention plugins.
 - The Mockito agent is the `mockito-core` of the same test classpath, so the agent and the core can never differ. Keep the whole Mockito family on one version.
+- OpenAPI generation has one version home too (`libs.springdoc-openapi-starter-webmvc-ui`); the spec is an output of the build, not a hand file.
 
 ### Build logic in buildSrc
 - Modules apply the buildSrc convention plugins (`java-library-conventions`, `spring-library-conventions`, `spring-project-conventions`) instead of copying build snippets between build files. Mechanics and commands: `guides/gradle/modules.md`.
+- OpenAPI generation is a convention too (`openapi-conventions`): `generateOpenApiDocs` writes `build/generated/openapi/`, `verifyOpenApi` diffs it against the checked-in `openapi/*.yaml` contract.
 
 ### Module boundaries
 - The modules follow hexagonal architecture: domain (plain Java), adapter (port implementations and applications), shared infrastructure (`guides/gradle/modules.md`).
@@ -39,6 +41,7 @@ Binding rules for the whole project. Each rule has one home: it is enforced in t
 
 ### Testing
 - The compose-backed end-to-end test drives the stack only through the client modules (`media-client`; the TypeScript browser client in `../typescript` is deprecated and will be generated from the future OpenAPI definition). The legacy nginx edge (`modules/media/deployment/legacy-nginx/`, frozen, untested) is never driven. End-to-end tests never set up or assert through in-process ports or registry internals; the admin web API and the upload status endpoint exist so the tests stay black-box.
+- The OpenAPI contract is a second lock: `media-api/openapi/*.yaml` (one file per audience: public, admin, internal) is generated from the code by `OpenApiGenerationTest` (no infrastructure) and `verifyOpenApi` fails on drift. The TypeScript client generates from `media-public.yaml` only; the Java `media-client` stays hand-written (same-language clients are not generated).
 - The image transformation output is locked at the image processing seam (`ImageProcessorTest` in the `image-worker`'s `integrationTest` suite). It asserts structure — dimensions, encodings, sampled pixels — never byte-exact goldens (the libvips version drifts), and runs in the JDK + libvips dev image (`modules/media/deployment/test-transformations.bash`), not in the normal unit-test run. The video output is locked the same way by `VideoProcessorTest` (ffmpeg, `test-video-transformations.bash`). The compose-backed end-to-end test stays out of the normal run too.
 - `modules/media/deployment/compose.yaml` is the single stack definition for both the development workflow and the end-to-end test (Testcontainers local compose boots the same file). It must not set `container_name`. It publishes fixed host ports, so the end-to-end test runs with the development stack stopped (`run.bash down`) and fails fast otherwise.
 

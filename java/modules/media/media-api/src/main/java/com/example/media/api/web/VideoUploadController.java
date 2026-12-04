@@ -2,6 +2,15 @@ package com.example.media.api.web;
 
 import com.example.media.api.upload.StartVideoUpload;
 import com.example.media.contract.port.AssetStore;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Encoding;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.MediaType;
@@ -24,13 +33,41 @@ import java.io.IOException;
 @RequestMapping("/api")
 @RequiredArgsConstructor
 @NullMarked
+@Tag(name = "upload", description = "Client upload endpoints: one multipart call per media kind.")
 public class VideoUploadController {
     private final StartVideoUpload startVideoUpload;
     private final AssetStore assetStore;
 
+    @Operation(
+            summary = "Upload a video",
+            description = "Multipart upload with a JSON body part and a file part. "
+                    + "The blocking call may wait minutes (video encode); use async=true "
+                    + "and poll the status endpoint for long encodes.",
+            requestBody = @RequestBody(
+                    description = "Two parts: `body` (upload parameters as JSON) and `file` (the video bytes).",
+                    required = true,
+                    content = @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                            schema = @Schema(type = "object"),
+                            encoding = {
+                                    @Encoding(name = "body",
+                                            contentType = MediaType.APPLICATION_JSON_VALUE),
+                                    @Encoding(name = "file",
+                                            contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+                            })),
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "Finalized upload; version is its read cache version."),
+                    @ApiResponse(responseCode = "202", description = "Queued upload; version is null until it finalizes."),
+                    @ApiResponse(responseCode = "403", description = "Denied or missing upload permission.")
+            })
     @PostMapping(path = "/upload/video", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<UploadResponse> uploadVideo(
+            @Parameter(description = "Upload parameters as JSON; constraints of a presented permission are authoritative.",
+                    in = ParameterIn.DEFAULT)
             @RequestPart("body") UploadRequest body,
+            @Parameter(description = "The video bytes.",
+                    content = @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM_VALUE,
+                            schema = @Schema(type = "string", format = "binary")))
             @RequestPart("file") MultipartFile file
     ) throws IOException {
         var result = startVideoUpload.start(

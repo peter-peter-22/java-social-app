@@ -1,6 +1,10 @@
 package com.example.media.api.web;
 
 import com.example.media.api.security.UploadPermissionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.CacheControl;
@@ -22,9 +26,20 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/admin")
 @RequiredArgsConstructor
 @NullMarked
+@Tag(name = "admin-upload-permission", description = "Upload permission issuance (admin backend only).")
 public class AdminUploadPermissionController {
     private final UploadPermissionService uploadPermissionService;
 
+    @Operation(
+            summary = "Issue an upload permission",
+            description = "Mints one raw up1_ bearer token; only its hash is stored, so the caller "
+                    + "must keep the returned token. The stored constraints become authoritative "
+                    + "for the upload that consumes it. The answer is Cache-Control: no-store; "
+                    + "never log the token.",
+            security = @SecurityRequirement(name = "adminKey"),
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "The issued permission with its raw token.")
+            })
     @PostMapping(path = "/upload-permission", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<AdminUploadPermissionResponse> issue(@RequestBody AdminUploadPermissionRequest body) {
         var issued = uploadPermissionService.issue(new UploadPermissionService.Request(
