@@ -9,3 +9,10 @@ Depends on the contract only (plus `media-contract`/`media-json` for the attachm
 ## Tests
 
 `MockRestServiceServer`-based: the request shapes and the response parsing are locked per facade.
+
+## Testing tool only
+
+This module will only be used by the end-to-end test as a rest client for the social service.
+This module might be unnecessary, it's a subject to change.
+
+TODO: decide what to do with this before making the end-to-end test. 
