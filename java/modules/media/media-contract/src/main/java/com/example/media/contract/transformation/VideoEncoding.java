@@ -10,7 +10,6 @@ import java.util.regex.Pattern;
 
 /**
  * The output encoding of a video transformation.
- * The placeholder variants mirror the prototype's names so the JSON discriminators stay stable.
  *
  * <p>The stream-level settings are shared between MP4 and HLS: MP4 has one set of settings and HLS
  * uses the same types as the playlist-wide defaults that each track can partially override. HLS

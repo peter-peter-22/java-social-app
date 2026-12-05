@@ -5,9 +5,6 @@ One workspace, one package per REST API module today, the React application late
 - `packages/media-rest` (`@social-app/media-rest`) — the generated client for the media
   service public API. orval + axios + zod, generated from the checked-in
   `media-public.yaml`. See its README.
-- `media-client/` — the deprecated hand-written prototype (npm, frozen, untested). It proved
-  the web API is reachable from TypeScript; it is superseded by `packages/media-rest` and
-  stays untouched.
 
 ## Toolchain
 

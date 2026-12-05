@@ -24,8 +24,7 @@ Tags mirror the same split so orval `mode: "tags"` divides the client per tag
   in a parallel JSON copy.
 - The checked-in `openapi/*.yaml` files are the contract; `verifyOpenApi` fails on drift.
 - The TypeScript client reads the YAML read-only via a relative path; no build writes into the
-  frontend tree (unlike the `java_tutorials/api_tools` prototype, whose backend wrote into
-  `frontend/src/api/generated/`).
+  frontend tree.
 
 ## Slices and mocks
 

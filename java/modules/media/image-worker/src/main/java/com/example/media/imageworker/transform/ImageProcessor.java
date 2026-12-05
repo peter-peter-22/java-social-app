@@ -22,8 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * The libvips image processing of this worker.
  * It reads the dimensions of an image and applies one resolved transformation to a file: crop or
  * pad to the aspect ratio, limit the resolution, and encode the result. The entry file of an output
- * is named after its encoding, the same as the prototype's ({@code default.jpg} and
- * {@code default.webp}).
+ * is named after its encoding.
  */
 @Component
 public class ImageProcessor implements ImageProcessing {
@@ -41,8 +40,7 @@ public class ImageProcessor implements ImageProcessing {
 
     /**
      * Applies the resolved operations to the source image and writes the encoded result into the
-     * output directory. The aspect ratio is applied before the resolution limit, the same as in
-     * the prototype.
+     * output directory. The aspect ratio is applied before the resolution limit.
      */
     @Override
     public ProcessedFile<ImageMetadata> process(Path source, Path outputDir, ImageTransformationSpec spec) {
