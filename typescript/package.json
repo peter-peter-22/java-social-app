@@ -1,0 +1,15 @@
+{
+  "name": "@social-app/typescript",
+  "version": "0.0.1",
+  "private": true,
+  "description": "The pnpm workspace of the TypeScript side: generated REST API modules today, the React application later.",
+  "type": "module",
+  "scripts": {
+    "openapi": "pnpm --filter @social-app/media-rest openapi",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
+}

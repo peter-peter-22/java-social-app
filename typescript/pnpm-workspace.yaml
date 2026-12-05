@@ -1,0 +1,5 @@
+# The pnpm workspace of the TypeScript side: one package per REST API module today
+# (`packages/media-rest`), the future React application and its feature modules later.
+# Adding a module means adding one directory under `packages/`; no root config change.
+packages:
+  - 'packages/*'
