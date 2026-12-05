@@ -4,7 +4,7 @@ This is a learning project about java spring boot, scalable architecture, large 
 
 ## Important locations
 - Plans and descriptions: `/planning` contains a high level overview of the functions.
-- Modules: `/modules` contains all Java code modules. `media` is the media service: it registers named transformations, accepts image uploads, transforms them through a worker, and serves the originals and named variants. See `modules/media/AGENTS.md`.
+- Modules: `/modules` contains all Java code modules. `media` is the media service: it registers named transformations, accepts image uploads, transforms them through a worker, and serves the originals and named variants. See `modules/media/AGENTS.md`. `social` is the social service (the main application): users and posts that reference finalized media uploads. See `modules/social/AGENTS.md`.
 - Templates: `/templates` modules templates. Copying a template is a quick way to create a new module.
 
 ## Conventions
@@ -29,9 +29,16 @@ Binding rules for the whole project. Each rule has one home: it is enforced in t
 - Modules apply the buildSrc convention plugins (`java-library-conventions`, `spring-library-conventions`, `spring-project-conventions`) instead of copying build snippets between build files. Mechanics and commands: `guides/gradle/modules.md`.
 - OpenAPI generation is a convention too (`openapi-conventions`): `generateOpenApiDocs` writes `build/generated/openapi/`, `verifyOpenApi` diffs it against the checked-in `openapi/*.yaml` contract.
 
+### Service groups
+
+- `modules/<group>/<module>` is the layout: `media`, `social`, `common` (re-usable only). The Gradle project is namespaced per group (`:social-contract`, not `:contract`) and the Java packages per group (`com.example.social.*`, not shared roots); deployables keep narrow component scans, never blanket-scan `com.example`.
+- Dependency direction between groups is one-way: `social-*` may depend on `media-client` (plus `media-contract`/`media-json` for the wire types); `media-*` never depends on `social-*`. No service imports another service's server internals (`*-registry`, `*-api`, workers, object storage); cross-service calls go through the client SDK over HTTP. Enforced by the per-module `ArchitectureTest` classes.
+- Each stateful group owns one `deployment/` stack definition used by both the dev workflow and that group's end-to-end test (Testcontainers local compose boots the same file). The joint post+upload test is owned by `social-api` and its stack includes the media services; see `modules/social/deployment/AGENTS.md`.
+
 ### Module boundaries
 - The modules follow hexagonal architecture: domain (plain Java), adapter (port implementations and applications), shared infrastructure (`guides/gradle/modules.md`).
 - ArchUnit guards the media boundaries per module: `media-contract` cannot import Spring, JPA, Minio, or Jackson; `media-json` cannot import Spring, JPA, or Minio; `media-worker-core` cannot import Spring, JPA, Minio, or Jackson; the workers cannot depend on `media-registry` or `media-api`. See the per-module `ArchitectureTest` classes and `modules/media/AGENTS.md`.
+- ArchUnit guards the social boundaries the same way: `social-contract` cannot import Spring, JPA, Minio, or Jackson and cannot depend on any server module (social or media); `social-client` cannot depend on `social-registry`, `social-api`, or any media server module; `media-*` cannot depend on `social-*`. See the per-module `ArchitectureTest` classes and `modules/social/AGENTS.md`.
 
 ### Workers
 - A media worker is a deployable, never a shared service: it selects one `WorkerMedia` constant (`media-contract`) and supplies one `MediaProcessing` adapter. The transform algorithm (`media-worker-core`) and the transport adapters (`media-worker-spring`) are shared, so the worker classes stay thin and cannot drift apart.
@@ -41,7 +48,7 @@ Binding rules for the whole project. Each rule has one home: it is enforced in t
 
 ### Testing
 - The compose-backed end-to-end test drives the stack only through the client modules (`media-client`; the TypeScript browser client in `../typescript` is deprecated and will be generated from the future OpenAPI definition). The legacy nginx edge (`modules/media/deployment/legacy-nginx/`, frozen, untested) is never driven. End-to-end tests never set up or assert through in-process ports or registry internals; the admin web API and the upload status endpoint exist so the tests stay black-box.
-- The OpenAPI contract is a second lock: `media-api/openapi/*.yaml` (one file per audience: public, admin, internal) is generated from the code by `OpenApiGenerationTest` (no infrastructure) and `verifyOpenApi` fails on drift. The TypeScript client (`typescript/packages/media-rest`, orval from `media-public.yaml`) is generated; the Java `media-client` stays hand-written (same-language clients are not generated).
+- The OpenAPI contract is a second lock: `media-api/openapi/*.yaml` and `social-api/openapi/*.yaml` (one file per audience: public, admin, internal) are generated from the code by `OpenApiGenerationTest` (no infrastructure) and `verifyOpenApi` fails on drift. The TypeScript client (`typescript/packages/media-rest`, orval from `media-public.yaml`) is generated; the Java clients (`media-client`, `social-client`) stay hand-written (same-language clients are not generated).
 - The image transformation output is locked at the image processing seam (`ImageProcessorTest` in the `image-worker`'s `integrationTest` suite). It asserts structure — dimensions, encodings, sampled pixels — never byte-exact goldens (the libvips version drifts), and runs in the JDK + libvips dev image (`modules/media/deployment/test-transformations.bash`), not in the normal unit-test run. The video output is locked the same way by `VideoProcessorTest` (ffmpeg, `test-video-transformations.bash`). The compose-backed end-to-end test stays out of the normal run too.
 - `modules/media/deployment/compose.yaml` is the single stack definition for both the development workflow and the end-to-end test (Testcontainers local compose boots the same file). It must not set `container_name`. It publishes fixed host ports, so the end-to-end test runs with the development stack stopped (`run.bash down`) and fails fast otherwise.
 

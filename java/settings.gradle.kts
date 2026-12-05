@@ -14,7 +14,13 @@ include(
     ":media-api",
     ":media-client",
     ":image-worker",
-    ":video-worker"
+    ":video-worker",
+
+    // social service
+    ":social-contract",
+    ":social-registry",
+    ":social-api",
+    ":social-client"
 )
 
 // common
@@ -31,3 +37,9 @@ project(":media-api").projectDir = file("modules/media/media-api")
 project(":media-client").projectDir = file("modules/media/media-client")
 project(":image-worker").projectDir = file("modules/media/image-worker")
 project(":video-worker").projectDir = file("modules/media/video-worker")
+
+// social service
+project(":social-contract").projectDir = file("modules/social/social-contract")
+project(":social-registry").projectDir = file("modules/social/social-registry")
+project(":social-api").projectDir = file("modules/social/social-api")
+project(":social-client").projectDir = file("modules/social/social-client")

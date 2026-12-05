@@ -1,0 +1,16 @@
+# Joint stack of the social service and the media service (planned, not built yet).
+
+The joint post+upload end-to-end test (`PostUploadEndToEndTest` in `social-api`) boots this file
+with Testcontainers (local compose mode), the same way the media `EndToEndTest` boots
+`modules/media/deployment/compose.yaml`.
+
+Until the social API has endpoints, this file includes the media stack unchanged so the plumbing
+(documented here, verified later) stays reviewable:
+
+- The social API boots in-process in the test (like the media API does); the workers reach it
+  through the host gateway.
+- Same fixed host ports as the media stack, no `container_name` (Testcontainers rejects fixed
+  names), same `HOST_UID`/`HOST_GID` handling.
+- The test asserts host ports are free first and fails fast with the fix (`run.bash down`).
+
+See `AGENTS.md` in this directory and `modules/social/AGENTS.md`.
