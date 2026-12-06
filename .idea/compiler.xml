@@ -8,25 +8,33 @@
           <entry name="$USER_HOME$/.gradle/caches/modules-2/files-2.1/org.projectlombok/lombok/1.18.46/a5cfe99fdf320e84955ef653f2ce1bf789d11385/lombok-1.18.46.jar" />
         </processorPath>
         <module name="com.example.java.media-api.test" />
-        <module name="com.example.java.media-contract.test" />
         <module name="java.object-storage.test" />
-        <module name="java.video-worker.main" />
-        <module name="java.media-worker-spring.test" />
-        <module name="java.media-json.main" />
-        <module name="com.example.java.cockroach-db.main" />
+        <module name="java.social-contract.test" />
         <module name="java.media-client.main" />
-        <module name="com.example.java.image-worker.main" />
         <module name="java.video-worker.test" />
         <module name="com.example.java.image-worker.test" />
+        <module name="java.media-json.test" />
+        <module name="com.example.java.media-contract.main" />
+        <module name="java.media-worker-core.main" />
+        <module name="java.social-contract.main" />
+        <module name="java.social-registry.main" />
+        <module name="com.example.java.media-registry.main" />
+        <module name="java.social-client.main" />
+        <module name="java.social-registry.test" />
+        <module name="com.example.java.media-contract.test" />
+        <module name="java.video-worker.main" />
+        <module name="java.media-worker-spring.test" />
+        <module name="java.social-api.main" />
+        <module name="java.media-json.main" />
+        <module name="com.example.java.cockroach-db.main" />
+        <module name="com.example.java.image-worker.main" />
         <module name="java.object-storage.main" />
         <module name="com.example.java.cockroach-db.test" />
         <module name="java.media-client.test" />
-        <module name="java.media-json.test" />
+        <module name="java.social-api.test" />
         <module name="com.example.java.media-api.main" />
-        <module name="com.example.java.media-contract.main" />
-        <module name="java.media-worker-core.main" />
         <module name="java.media-worker-spring.main" />
-        <module name="com.example.java.media-registry.main" />
+        <module name="java.social-client.test" />
         <module name="java.media-worker-core.test" />
         <module name="com.example.java.media-registry.test" />
       </profile>
@@ -142,6 +150,15 @@
       <module name="java.posts-persistence" options="-parameters -parameters" />
       <module name="java.posts-persistence.main" options="-parameters -parameters" />
       <module name="java.posts-persistence.test" options="-parameters -parameters" />
+      <module name="java.social-api" options="-parameters" />
+      <module name="java.social-api.main" options="-parameters" />
+      <module name="java.social-api.test" options="-parameters" />
+      <module name="java.social-client" options="-parameters" />
+      <module name="java.social-client.main" options="-parameters" />
+      <module name="java.social-client.test" options="-parameters" />
+      <module name="java.social-registry" options="-parameters" />
+      <module name="java.social-registry.main" options="-parameters" />
+      <module name="java.social-registry.test" options="-parameters" />
       <module name="java.transformer-contracts" options="-parameters -parameters" />
       <module name="java.transformer-contracts-2" options="-parameters -parameters" />
       <module name="java.transformer-contracts-2.main" options="-parameters -parameters" />

@@ -32,6 +32,10 @@
             <option value="$PROJECT_DIR$/java/modules/media/media-worker-spring" />
             <option value="$PROJECT_DIR$/java/modules/media/object-storage" />
             <option value="$PROJECT_DIR$/java/modules/media/video-worker" />
+            <option value="$PROJECT_DIR$/java/modules/social/social-api" />
+            <option value="$PROJECT_DIR$/java/modules/social/social-client" />
+            <option value="$PROJECT_DIR$/java/modules/social/social-contract" />
+            <option value="$PROJECT_DIR$/java/modules/social/social-registry" />
           </set>
         </option>
       </GradleProjectSettings>
