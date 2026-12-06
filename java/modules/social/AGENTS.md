@@ -1,0 +1,41 @@
+# Social service
+
+This tree is the social service (the "main application"): it owns users and posts. Media files stay in the media service (`../media/AGENTS.md`): posts reference finalized media uploads by `uploadKey` + `version`, and the social API resolves them through the Java `media-client`, never through media server internals.
+
+## Design
+
+Three modules plus one deployable (mirrors the media layout, worker-free in v1).
+
+- `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework). Empty in this step: the `user` and `post` packages exist with `package-info.java` only.
+- `social-registry` implements the registry ports with JPA and Liquibase (stub in this step).
+- `social-api` owns the user/post requests and runs the registry's migrations (skeleton in this step). It depends on `media-client` (plus `media-contract`/`media-json` for the wire types) for the upload/read side.
+- `social-client` is the client SDK: `RestClient` facades over the web API. The joint post+upload end-to-end test drives the stack through it plus `media-client`.
+- No workers, no object-storage adapter, no queue constants of its own: queue names still come only from `MediaQueue` in `media-contract` (root `AGENTS.md`).
+
+## Glossary
+
+- User: an account that authors posts.
+- Post: text authored by a user, optionally with media attachments.
+- Post attachment: a reference to one finalized media upload (`uploadKey` + file asset `version` + optional `transformation`); the bytes live in the media service.
+
+## Dependency rules (enforced by ArchUnit)
+
+- `social-contract` cannot import Spring, JPA, Minio, or Jackson, and cannot depend on any `media-*` server module or any `social-*` server module.
+- `social-client` cannot depend on `social-registry`, `social-api`, `media-registry`, `media-api`, workers, or object storage.
+- `media-*` cannot depend on `social-*` (one-way: social reads media, never the reverse).
+- The scans stay narrow per deployable (`com.example.social.api`, never `com.example`).
+
+## Docs
+
+- Media lifecycle, queues, tokens, deployment: `../media/AGENTS.md` and its `deployment/AGENTS.md`.
+- Roadmap (post creation, minimal client, full post+upload test): `../../planning/roadmap.md`.
+
+## Tests
+
+`PostUploadEndToEndTest` in `social-api` (planned, not built yet) is the behavior lock of the joint path. It boots the joint compose stack of `deployment` (which includes the media stack) with Testcontainers and drives both APIs through `social-client` and `media-client` over HTTP only. One command runs it: `./gradlew :social-api:integrationTest`. There are no edge journeys. Do not fold the compose-backed test into the normal unit-test run.
+
+The media transformation output stays locked where it is (`ImageProcessorTest`, `VideoProcessorTest`, media `EndToEndTest`); the joint test asserts post-visible behavior (attachment URLs resolve, reads return 200) rather than re-locking pixels or segments.
+
+## Future work (planned, not built)
+
+Leave room for, but do not build yet: feed ranking and fanout, direct messages, Gmail authentication (`planning/roadmap.md`). A `social-json` module mirrors `media-json` only if the social wire shape outgrows the media shape.
