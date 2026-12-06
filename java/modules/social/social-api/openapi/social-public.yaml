@@ -1,0 +1,270 @@
+# The social service OpenAPI contract (social-public).
+openapi: 3.1.0
+info:
+  title: Social service API
+  description: "Authenticates users and (later) serves posts and the feed. Auth is\
+    \ JWT-access (memory, Authorization: Bearer) plus opaque rotating refresh (HttpOnly\
+    \ cookie). Never log either token."
+  version: 0.0.1-SNAPSHOT
+servers:
+- url: http://localhost
+  description: Generated server url
+tags:
+- name: auth
+  description: "Registration, login, refresh, logout, and the current user."
+- name: oauth
+  description: Google login (not implemented yet).
+paths:
+  /api/auth/verify-email:
+    post:
+      tags:
+      - auth
+      summary: Verify an email
+      description: "Consumes the verification token. Unknown, expired, or consumed\
+        \ is 401."
+      operationId: verifyEmail
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailRequest"
+        required: true
+      responses:
+        "204":
+          description: Email verified.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+  /api/auth/register:
+    post:
+      tags:
+      - auth
+      summary: Register a user
+      description: "Creates the user (unverified) and mints a verification token (SMTP\
+        \ deferred: logged in dev). Duplicate email is 400."
+      operationId: register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+        required: true
+      responses:
+        "201":
+          description: Registered; verify the email next.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+  /api/auth/refresh:
+    post:
+      tags:
+      - session-controller
+      summary: Rotate the refresh token
+      description: Consumes the refresh cookie (single-use) and answers a new access
+        JWT plus a new cookie. Reuse of a consumed token revokes the whole chain (401).
+      operationId: refresh
+      parameters:
+      - name: refresh_token
+        in: cookie
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Rotated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+  /api/auth/logout:
+    post:
+      tags:
+      - session-controller
+      summary: Log out
+      description: Revokes the presented refresh session and clears the cookie.
+      operationId: logout
+      parameters:
+      - name: refresh_token
+        in: cookie
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Logged out.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+  /api/auth/login:
+    post:
+      tags:
+      - session-controller
+      summary: Log in
+      description: "Checks the password and the email verification, then answers the\
+        \ access JWT in the body and the refresh token in the cookie. Wrong credentials\
+        \ are 401, unverified email is 403."
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+        required: true
+      responses:
+        "200":
+          description: Logged in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+  /api/oauth/google/start:
+    get:
+      tags:
+      - oauth
+      summary: Start Google login
+      operationId: start
+      responses:
+        "501":
+          description: Not implemented yet.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+  /api/oauth/google/callback:
+    get:
+      tags:
+      - oauth
+      summary: Google login callback
+      operationId: callback
+      parameters:
+      - name: code
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "501":
+          description: Not implemented yet.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+  /api/auth/me:
+    get:
+      tags:
+      - me-controller
+      summary: The current user
+      description: The identity of the presented access JWT.
+      operationId: me
+      responses:
+        "200":
+          description: The current user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+      security:
+      - bearerJwt: []
+components:
+  schemas:
+    VerifyEmailRequest:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 1
+      required:
+      - token
+    RegisterRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+        password:
+          type: string
+          minLength: 1
+      required:
+      - email
+      - password
+    LoginResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        expiresAt:
+          type: string
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+        password:
+          type: string
+          minLength: 1
+      required:
+      - email
+      - password
+    MeResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+  securitySchemes:
+    bearerJwt:
+      type: http
+      description: The short-lived access JWT from /api/auth/login or /api/auth/refresh.
+      scheme: bearer
+      bearerFormat: JWT

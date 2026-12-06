@@ -1,0 +1,9 @@
+databaseChangeLog:
+
+  - includeAll:
+      path: changelog/users
+      relativeToChangelogFile: true
+
+  - includeAll:
+      path: changelog/auth
+      relativeToChangelogFile: true

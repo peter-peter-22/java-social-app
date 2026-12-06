@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: social-api
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:26257/defaultdb?sslmode=disable}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      connection-test-query: SELECT 1
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  # The API runs the auth registry's migrations.
+  liquibase:
+    change-log: classpath:db/db.changelog-master.yaml
+    enabled: true
+
+server:
+  port: 8100
+
+# Authentication (JWT access + opaque rotating refresh). Private key: PEM PKCS#8, either inline
+# (dev/tests use generated keys instead) or at AUTH_JWT_PRIVATE_KEY_PATH; never in git.
+social:
+  auth:
+    issuer: ${AUTH_ISSUER:social-api}
+    access-token-ttl: 10m
+    refresh-token-ttl: 30d
+    jwt-private-key: ${AUTH_JWT_PRIVATE_KEY:}
+    jwt-private-key-path: ${AUTH_JWT_PRIVATE_KEY_PATH:}
