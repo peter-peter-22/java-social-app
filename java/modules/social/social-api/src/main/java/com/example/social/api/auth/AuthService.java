@@ -80,9 +80,11 @@ public class AuthService implements UserDetailsService {
         requireStrongPassword(password);
         if (users.findByEmail(normalized).isPresent())
             throw new IllegalArgumentException("email is already registered: " + normalized);
+        // TODO investigate if it's safe to persist users before their email is verified
         SocialUserEntity user = users.create(normalized, passwordEncoder.encode(password));
         String raw = "ev1_" + base64Url(randomBytes(VERIFICATION_TOKEN_BYTES));
         verifications.create(user, TokenHash.of(raw), clock.instant().plus(VERIFICATION_TOKEN_TTL));
+        // TODO leaking the test logic here is questionable. investigate late.
         lastVerificationTokenForTests = raw;
         log.info("verification token for {}: {}", normalized, raw);
     }
