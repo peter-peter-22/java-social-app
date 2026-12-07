@@ -34,7 +34,7 @@ relative file sizes (never byte-exact output, because the encoder drifts between
 the ffmpeg/ffprobe binaries, so it runs in the dev image through
 `deployment/test-video-transformations.bash`. `TransformVideoTest` covers the mapping to the video
 records; `TransformMediaTest` in `media-worker-core` covers the shared algorithm. The ffmpeg adapter
-is a lazy bean, so the context smoke test runs on a host without the binaries.
+resolves the binaries on the first use, so the context smoke test runs on a host without them.
 
 ## The codec catalogue
 

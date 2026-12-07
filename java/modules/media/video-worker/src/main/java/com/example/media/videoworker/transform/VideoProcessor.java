@@ -17,10 +17,16 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * The ffmpeg adapter of the video worker. It probes the source, builds the command with
  * {@link FfmpegCommandBuilder}, runs it, and reads the metadata of the result.
+ *
+ * <p>The ffmpeg and ffprobe binaries are resolved on the first use, not at construction: a host
+ * without them must still boot the worker's web and queue side, and the context smoke test runs
+ * there. The first transform then fails with the adapter's own message.</p>
  *
  * <p>HLS produces one playlist per variant plus a master playlist. The metadata of an HLS result
  * is the largest variant, because the browser uses it to size the video element; the master playlist
@@ -31,17 +37,16 @@ public class VideoProcessor implements VideoProcessing {
 
     private static final int DEFAULT_FRAME_RATE = 30;
 
-    private final FFmpeg ffmpeg;
-    private final FFprobe ffprobe;
+    private final AtomicReference<FFmpeg> ffmpeg = new AtomicReference<>();
+    private final AtomicReference<FFprobe> ffprobe = new AtomicReference<>();
     private final FfmpegCommandBuilder commands = new FfmpegCommandBuilder();
 
     public VideoProcessor() {
-        this(createFfmpeg(), createFfprobe());
     }
 
     VideoProcessor(FFmpeg ffmpeg, FFprobe ffprobe) {
-        this.ffmpeg = Objects.requireNonNull(ffmpeg, "ffmpeg");
-        this.ffprobe = Objects.requireNonNull(ffprobe, "ffprobe");
+        this.ffmpeg.set(Objects.requireNonNull(ffmpeg, "ffmpeg"));
+        this.ffprobe.set(Objects.requireNonNull(ffprobe, "ffprobe"));
     }
 
     /**
@@ -50,7 +55,7 @@ public class VideoProcessor implements VideoProcessing {
     @Override
     public VideoMetadata readMetadata(Path file) {
         try {
-            return metadataOf(ffprobe.probe(file.toAbsolutePath().toString()), file);
+            return metadataOf(ffprobe().probe(file.toAbsolutePath().toString()), file);
         } catch (IOException e) {
             throw new VideoProcessingException("Failed to extract video metadata: " + file, e);
         }
@@ -63,14 +68,14 @@ public class VideoProcessor implements VideoProcessing {
     public ProcessedFile<VideoMetadata> process(Path source, Path outputDir, VideoTransformationSpec spec) {
         try {
             Files.createDirectories(outputDir);
-            var sourceProbe = ffprobe.probe(source.toAbsolutePath().toString());
+            var sourceProbe = ffprobe().probe(source.toAbsolutePath().toString());
             var sourceVideo = sourceVideo(sourceProbe);
             var hasAudio = sourceProbe.getStreams().stream()
                     .anyMatch(stream -> stream.getCodecType() == CodecType.AUDIO);
             var command = commands.build(
                     source, outputDir, spec, hasAudio,
                     sourceVideo.getWidth(), sourceVideo.getHeight(), frameRate(sourceVideo));
-            new FFmpegExecutor(ffmpeg, ffprobe).createJob(command.builder()).run();
+            new FFmpegExecutor(ffmpeg(), ffprobe()).createJob(command.builder()).run();
             return new ProcessedFile<>(command.entryPoint(), readMetadata(command.entryPoint()));
         } catch (IOException e) {
             throw new VideoProcessingException("Failed to encode the video: " + source, e);
@@ -140,6 +145,28 @@ public class VideoProcessor implements VideoProcessing {
             return DEFAULT_FRAME_RATE;
         var value = rate.doubleValue();
         return value > 0 ? Math.max(1, (int) Math.round(value)) : DEFAULT_FRAME_RATE;
+    }
+
+    /**
+     * The binaries are looked up once, on the first use. The lookup runs the binary, so it is the
+     * moment a host without ffmpeg fails the transform.
+     */
+    private FFmpeg ffmpeg() {
+        return resolve(ffmpeg, VideoProcessor::createFfmpeg);
+    }
+
+    private FFprobe ffprobe() {
+        return resolve(ffprobe, VideoProcessor::createFfprobe);
+    }
+
+    private static <T> T resolve(AtomicReference<T> reference, Supplier<T> factory) {
+        var value = reference.get();
+        if (value == null) {
+            value = factory.get();
+            if (!reference.compareAndSet(null, value))
+                value = reference.get();
+        }
+        return value;
     }
 
     private static FFmpeg createFfmpeg() {

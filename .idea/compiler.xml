@@ -7,41 +7,39 @@
         <processorPath useClasspath="false">
           <entry name="$USER_HOME$/.gradle/caches/modules-2/files-2.1/org.projectlombok/lombok/1.18.46/a5cfe99fdf320e84955ef653f2ce1bf789d11385/lombok-1.18.46.jar" />
         </processorPath>
-        <module name="com.example.java.media-api.test" />
-        <module name="java.object-storage.test" />
-        <module name="java.social-contract.test" />
-        <module name="java.media-client.main" />
-        <module name="java.video-worker.test" />
-        <module name="com.example.java.image-worker.test" />
+        <module name="java.cockroach-db.main" />
+        <module name="java.media-api.test" />
+        <module name="com.example.java.media-worker-spring.main" />
+        <module name="java.media-registry.main" />
+        <module name="com.example.java.media-client.main" />
+        <module name="java.media-api.main" />
+        <module name="com.example.java.media-worker-core.main" />
         <module name="java.media-json.test" />
-        <module name="com.example.java.media-contract.main" />
-        <module name="java.media-worker-core.main" />
-        <module name="java.social-contract.main" />
+        <module name="com.example.java.video-worker.test" />
+        <module name="java.cockroach-db.test" />
+        <module name="com.example.java.social-contract.main" />
+        <module name="com.example.java.object-storage.main" />
         <module name="java.social-registry.main" />
-        <module name="com.example.java.media-registry.main" />
+        <module name="java.image-worker.test" />
         <module name="java.social-client.main" />
         <module name="java.social-registry.test" />
-        <module name="com.example.java.media-contract.test" />
-        <module name="java.video-worker.main" />
-        <module name="java.media-worker-spring.test" />
+        <module name="com.example.java.social-contract.test" />
+        <module name="com.example.java.media-worker-core.test" />
         <module name="java.social-api.main" />
+        <module name="java.media-contract.main" />
         <module name="java.media-json.main" />
-        <module name="com.example.java.cockroach-db.main" />
-        <module name="com.example.java.image-worker.main" />
-        <module name="java.object-storage.main" />
-        <module name="com.example.java.cockroach-db.test" />
-        <module name="java.media-client.test" />
+        <module name="com.example.java.media-worker-spring.test" />
+        <module name="java.media-contract.test" />
+        <module name="com.example.java.object-storage.test" />
         <module name="java.social-api.test" />
-        <module name="com.example.java.media-api.main" />
-        <module name="java.media-worker-spring.main" />
-        <module name="java.social-client.test" />
-        <module name="java.media-worker-core.test" />
-        <module name="com.example.java.media-registry.test" />
+        <module name="java.media-registry.test" />
+        <module name="com.example.java.social-client.test" />
+        <module name="java.image-worker.main" />
+        <module name="com.example.java.media-client.test" />
+        <module name="com.example.java.video-worker.main" />
       </profile>
     </annotationProcessing>
     <bytecodeTargetLevel>
-      <module name="com.example.java.media-client.main" target="25" />
-      <module name="com.example.java.media-client.test" target="25" />
       <module name="java.image-transformer" target="25" />
       <module name="java.image-transformer-2" target="24" />
       <module name="java.image-transformer-2.integrationTest" target="24" />
@@ -108,10 +106,16 @@
       <module name="com.example.java.media-client.test" options="-parameters" />
       <module name="com.example.java.media-registry.main" options="-parameters" />
       <module name="com.example.java.media-registry.test" options="-parameters" />
+      <module name="com.example.java.media-worker-spring.main" options="-parameters" />
+      <module name="com.example.java.media-worker-spring.test" options="-parameters" />
       <module name="com.example.java.object-storage" options="-parameters" />
       <module name="com.example.java.object-storage.main" options="-parameters" />
       <module name="com.example.java.object-storage.test" options="-parameters" />
       <module name="com.example.java.object-storage.testFixtures" options="-parameters" />
+      <module name="com.example.java.social-client.test" options="-parameters" />
+      <module name="com.example.java.video-worker.integrationTest" options="-parameters" />
+      <module name="com.example.java.video-worker.main" options="-parameters" />
+      <module name="com.example.java.video-worker.test" options="-parameters" />
       <module name="java.cockroach-db" options="-parameters" />
       <module name="java.cockroach-db.main" options="-parameters" />
       <module name="java.cockroach-db.test" options="-parameters" />

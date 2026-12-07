@@ -37,9 +37,9 @@ public class WorkerWiringConfiguration {
     }
 
     /**
-     * The ffmpeg adapter is lazy: constructing it proves that the binaries exist, and a worker host
-     * without them must still boot its web and queue side so the failure is one command, not a
-     * dead deployable. The first transform then fails with the adapter's own message.
+     * The ffmpeg adapter: constructing it is cheap and does not touch the binaries, so a worker
+     * host without them still boots its web and queue side. The adapter resolves ffmpeg and ffprobe
+     * on the first transform, which then fails with the adapter's own message.
      */
     @Bean
     @Lazy
