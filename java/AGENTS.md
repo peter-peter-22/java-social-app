@@ -39,6 +39,8 @@ Binding rules for the whole project. Each rule has one home: it is enforced in t
 - The modules follow hexagonal architecture: domain (plain Java), adapter (port implementations and applications), shared infrastructure (`guides/gradle/modules.md`).
 - ArchUnit guards the media boundaries per module: `media-contract` cannot import Spring, JPA, Minio, or Jackson; `media-json` cannot import Spring, JPA, or Minio; `media-worker-core` cannot import Spring, JPA, Minio, or Jackson; the workers cannot depend on `media-registry` or `media-api`. See the per-module `ArchitectureTest` classes and `modules/media/AGENTS.md`.
 - ArchUnit guards the social boundaries the same way: `social-contract` cannot import Spring, JPA, Minio, or Jackson and cannot depend on any server module (social or media); `social-client` cannot depend on `social-registry`, `social-api`, or any media server module; `media-*` cannot depend on `social-*`. See the per-module `ArchitectureTest` classes and `modules/social/AGENTS.md`.
+- Auth/credential persistence vocabulary (password hashes, refresh sessions, verification tokens) stays inside the social server (`social-registry`/`social-api`) and never enters `social-contract` (which `social-client` consumes). The public `User`/`Post` vocabulary may live in the contract; secrets may not.
+
 
 ### Workers
 - A media worker is a deployable, never a shared service: it selects one `WorkerMedia` constant (`media-contract`) and supplies one `MediaProcessing` adapter. The transform algorithm (`media-worker-core`) and the transport adapters (`media-worker-spring`) are shared, so the worker classes stay thin and cannot drift apart.

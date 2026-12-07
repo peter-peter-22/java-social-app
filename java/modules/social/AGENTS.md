@@ -7,8 +7,8 @@ This tree is the social service (the "main application"): it owns users and post
 Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 
 - `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework). Empty in this step: the `user` and `post` packages exist with `package-info.java` only.
-- `social-registry` implements the registry ports with JPA and Liquibase (stub in this step).
-- `social-api` owns the user/post requests and runs the registry's migrations (skeleton in this step). It depends on `media-client` (plus `media-contract`/`media-json` for the wire types) for the upload/read side.
+- `social-registry` owns the JPA entities, CRUD repositories, `*Store` adapters, and the Liquibase changelogs. The auth slice is entity-only for now; domain models and driven ports come with the post/user use cases.
+- `social-api` owns the user/post requests and runs the registry's migrations. It depends on `social-registry`, and on `media-client` (plus `media-contract`/`media-json` for the wire types) for the upload/read side.
 - `social-client` is the client SDK: `RestClient` facades over the web API. The joint post+upload end-to-end test drives the stack through it plus `media-client`.
 - No workers, no object-storage adapter, no queue constants of its own: queue names still come only from `MediaQueue` in `media-contract` (root `AGENTS.md`).
 

@@ -155,6 +155,7 @@
       <module name="java.posts-persistence.main" options="-parameters -parameters" />
       <module name="java.posts-persistence.test" options="-parameters -parameters" />
       <module name="java.social-api" options="-parameters" />
+      <module name="java.social-api.integrationTest" options="-parameters" />
       <module name="java.social-api.main" options="-parameters" />
       <module name="java.social-api.test" options="-parameters" />
       <module name="java.social-client" options="-parameters" />

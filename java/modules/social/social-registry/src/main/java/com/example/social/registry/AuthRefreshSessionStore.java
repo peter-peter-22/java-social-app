@@ -1,6 +1,5 @@
 package com.example.social.registry;
 
-import com.example.social.api.security.TokenHash;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.stereotype.Repository;
