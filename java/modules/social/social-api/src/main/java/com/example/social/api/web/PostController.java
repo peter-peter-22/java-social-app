@@ -4,8 +4,11 @@ import com.example.social.api.openapi.OpenApiConfig;
 import com.example.social.api.post.CreatePost;
 import com.example.social.api.post.ReadPost;
 import com.example.social.api.security.SecurityConfiguration;
+import com.example.social.contract.post.OriginalPost;
 import com.example.social.contract.post.Post;
 import com.example.social.contract.post.PostId;
+import com.example.social.contract.post.QuotePost;
+import com.example.social.contract.post.ReplyPost;
 import com.example.social.contract.user.UserId;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -80,15 +83,29 @@ public class PostController {
             @Nullable String quotedPostId,
             Instant createdAt) {
 
+        /**
+         * The flat wire shape: the {@code kind} plus the pointers of that form. It stays flat (one
+         * schema, nullable pointer properties) even though the domain has one type per form, so
+         * the checked-in OpenAPI contract and the client do not follow the domain variants.
+         */
         static PostResponse of(Post post) {
+            return switch (post) {
+                case OriginalPost ignored -> of(post, null, null, null);
+                case ReplyPost reply -> of(post, reply.replyToId(), reply.rootId(), null);
+                case QuotePost quote -> of(post, null, null, quote.quotedPostId());
+            };
+        }
+
+        private static PostResponse of(Post post, @Nullable PostId replyToId, @Nullable PostId rootId,
+                                       @Nullable PostId quotedPostId) {
             return new PostResponse(
                     post.id().value().toString(),
                     post.authorId().value().toString(),
                     post.kind().name(),
                     post.text(),
-                    stringOf(post.replyToId()),
-                    stringOf(post.rootId()),
-                    stringOf(post.quotedPostId()),
+                    stringOf(replyToId),
+                    stringOf(rootId),
+                    stringOf(quotedPostId),
                     post.createdAt());
         }
 

@@ -1,10 +1,12 @@
 package com.example.social.registry;
 
 import com.example.cockroach_db.CockroachIntegrationTest;
-import com.example.social.contract.post.Post;
+import com.example.social.contract.post.OriginalPost;
 import com.example.social.contract.post.PostId;
 import com.example.social.contract.post.PostKind;
 import com.example.social.contract.post.PostVisibility;
+import com.example.social.contract.post.QuotePost;
+import com.example.social.contract.post.ReplyPost;
 import com.example.social.contract.port.PostRegistry;
 import com.example.social.contract.user.UserId;
 import org.junit.jupiter.api.Test;
@@ -31,12 +33,13 @@ class PostRegistryIT extends CockroachIntegrationTest {
     void createAndFindAPublicPost() {
         var author = new UserId(users.create("poster@example.com", "hash").getId());
         var createdAt = Instant.now();
-        var post = Post.original(PostId.generate(), author, "hello", createdAt);
+        var post = new OriginalPost(PostId.generate(), author, "hello", PostVisibility.PUBLIC, createdAt);
 
         var stored = posts.createPost(post);
 
         assertThat(stored.id()).isEqualTo(post.id());
         assertThat(stored.authorId()).isEqualTo(author);
+        assertThat(stored).isInstanceOf(OriginalPost.class);
         assertThat(stored.kind()).isEqualTo(PostKind.ORIGINAL);
         assertThat(stored.text()).isEqualTo("hello");
         assertThat(stored.visibility()).isEqualTo(PostVisibility.PUBLIC);
@@ -63,14 +66,34 @@ class PostRegistryIT extends CockroachIntegrationTest {
     @Test
     void aReplyKeepsItsPointers() {
         var author = new UserId(users.create("linus@example.com", "hash").getId());
-        var root = posts.createPost(Post.original(PostId.generate(), author, "root", Instant.now()));
-        var reply = Post.reply(PostId.generate(), author, "reply", root.id(), root.id(), Instant.now());
+        var root = posts.createPost(
+                new OriginalPost(PostId.generate(), author, "root", PostVisibility.PUBLIC, Instant.now()));
+        var reply = new ReplyPost(PostId.generate(), author, "reply", root.id(), root.id(),
+                PostVisibility.PUBLIC, Instant.now());
 
         var stored = posts.createPost(reply);
 
+        assertThat(stored).isInstanceOfSatisfying(ReplyPost.class, storedReply -> {
+            assertThat(storedReply.replyToId()).isEqualTo(root.id());
+            assertThat(storedReply.rootId()).isEqualTo(root.id());
+        });
         assertThat(stored.kind()).isEqualTo(PostKind.REPLY);
-        assertThat(stored.replyToId()).isEqualTo(root.id());
-        assertThat(stored.rootId()).isEqualTo(root.id());
         assertThat(posts.findPost(reply.id())).contains(stored);
+    }
+
+    @Test
+    void aQuoteKeepsTheQuotedPost() {
+        var author = new UserId(users.create("quoter@example.com", "hash").getId());
+        var quoted = posts.createPost(
+                new OriginalPost(PostId.generate(), author, "quoted", PostVisibility.PUBLIC, Instant.now()));
+        var quote = new QuotePost(PostId.generate(), author, "look", quoted.id(), PostVisibility.PUBLIC,
+                Instant.now());
+
+        var stored = posts.createPost(quote);
+
+        assertThat(stored).isInstanceOfSatisfying(QuotePost.class, storedQuote ->
+                assertThat(storedQuote.quotedPostId()).isEqualTo(quoted.id()));
+        assertThat(stored.kind()).isEqualTo(PostKind.QUOTE);
+        assertThat(posts.findPost(quote.id())).contains(stored);
     }
 }

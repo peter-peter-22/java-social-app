@@ -6,7 +6,7 @@ This tree is the social service (the "main application"): it owns users and post
 
 Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 
-- `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework): `UserId`, `PostId`/`PostKind`/`PostVisibility`/`Post`, and the `PostRegistry` port. `Post` is built through named factories; the kind decides the legal reply/quote pointers.
+- `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework): `UserId`, `PostId`/`PostKind`/`PostVisibility`, the `Post` sealed interface (`OriginalPost`, `ReplyPost`, `QuotePost`), and the `PostRegistry` port. Each post form owns its pointer rule, so a reply cannot be built without its parent and a quote without the quoted post.
 - `social-registry` owns the JPA entities, CRUD repositories, adapter beans, and the Liquibase changelogs: the auth tables (entity-only `*Store` adapters) and the `post` table behind `JpaPostRegistry`.
 - `social-api` owns the user/post requests and runs the registry's migrations. It depends on `social-registry` and `social-contract`; `media-client` is wired in the `integrationTest` suite for the joint post+upload test (the main classpath does not need it yet, because posts are text-only).
 - `social-client` is the client SDK: `SocialClient` over the web API. The joint post+upload end-to-end test drives the stack through it plus `media-client`.
@@ -15,7 +15,7 @@ Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 ## Glossary
 
 - User: an account that authors posts.
-- Post: text authored by a user. Replies and quotes are posts with reply/quote pointers; a plain repost is an edge (`post_repost`), not a post.
+- Post: text authored by a user. Replies and quotes are posts with reply/quote pointers (`ReplyPost`, `QuotePost`); a plain repost is an edge (`post_repost`), not a post. The persisted row and the JSON body are flat (`kind` + pointer columns) and the adapters map them to the post form.
 - Post attachment: a reference to one finalized media upload (`uploadKey` + file asset `version` + optional `transformation`); deferred until the attachment/rendition model is decided.
 
 ## Dependency rules (enforced by ArchUnit)
