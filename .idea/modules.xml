@@ -56,6 +56,8 @@
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-client/java.social-client.test.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-client/java.social-client.test.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-contract/java.social-contract.main.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-contract/java.social-contract.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-contract/java.social-contract.test.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-contract/java.social-contract.test.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-registry/java.social-registry.main.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-registry/java.social-registry.main.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-registry/java.social-registry.test.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-registry/java.social-registry.test.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/media/video-worker/java.video-worker.integrationTest.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/media/video-worker/java.video-worker.integrationTest.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/media/video-worker/java.video-worker.main.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/media/video-worker/java.video-worker.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/media/video-worker/java.video-worker.test.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/media/video-worker/java.video-worker.test.iml" />

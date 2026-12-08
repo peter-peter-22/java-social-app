@@ -10,19 +10,19 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * The audience split of the social API: one group, one checked-in {@code openapi/*.yaml}. The
- * minimal plan has no admin/internal split yet; the groups grow with the post and feed endpoints.
+ * minimal plan has no admin/internal split yet; the groups grow with the feed endpoints.
  */
 @Configuration
 public class OpenApiGrouping {
 
-    /** The public group: auth today, posts and feed later. */
+    /** The public group: auth, posts, and (later) the feed. */
     public static final String PUBLIC_GROUP = "social-public";
 
     @Bean
     GroupedOpenApi socialPublicApi() {
         return GroupedOpenApi.builder()
                 .group(PUBLIC_GROUP)
-                .pathsToMatch("/api/auth/**", "/api/oauth/**")
+                .pathsToMatch("/api/auth/**", "/api/oauth/**", "/api/posts/**")
                 .addOpenApiCustomizer(problemResponses())
                 .build();
     }
@@ -54,3 +54,4 @@ public class OpenApiGrouping {
         };
     }
 }
+

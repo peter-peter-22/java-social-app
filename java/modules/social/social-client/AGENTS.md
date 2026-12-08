@@ -1,10 +1,10 @@
 # Social client
 
-The client SDK of the social service: Spring `RestClient` facades over the social web API, speaking the shared media JSON shape (`media-json`) for the attachment references.
+The client SDK of the social service: Spring `RestClient` facades over the social web API.
 
-- `SocialClient` (planned) — the browser's operations: create user, create post, attach media (`uploadKey` + `version`), read post/feed.
+- `SocialClient` — create a post (`createPost`) and read one (`getPost`), authenticated with the access JWT; the wire format is the social API's own JSON.
 
-Depends on the contract only (plus `media-contract`/`media-json` for the attachment reference types when they are needed); the `ArchitectureTest` guards it away from the server internals. Error answers throw `RestClientResponseException` (standard RestClient behavior). Mirrors `modules/media/media-client/AGENTS.md`.
+Depends on the contract (plus `media-client` for the joint post+upload workflow); the `ArchitectureTest` guards it away from the server internals. Error answers throw `RestClientResponseException` (a missing or deleted post is a 404 exception). Mirrors `modules/media/media-client/AGENTS.md`.
 
 ## Tests
 

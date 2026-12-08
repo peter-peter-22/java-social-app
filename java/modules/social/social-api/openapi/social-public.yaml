@@ -10,11 +10,44 @@ servers:
 - url: http://localhost
   description: Generated server url
 tags:
+- name: posts
+  description: Create and read posts.
 - name: auth
   description: "Registration, login, refresh, logout, and the current user."
 - name: oauth
   description: Google login (not implemented yet).
 paths:
+  /api/posts:
+    post:
+      tags:
+      - posts
+      summary: Create a post
+      description: Creates a public text post authored by the caller (the access JWT
+        subject).
+      operationId: create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePostRequest"
+        required: true
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+      security:
+      - bearerJwt: []
   /api/auth/verify-email:
     post:
       tags:
@@ -148,6 +181,42 @@ paths:
           description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
+  /api/posts/{id}:
+    get:
+      tags:
+      - posts
+      summary: Read a post
+      description: A missing or deleted post is 404.
+      operationId: read
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostResponse"
+        "404":
+          description: The post does not exist or was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+      security:
+      - bearerJwt: []
   /api/oauth/google/start:
     get:
       tags:
@@ -214,6 +283,35 @@ paths:
       - bearerJwt: []
 components:
   schemas:
+    CreatePostRequest:
+      type: object
+      properties:
+        text:
+          type: string
+          maxLength: 5000
+          minLength: 0
+      required:
+      - text
+    PostResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        authorId:
+          type: string
+        kind:
+          type: string
+        text:
+          type: string
+        replyToId:
+          type: string
+        rootId:
+          type: string
+        quotedPostId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
     VerifyEmailRequest:
       type: object
       properties:

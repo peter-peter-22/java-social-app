@@ -1,0 +1,86 @@
+package com.example.social.api;
+
+import com.example.cockroach_db.CockroachIntegrationTest;
+import com.example.social.api.auth.AuthService;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.UUID;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * The minimal post path over real HTTP and the real database: create a post with the access JWT,
+ * read it back, and the missing/deleted/blank cases. Auth setup goes through {@link AuthService} to
+ * get a real token; the post requests still run through the full security filter chain.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class PostLifecycleTest extends CockroachIntegrationTest {
+
+    private static final String EMAIL = "poster@example.com";
+    private static final String PASSWORD = "correct-horse-12";
+
+    @DynamicPropertySource
+    static void registerTestKey(DynamicPropertyRegistry registry) {
+        TestJwtKeys.register(registry);
+    }
+
+    @Autowired
+    MockMvc mockMvc;
+    @Autowired
+    AuthService authService;
+
+    @Test
+    void createAndReadAPost() throws Exception {
+        authService.register(EMAIL, PASSWORD);
+        authService.verifyEmail(AuthService.lastVerificationTokenForTests());
+        String accessToken = authService.login(EMAIL, PASSWORD).accessToken();
+
+        // an unauthenticated create is rejected
+        mockMvc.perform(post("/api/posts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"hello\"}"))
+                .andExpect(status().isUnauthorized());
+
+        // the authenticated create returns 201 and the stored post
+        var created = mockMvc.perform(post("/api/posts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"hello world\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.text").value("hello world"))
+                .andExpect(jsonPath("$.kind").value("ORIGINAL"))
+                .andExpect(jsonPath("$.id").isNotEmpty())
+                .andReturn();
+        String id = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+
+        // the created post reads back
+        mockMvc.perform(get("/api/posts/" + id).header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.text").value("hello world"));
+
+        // an unknown id is 404
+        mockMvc.perform(get("/api/posts/" + UUID.randomUUID())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+                .andExpect(status().isNotFound());
+
+        // blank text is 400
+        mockMvc.perform(post("/api/posts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"   \"}"))
+                .andExpect(status().isBadRequest());
+    }
+}

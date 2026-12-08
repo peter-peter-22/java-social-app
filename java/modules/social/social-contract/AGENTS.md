@@ -2,6 +2,8 @@
 
 Pure Java types and ports for the social service (users and posts). No Spring, JPA, Minio, or Jackson. Mirrors `modules/media/media-contract/AGENTS.md`.
 
-The domain types are immutable (records or Lombok `@Value`) and `@NullMarked`: user, post, and post attachment (a reference to a finalized media upload by `uploadKey` + `version`, never media internals). No JPA entities, Minio argument classes, or Spring repositories.
+The domain types are immutable records and `@NullMarked`: `UserId`, and `PostId` / `PostKind` / `PostVisibility` / `Post`, plus the `PostRegistry` port in `contract.port`. `Post` is built through its named factories (`original`, `reply`, `quote`); the kind decides which reply/quote pointers are legal. A plain repost is an edge, not a post. `PostVisibility` is `PUBLIC`/`DELETED` for now.
+
+Media attachments are deferred until their model is decided (one attached media item vs. one rendition of it); they are intentionally absent from `Post`. No JPA entities, Minio argument classes, or Spring repositories.
 
 The JSON shape of these types — if one is needed beyond the media shape — lives in a future `social-json` module, never here.

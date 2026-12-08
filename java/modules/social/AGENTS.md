@@ -6,17 +6,17 @@ This tree is the social service (the "main application"): it owns users and post
 
 Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 
-- `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework). Empty in this step: the `user` and `post` packages exist with `package-info.java` only.
-- `social-registry` owns the JPA entities, CRUD repositories, `*Store` adapters, and the Liquibase changelogs. The auth slice is entity-only for now; domain models and driven ports come with the post/user use cases.
-- `social-api` owns the user/post requests and runs the registry's migrations. It depends on `social-registry`, and on `media-client` (plus `media-contract`/`media-json` for the wire types) for the upload/read side.
-- `social-client` is the client SDK: `RestClient` facades over the web API. The joint post+upload end-to-end test drives the stack through it plus `media-client`.
+- `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework): `UserId`, `PostId`/`PostKind`/`PostVisibility`/`Post`, and the `PostRegistry` port. `Post` is built through named factories; the kind decides the legal reply/quote pointers.
+- `social-registry` owns the JPA entities, CRUD repositories, adapter beans, and the Liquibase changelogs: the auth tables (entity-only `*Store` adapters) and the `post` table behind `JpaPostRegistry`.
+- `social-api` owns the user/post requests and runs the registry's migrations. It depends on `social-registry` and `social-contract`; `media-client` is wired in the `integrationTest` suite for the joint post+upload test (the main classpath does not need it yet, because posts are text-only).
+- `social-client` is the client SDK: `SocialClient` over the web API. The joint post+upload end-to-end test drives the stack through it plus `media-client`.
 - No workers, no object-storage adapter, no queue constants of its own: queue names still come only from `MediaQueue` in `media-contract` (root `AGENTS.md`).
 
 ## Glossary
 
 - User: an account that authors posts.
-- Post: text authored by a user, optionally with media attachments.
-- Post attachment: a reference to one finalized media upload (`uploadKey` + file asset `version` + optional `transformation`); the bytes live in the media service.
+- Post: text authored by a user. Replies and quotes are posts with reply/quote pointers; a plain repost is an edge (`post_repost`), not a post.
+- Post attachment: a reference to one finalized media upload (`uploadKey` + file asset `version` + optional `transformation`); deferred until the attachment/rendition model is decided.
 
 ## Dependency rules (enforced by ArchUnit)
 
@@ -35,6 +35,8 @@ Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 `PostUploadEndToEndTest` in `social-api` (planned, not built yet) is the behavior lock of the joint path. It boots the joint compose stack of `deployment` (which includes the media stack) with Testcontainers and drives both APIs through `social-client` and `media-client` over HTTP only. One command runs it: `./gradlew :social-api:integrationTest`. There are no edge journeys. Do not fold the compose-backed test into the normal unit-test run.
 
 The media transformation output stays locked where it is (`ImageProcessorTest`, `VideoProcessorTest`, media `EndToEndTest`); the joint test asserts post-visible behavior (attachment URLs resolve, reads return 200) rather than re-locking pixels or segments.
+
+The smaller locks: `PostLifecycleTest` in `social-api` (create/read over HTTP and the real database), the `*StoreIT`/`PostRegistryIT` classes in `social-registry`, and `SocialClientTest` in `social-client`.
 
 ## Future work (planned, not built)
 

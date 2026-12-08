@@ -2,9 +2,12 @@ package com.example.social.api;
 
 import com.example.social.api.openapi.OpenApiConfig;
 import com.example.social.api.openapi.OpenApiGrouping;
+import com.example.social.api.post.CreatePost;
+import com.example.social.api.post.ReadPost;
 import com.example.social.api.web.AuthController;
 import com.example.social.api.web.MeController;
 import com.example.social.api.web.OAuthController;
+import com.example.social.api.web.PostController;
 import com.example.social.api.web.SessionController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         AuthController.class,
         SessionController.class,
         MeController.class,
-        OAuthController.class})
+        OAuthController.class,
+        PostController.class})
 @Import({OpenApiConfig.class, OpenApiGrouping.class,
         org.springdoc.core.configuration.SpringDocConfiguration.class,
         org.springdoc.core.properties.SpringDocConfigProperties.class,
@@ -48,6 +52,12 @@ class OpenApiGenerationTest {
     @MockitoBean
     com.example.social.api.security.AuthProperties authProperties;
 
+    @MockitoBean
+    CreatePost createPost;
+
+    @MockitoBean
+    ReadPost readPost;
+
     @Test
     void generatesTheCheckedInContract() throws Exception {
         var outputDir = Path.of(System.getProperty("openapi.outputDir", "build/generated/openapi"));
@@ -58,6 +68,7 @@ class OpenApiGenerationTest {
                 StandardCharsets.UTF_8);
         assertThat(content).contains("openapi: 3.");
         assertThat(content).contains("/api/auth/login");
+        assertThat(content).contains("/api/posts");
         assertThat(content).contains("bearerJwt");
     }
 
@@ -74,3 +85,4 @@ class OpenApiGenerationTest {
         Files.writeString(outputDir.resolve(group + ".yaml"), yamlString, StandardCharsets.UTF_8);
     }
 }
+

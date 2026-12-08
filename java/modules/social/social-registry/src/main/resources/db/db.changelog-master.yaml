@@ -7,3 +7,7 @@ databaseChangeLog:
   - includeAll:
       path: changelog/auth
       relativeToChangelogFile: true
+
+  - includeAll:
+      path: changelog/posts
+      relativeToChangelogFile: true
