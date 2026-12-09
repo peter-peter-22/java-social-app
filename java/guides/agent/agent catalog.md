@@ -29,9 +29,9 @@ Created the full refactoring of the media service prototype without significant 
 When implementing a plan and the context reaches 200k-300k total tokens, the model
 makes many mistakes.
 
-Tested with high reasoning, default compaction and the Cline CLI.
+Tested with high reasoning, default compaction, and the Cline CLI.
 Using it on medium/low reasoning, reducing the compaction threshold
-could or using the Grok build CLI would possibly improve the long context issue.
+could, or using the Grok build CLI would possibly improve the long context issue.
 
 Fixing complex errors those require repeated attempts, e.g., docker permission issues
 cost a lot and the result is often un-maintainable overcomplicated code that needs refactoring.
@@ -71,6 +71,8 @@ Used with high and medium reasoning.
 
 - The same as Mimo v2.6 with minor differences.
 - Long messages, avoid high reasoning.
+- Multiple critical mistakes when planning database schema.
+- Notices the issues when questioned. (e.g., is this really the best way to do it?) Might work more experimenting with higher reasoning.
 
 ### Details
 
@@ -86,12 +88,14 @@ The tokens are cheaper than mimo-v2.6-pro, but the long outputs negate this.
 - Coding in the media service. (success)
 - Simplifying and refactoring. (success)
 - Adding the message queue to the media service. 570k in, 69k out, $2.18 cost. (success) 
+- Planning the post+user+media database schema and domain models. Assumed each variant is a separate attachment, used a shared domain model for posts+replies+quotes. Identified and fixed the problems when questioned. Medium reasoning. (works only if I know what is wrong)
 
 ---
 
 ## Muse-spark-1.3-contributor
 - The same as mimo-v2.6-pro with minor differences.
 - Short messages (on medium reasoning)
+- All chats are recorded, limited to open source projects.
 
 ### Details
 
@@ -107,9 +111,22 @@ The short plans and responses are faster to read.
 ---
 
 ## Gpt-6.1-sol
-- Tends to over-complicate planning without focusing on the goal.
-- Can implement plans but has minor issues with clean code.
+- Tends to overcomplicate planning without focusing on the goal.
+- Can implement plans but has significant issues with clean code.
 
-## Acts
+### Acts
 - Used for one planning session where it produced a critically overcomplicated plan that does not address the main goal. 
 - Implemented the plan about fixing the shared content types in the media service. (success, minor clean code issues: hard-coded the default content type 2 times, failed to recognize the shared logic with the default content type of the upload, causing 3 hard-coded default content types.)
+
+---
+
+## Kimi-3.1-pro
+- Good at planning, knows the clean coding and database conventions without reading them.
+- Minor inaccuracies.
+
+### Acts
+- Created a plan for the user+post+media database schema and domain models. The plan found the correct user and media schema. The reposts were considered textless quotes instead of a separate edge table, this would cause complications. (mostly success) 
+  - The post, reply, and quote shared the domain model. The nullability was checked by factory methods, causing unwanted nullable fields on read. (fail)
+  - This was made in an empty chat without inspecting the project.
+
+---
