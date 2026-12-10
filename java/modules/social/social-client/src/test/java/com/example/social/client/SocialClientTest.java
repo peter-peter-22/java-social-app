@@ -30,13 +30,16 @@ class SocialClientTest {
                 .andRespond(withStatus(HttpStatus.CREATED)
                         .contentType(MediaType.APPLICATION_JSON)
                         .body("""
-                                {"id":"p1","authorId":"u1","kind":"ORIGINAL","text":"hello","createdAt":"2026-01-01T00:00:00Z"}
+                                {"id":"p1","kind":"ORIGINAL","text":"hello",
+                                 "author":{"id":"u1","handle":"ada","username":"Ada Lovelace","bio":"Pioneer"},
+                                 "createdAt":"2026-01-01T00:00:00Z"}
                                 """));
 
         var post = client.createPost("test-token", "hello");
 
         assertThat(post.id()).isEqualTo("p1");
-        assertThat(post.authorId()).isEqualTo("u1");
+        assertThat(post.author().id()).isEqualTo("u1");
+        assertThat(post.author().handle()).isEqualTo("ada");
         assertThat(post.kind()).isEqualTo("ORIGINAL");
         assertThat(post.text()).isEqualTo("hello");
         server.verify();
@@ -48,13 +51,34 @@ class SocialClientTest {
                 .andExpect(method(HttpMethod.GET))
                 .andExpect(header("Authorization", "Bearer test-token"))
                 .andRespond(withSuccess("""
-                        {"id":"p1","authorId":"u1","kind":"ORIGINAL","text":"hello","createdAt":"2026-01-01T00:00:00Z"}
+                        {"id":"p1","kind":"ORIGINAL","text":"hello",
+                         "author":{"id":"u1","handle":"ada","username":"Ada Lovelace","bio":null},
+                         "createdAt":"2026-01-01T00:00:00Z"}
                         """, MediaType.APPLICATION_JSON));
 
         var post = client.getPost("test-token", "p1");
 
         assertThat(post.id()).isEqualTo("p1");
         assertThat(post.text()).isEqualTo("hello");
+        assertThat(post.author().username()).isEqualTo("Ada Lovelace");
+        server.verify();
+    }
+
+    @Test
+    void getUserReadsThePublicProfile() {
+        server.expect(requestTo("http://localhost:8100/api/users/ada"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer test-token"))
+                .andRespond(withSuccess("""
+                        {"id":"u1","handle":"ada","username":"Ada Lovelace","bio":"Pioneer"}
+                        """, MediaType.APPLICATION_JSON));
+
+        var user = client.getUser("test-token", "ada");
+
+        assertThat(user.id()).isEqualTo("u1");
+        assertThat(user.handle()).isEqualTo("ada");
+        assertThat(user.username()).isEqualTo("Ada Lovelace");
+        assertThat(user.bio()).isEqualTo("Pioneer");
         server.verify();
     }
 }

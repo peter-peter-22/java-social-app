@@ -4,11 +4,13 @@ import com.example.social.api.openapi.OpenApiConfig;
 import com.example.social.api.openapi.OpenApiGrouping;
 import com.example.social.api.post.CreatePost;
 import com.example.social.api.post.ReadPost;
+import com.example.social.api.user.ReadUser;
 import com.example.social.api.web.AuthController;
 import com.example.social.api.web.MeController;
 import com.example.social.api.web.OAuthController;
 import com.example.social.api.web.PostController;
 import com.example.social.api.web.SessionController;
+import com.example.social.api.web.UserController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -35,7 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         SessionController.class,
         MeController.class,
         OAuthController.class,
-        PostController.class})
+        PostController.class,
+        UserController.class})
 @Import({OpenApiConfig.class, OpenApiGrouping.class,
         org.springdoc.core.configuration.SpringDocConfiguration.class,
         org.springdoc.core.properties.SpringDocConfigProperties.class,
@@ -58,6 +61,9 @@ class OpenApiGenerationTest {
     @MockitoBean
     ReadPost readPost;
 
+    @MockitoBean
+    ReadUser readUser;
+
     @Test
     void generatesTheCheckedInContract() throws Exception {
         var outputDir = Path.of(System.getProperty("openapi.outputDir", "build/generated/openapi"));
@@ -69,6 +75,7 @@ class OpenApiGenerationTest {
         assertThat(content).contains("openapi: 3.");
         assertThat(content).contains("/api/auth/login");
         assertThat(content).contains("/api/posts");
+        assertThat(content).contains("/api/users/{handle}");
         assertThat(content).contains("bearerJwt");
     }
 

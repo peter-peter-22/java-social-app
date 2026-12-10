@@ -18,13 +18,18 @@ public final class SocialClient {
     public record CreatePostRequest(String text) {
     }
 
+    /** The reusable public user view. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record UserResponse(String id, String handle, String username, @Nullable String bio) {
+    }
+
     /** The post as the API returns it; {@code createdAt} is the ISO-8601 wire string. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record PostResponse(
             String id,
-            String authorId,
             String kind,
             String text,
+            UserResponse author,
             @Nullable String replyToId,
             @Nullable String rootId,
             @Nullable String quotedPostId,
@@ -55,5 +60,14 @@ public final class SocialClient {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                 .retrieve()
                 .body(PostResponse.class);
+    }
+
+    /** Reads a public profile by handle; an unknown user throws a 404 response exception. */
+    public UserResponse getUser(String accessToken, String handle) {
+        return restClient.get()
+                .uri("/api/users/{handle}", handle)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                .retrieve()
+                .body(UserResponse.class);
     }
 }

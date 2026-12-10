@@ -3,6 +3,7 @@ package com.example.social.api.post;
 import com.example.social.contract.post.Post;
 import com.example.social.contract.post.PostId;
 import com.example.social.contract.port.PostRegistry;
+import com.example.social.contract.port.UserRegistry;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.stereotype.Service;
@@ -14,9 +15,14 @@ import org.springframework.transaction.annotation.Transactional;
 @NullMarked
 public class ReadPost {
     private final PostRegistry posts;
+    private final UserRegistry users;
 
     @Transactional(readOnly = true)
-    public Post read(PostId id) {
-        return posts.findPost(id).orElseThrow(() -> new PostNotFoundException(id));
+    public PostDetails read(PostId id) {
+        Post post = posts.findPost(id).orElseThrow(() -> new PostNotFoundException(id));
+        var author = users.findUserById(post.authorId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "author profile is missing: " + post.authorId().value()));
+        return new PostDetails(post, author);
     }
 }

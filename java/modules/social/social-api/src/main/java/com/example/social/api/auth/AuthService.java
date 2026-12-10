@@ -5,6 +5,10 @@ import com.example.social.api.security.AuthProperties;
 import com.example.social.api.security.RefreshTokenService;
 import com.example.social.api.security.SocialUserDetails;
 import com.example.social.api.security.TokenHash;
+import com.example.social.contract.port.UserRegistry;
+import com.example.social.contract.user.User;
+import com.example.social.contract.user.UserHandle;
+import com.example.social.contract.user.UserId;
 import com.example.social.registry.AuthRefreshSessionStore;
 import com.example.social.registry.EmailVerificationStore;
 import com.example.social.registry.EmailVerificationTokenEntity;
@@ -13,6 +17,7 @@ import com.example.social.registry.SocialUserStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -49,6 +54,7 @@ public class AuthService implements UserDetailsService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final SocialUserStore users;
+    private final UserRegistry profiles;
     private final AuthRefreshSessionStore sessions;
     private final EmailVerificationStore verifications;
     private final PasswordEncoder passwordEncoder;
@@ -72,16 +78,26 @@ public class AuthService implements UserDetailsService {
         return new SocialUserDetails(user.getId(), user.getEmail(), user.getPasswordHash());
     }
 
-    /** Registers a user and mints their verification token; duplicate email is 400. */
+    /**
+     * Registers a user and mints their verification token; duplicate email or handle is 400. The
+     * credential row, public profile, and verification token share one transaction, so a partial
+     * account can never be committed.
+     */
     @Transactional
-    public void register(String email, String password) {
+    public void register(String email, String password, String username, String handle, @Nullable String bio) {
         var normalized = normalizeEmail(email);
         requireValidEmail(normalized);
         requireStrongPassword(password);
+        var normalizedUsername = User.requireValidUsername(username);
+        var normalizedHandle = new UserHandle(handle);
+        var normalizedBio = User.normalizeBio(bio);
         if (users.findByEmail(normalized).isPresent())
             throw new IllegalArgumentException("email is already registered: " + normalized);
+        if (profiles.findUserByHandle(normalizedHandle).isPresent())
+            throw new IllegalArgumentException("handle is already registered: " + normalizedHandle.value());
         // TODO investigate if it's safe to persist users before their email is verified
         SocialUserEntity user = users.create(normalized, passwordEncoder.encode(password));
+        profiles.createUser(new User(new UserId(user.getId()), normalizedUsername, normalizedHandle, normalizedBio));
         String raw = "ev1_" + base64Url(randomBytes(VERIFICATION_TOKEN_BYTES));
         verifications.create(user, TokenHash.of(raw), clock.instant().plus(VERIFICATION_TOKEN_TTL));
         // TODO leaking the test logic here is questionable. investigate late.

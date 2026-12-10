@@ -52,7 +52,7 @@ key path unchanged.
 
 ## Endpoints
 
-- `POST /api/auth/register` -> 201 (duplicate 400; mints verification token, SMTP deferred: logged)
+- `POST /api/auth/register` -> 201 (email+password+handle+username+bio; duplicate email or handle 400; mints verification token, SMTP deferred: logged)
 - `POST /api/auth/verify-email` -> 204 (unknown/expired/consumed 401)
 - `POST /api/auth/login` -> 200 `{accessToken, expiresAt}` + refresh cookie (wrong 401, unverified 403)
 - `POST /api/auth/refresh` -> 200 new pair (reused/consumed chain 401, missing cookie 401)

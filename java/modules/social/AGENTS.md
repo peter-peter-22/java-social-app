@@ -6,10 +6,10 @@ This tree is the social service (the "main application"): it owns users and post
 
 Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 
-- `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework): `UserId`, `PostId`/`PostKind`/`PostVisibility`, the `Post` sealed interface (`OriginalPost`, `ReplyPost`, `QuotePost`), and the `PostRegistry` port. Each post form owns its pointer rule, so a reply cannot be built without its parent and a quote without the quoted post.
-- `social-registry` owns the JPA entities, CRUD repositories, adapter beans, and the Liquibase changelogs: the auth tables (entity-only `*Store` adapters) and the `post` table behind `JpaPostRegistry`.
-- `social-api` owns the user/post requests and runs the registry's migrations. It depends on `social-registry` and `social-contract`; `media-client` is wired in the `integrationTest` suite for the joint post+upload test (the main classpath does not need it yet, because posts are text-only).
-- `social-client` is the client SDK: `SocialClient` over the web API. The joint post+upload end-to-end test drives the stack through it plus `media-client`.
+- `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework): the public `User`/`UserHandle`/`UserId`, `PostId`/`PostKind`/`PostVisibility`, the `Post` sealed interface (`OriginalPost`, `ReplyPost`, `QuotePost`), and the `UserRegistry`/`PostRegistry` ports. Each post form owns its pointer rule, so a reply cannot be built without its parent and a quote without the quoted post.
+- `social-registry` owns the JPA entities, CRUD repositories, adapter beans, and the Liquibase changelogs: the credential/auth tables (entity-only `*Store` adapters), the public `user_profile` table behind `JpaUserRegistry`, and the `post` table behind `JpaPostRegistry`.
+- `social-api` owns the user/post requests and runs the registry's migrations. It composes the public author into every post-facing use case and exposes the reusable `UserResponse`/`PostResponse` views. It depends on `social-registry` and `social-contract`; `media-client` is wired in the `integrationTest` suite for the joint post+upload test (the main classpath does not need it yet, because posts are text-only).
+- `social-client` is the client SDK: `SocialClient` over the web API, including the nested public author view and user-by-handle reads. The joint post+upload end-to-end test drives the stack through it plus `media-client`.
 - No workers, no object-storage adapter, no queue constants of its own: queue names still come only from `MediaQueue` in `media-contract` (root `AGENTS.md`).
 
 ## Glossary
@@ -36,7 +36,7 @@ Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 
 The media transformation output stays locked where it is (`ImageProcessorTest`, `VideoProcessorTest`, media `EndToEndTest`); the joint test asserts post-visible behavior (attachment URLs resolve, reads return 200) rather than re-locking pixels or segments.
 
-The smaller locks: `PostLifecycleTest` in `social-api` (create/read over HTTP and the real database), the `*StoreIT`/`PostRegistryIT` classes in `social-registry`, and `SocialClientTest` in `social-client`.
+The smaller locks: `PostLifecycleTest` and `UserLifecycleTest` in `social-api` (create/read over HTTP and the real database), the `*StoreIT`/`PostRegistryIT`/`UserRegistryIT` classes in `social-registry`, and `SocialClientTest` in `social-client`.
 
 ## Future work (planned, not built)
 

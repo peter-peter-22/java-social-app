@@ -15,14 +15,14 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class OpenApiGrouping {
 
-    /** The public group: auth, posts, and (later) the feed. */
+    /** The public group: auth, users, posts, and (later) the feed. */
     public static final String PUBLIC_GROUP = "social-public";
 
     @Bean
     GroupedOpenApi socialPublicApi() {
         return GroupedOpenApi.builder()
                 .group(PUBLIC_GROUP)
-                .pathsToMatch("/api/auth/**", "/api/oauth/**", "/api/posts/**")
+                .pathsToMatch("/api/auth/**", "/api/oauth/**", "/api/users/**", "/api/posts/**")
                 .addOpenApiCustomizer(problemResponses())
                 .build();
     }

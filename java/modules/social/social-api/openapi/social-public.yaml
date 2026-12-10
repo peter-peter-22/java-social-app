@@ -16,6 +16,8 @@ tags:
   description: "Registration, login, refresh, logout, and the current user."
 - name: oauth
   description: Google login (not implemented yet).
+- name: users
+  description: Read public user profiles.
 paths:
   /api/posts:
     post:
@@ -78,8 +80,9 @@ paths:
       tags:
       - auth
       summary: Register a user
-      description: "Creates the user (unverified) and mints a verification token (SMTP\
-        \ deferred: logged in dev). Duplicate email is 400."
+      description: "Creates the credential and public profile (unverified) and mints\
+        \ a verification token (SMTP deferred: logged in dev). Duplicate email or\
+        \ handle is 400."
       operationId: register
       requestBody:
         content:
@@ -181,6 +184,38 @@ paths:
           description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
+  /api/users/{handle}:
+    get:
+      tags:
+      - users
+      summary: Read a user
+      description: Reads a public profile by its handle. The lookup is case-insensitive.
+      operationId: readUser
+      parameters:
+      - name: handle
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The public user profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "404":
+          description: The user does not exist.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+      security:
+      - bearerJwt: []
   /api/posts/{id}:
     get:
       tags:
@@ -203,10 +238,6 @@ paths:
                 $ref: "#/components/schemas/PostResponse"
         "404":
           description: The post does not exist or was deleted.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PostResponse"
         "400":
           description: "Bad input: the request can never succeed as sent."
         "401":
@@ -297,12 +328,12 @@ components:
       properties:
         id:
           type: string
-        authorId:
-          type: string
         kind:
           type: string
         text:
           type: string
+        author:
+          $ref: "#/components/schemas/UserResponse"
         replyToId:
           type: string
         rootId:
@@ -312,6 +343,17 @@ components:
         createdAt:
           type: string
           format: date-time
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        handle:
+          type: string
+        username:
+          type: string
+        bio:
+          type: string
     VerifyEmailRequest:
       type: object
       properties:
@@ -330,9 +372,22 @@ components:
         password:
           type: string
           minLength: 1
+        username:
+          type: string
+          maxLength: 100
+          minLength: 0
+        handle:
+          type: string
+          minLength: 1
+        bio:
+          type: string
+          maxLength: 500
+          minLength: 0
       required:
       - email
+      - handle
       - password
+      - username
     LoginResponse:
       type: object
       properties:

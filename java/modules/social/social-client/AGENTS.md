@@ -2,7 +2,7 @@
 
 The client SDK of the social service: Spring `RestClient` facades over the social web API.
 
-- `SocialClient` — create a post (`createPost`) and read one (`getPost`), authenticated with the access JWT; the wire format is the social API's own JSON.
+- `SocialClient` — create a post (`createPost`), read one (`getPost`), and read a public user by handle (`getUser`), authenticated with the access JWT; the wire format is the social API's own JSON. Every post response carries the same nested `UserResponse` public view.
 
 Depends on the contract (plus `media-client` for the joint post+upload workflow); the `ArchitectureTest` guards it away from the server internals. Error answers throw `RestClientResponseException` (a missing or deleted post is a 404 exception). Mirrors `modules/media/media-client/AGENTS.md`.
 

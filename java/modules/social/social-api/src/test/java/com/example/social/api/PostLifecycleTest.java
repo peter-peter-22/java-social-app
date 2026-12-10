@@ -31,6 +31,9 @@ class PostLifecycleTest extends CockroachIntegrationTest {
 
     private static final String EMAIL = "poster@example.com";
     private static final String PASSWORD = "correct-horse-12";
+    private static final String HANDLE = "poster";
+    private static final String USERNAME = "Poster Person";
+    private static final String BIO = "Posts things";
 
     @DynamicPropertySource
     static void registerTestKey(DynamicPropertyRegistry registry) {
@@ -44,7 +47,7 @@ class PostLifecycleTest extends CockroachIntegrationTest {
 
     @Test
     void createAndReadAPost() throws Exception {
-        authService.register(EMAIL, PASSWORD);
+        authService.register(EMAIL, PASSWORD, USERNAME, HANDLE, BIO);
         authService.verifyEmail(AuthService.lastVerificationTokenForTests());
         String accessToken = authService.login(EMAIL, PASSWORD).accessToken();
 
@@ -63,13 +66,20 @@ class PostLifecycleTest extends CockroachIntegrationTest {
                 .andExpect(jsonPath("$.text").value("hello world"))
                 .andExpect(jsonPath("$.kind").value("ORIGINAL"))
                 .andExpect(jsonPath("$.id").isNotEmpty())
+                .andExpect(jsonPath("$.author.handle").value(HANDLE))
+                .andExpect(jsonPath("$.author.username").value(USERNAME))
+                .andExpect(jsonPath("$.author.bio").value(BIO))
+                .andExpect(jsonPath("$.author.email").doesNotExist())
+                .andExpect(jsonPath("$.authorId").doesNotExist())
                 .andReturn();
         String id = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
 
         // the created post reads back
         mockMvc.perform(get("/api/posts/" + id).header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.text").value("hello world"));
+                .andExpect(jsonPath("$.text").value("hello world"))
+                .andExpect(jsonPath("$.author.handle").value(HANDLE))
+                .andExpect(jsonPath("$.author.username").value(USERNAME));
 
         // an unknown id is 404
         mockMvc.perform(get("/api/posts/" + UUID.randomUUID())

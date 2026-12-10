@@ -2,8 +2,10 @@ package com.example.social.api.web;
 
 import com.example.social.api.auth.EmailNotVerifiedException;
 import com.example.social.api.post.PostNotFoundException;
+import com.example.social.api.user.UserNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageConversionException;
@@ -14,10 +16,10 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * Delivers the use case outcomes as HTTP: bad input is 400, bad credentials or a missing or
- * expired credential is 401, forbidden is 403, a missing post is 404, and an unexpected failure is
- * 500. The answers carry no body, so only the status carries meaning (a credential must never leak
- * into an error body).
+ * Delivers the use case outcomes as HTTP: bad input or a uniqueness violation is 400, bad
+ * credentials or a missing or expired credential is 401, forbidden is 403, a missing post or user
+ * is 404, and an unexpected failure is 500. The answers carry no body, so only the status carries
+ * meaning (a credential must never leak into an error body).
  */
 @Slf4j
 @NullMarked
@@ -25,7 +27,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class ApiExceptionHandler {
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentNotValidException.class,
-            HttpMessageConversionException.class})
+            HttpMessageConversionException.class, DataIntegrityViolationException.class})
     ResponseEntity<Void> badRequest(RuntimeException exception) {
         return ResponseEntity.badRequest().build();
     }
@@ -56,9 +58,9 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
 
-    /** A post that does not exist (or is a deleted tombstone): 404. */
-    @ExceptionHandler(PostNotFoundException.class)
-    ResponseEntity<Void> notFound(PostNotFoundException exception) {
+    /** A post or public user that does not exist: 404. */
+    @ExceptionHandler({PostNotFoundException.class, UserNotFoundException.class})
+    ResponseEntity<Void> notFound(RuntimeException exception) {
         return ResponseEntity.notFound().build();
     }
 

@@ -1,15 +1,17 @@
 # Social registry
 
-JPA and Liquibase adapter for the social service. It owns the auth persistence — the `social_user`, `auth_refresh_session`, `email_verification_token`, and `oauth_account` tables (the changelogs under `src/main/resources/db/`), their JPA entities, CRUD repositories, and `*Store` adapters — and the `post` table behind `JpaPostRegistry` (the `PostRegistry` port).
+JPA and Liquibase adapter for the social service. It owns the auth persistence — the `social_user`, `auth_refresh_session`, `email_verification_token`, and `oauth_account` tables (the changelogs under `src/main/resources/db/`), their JPA entities, CRUD repositories, and `*Store` adapters — the public `user_profile` table behind `JpaUserRegistry` (the `UserRegistry` port), and the `post` table behind `JpaPostRegistry` (the `PostRegistry` port).
 
 The tables and migrations are the registry's schema; do not redesign them here.
 
 Every adapter method is one operation that joins the caller's transaction. Transaction boundaries belong to the application services in `social-api`, not to this module: there is no composite operation here. Mirrors `modules/media/media-registry/AGENTS.md`.
 
-## Status: entity-only for now
+## Public users versus credentials
 
-The auth slice is **entity-only**: the `*Store` adapters return JPA entities and `social-api` uses them directly. This is deliberate — auth state is security-internal with a single consumer, and putting `passwordHash`/session models in `social-contract` would expose them to `social-client`. When the post/user use cases grow, introduce domain models and driven ports for the public `User` (an identity-vs-credentials split, so secrets stay out of `social-contract`).
+The auth slice remains **entity-only**: the `*Store` adapters return JPA entities and `social-api` uses them directly. This is deliberate — auth state is security-internal with a single consumer, and putting `passwordHash`/session models in `social-contract` would expose them to `social-client`.
 
-The post slice is implemented through the `PostRegistry` port: `JpaPostRegistry` maps `PostEntity` to the contract `Post` record, and the handler hides `DELETED` rows from reads.
+The public user slice is separate: `JpaUserRegistry` maps `UserProfileEntity` to the contract `User`, which contains only id, username, handle, and bio. `user_profile` is one-to-one with `social_user`; registration writes both rows in one application transaction. This is the identity-vs-credentials split, so secrets stay out of `social-contract` and public-profile reads do not load credential columns.
+
+The post slice is implemented through the `PostRegistry` port: `JpaPostRegistry` maps `PostEntity` to the contract `Post` record, and the handler hides `DELETED` rows from reads. The public author is composed in `social-api`, not in the post registry.
 
 The store integration tests boot their own schema from this module's changelog (`TestApplication` + `CockroachIntegrationTest`), the same way `media-registry` does.

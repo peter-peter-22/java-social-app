@@ -2,14 +2,17 @@ package com.example.social.api.web;
 
 import com.example.social.api.auth.AuthService;
 import com.example.social.api.security.AuthProperties;
+import com.example.social.contract.user.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -32,12 +35,12 @@ public class AuthController {
     private final AuthProperties properties;
 
     @Operation(summary = "Register a user",
-            description = "Creates the user (unverified) and mints a verification token (SMTP deferred: "
-                    + "logged in dev). Duplicate email is 400.",
+            description = "Creates the credential and public profile (unverified) and mints a verification "
+                    + "token (SMTP deferred: logged in dev). Duplicate email or handle is 400.",
             responses = @ApiResponse(responseCode = "201", description = "Registered; verify the email next."))
     @PostMapping(path = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest body) {
-        authService.register(body.email(), body.password());
+        authService.register(body.email(), body.password(), body.username(), body.handle(), body.bio());
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
@@ -50,7 +53,12 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    public record RegisterRequest(@Email @NotBlank String email, @NotBlank String password) {
+    public record RegisterRequest(
+            @Email @NotBlank String email,
+            @NotBlank String password,
+            @NotBlank @Size(max = User.MAX_USERNAME_LENGTH) String username,
+            @NotBlank String handle,
+            @Size(max = User.MAX_BIO_LENGTH) @Nullable String bio) {
     }
 
     public record VerifyEmailRequest(@NotBlank String token) {
