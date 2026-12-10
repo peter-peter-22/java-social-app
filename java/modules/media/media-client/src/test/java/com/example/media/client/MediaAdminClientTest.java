@@ -86,6 +86,59 @@ class MediaAdminClientTest {
     }
 
     @Test
+    void readsAFinalizedUploadManifest() {
+        server.expect(requestTo("http://api.test/api/admin/upload/cover_123/manifest"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Admin-Key", "test-key"))
+                .andRespond(withSuccess("""
+                        {
+                          "uploadKey":"cover_123",
+                          "uploadPermissionId":"6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
+                          "visibility":"PUBLIC",
+                          "original":{
+                            "asset":{
+                              "version":"1790000000123",
+                              "deliveryProtocol":"IMAGE",
+                              "contentType":"image/webp",
+                              "extension":"webp",
+                              "image":{"width":1200,"height":800},
+                              "video":null
+                            },
+                            "sourceTransformationName":"post-image-original",
+                            "sourceTransformationVersionId":"11111111-1111-1111-1111-111111111111"
+                          },
+                          "variants":[{
+                            "transformationName":"post-image-thumb",
+                            "transformationVersionId":"22222222-2222-2222-2222-222222222222",
+                            "asset":{
+                              "version":"1790000000124",
+                              "deliveryProtocol":"IMAGE",
+                              "contentType":"image/webp",
+                              "extension":"webp",
+                              "image":{"width":320,"height":240},
+                              "video":null
+                            }
+                          }]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        var manifest = client.readUploadManifest("cover_123");
+
+        assertThat(manifest.uploadKey()).isEqualTo("cover_123");
+        assertThat(manifest.uploadPermissionId())
+                .isEqualTo("6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11");
+        assertThat(manifest.original().asset().image().width()).isEqualTo(1200);
+        assertThat(manifest.original().sourceTransformationVersionId())
+                .isEqualTo("11111111-1111-1111-1111-111111111111");
+        assertThat(manifest.variants()).singleElement()
+                .satisfies(variant -> {
+                    assertThat(variant.transformationName()).isEqualTo("post-image-thumb");
+                    assertThat(variant.asset().image().height()).isEqualTo(240);
+                });
+        server.verify();
+    }
+
+    @Test
     void createsADownloadPermission() {
         server.expect(requestTo("http://api.test/api/admin/download-permission"))
                 .andExpect(method(HttpMethod.POST))

@@ -5,7 +5,7 @@
   "description": "The pnpm workspace of the TypeScript side: generated REST API modules today, the React application later.",
   "type": "module",
   "scripts": {
-    "openapi": "pnpm --filter @social-app/media-rest openapi",
+    "openapi": "pnpm -r openapi",
     "build": "pnpm -r build",
     "test": "pnpm -r test"
   },

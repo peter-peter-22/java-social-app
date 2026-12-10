@@ -17,6 +17,8 @@ tags:
   description: Download token issuance (admin backend only).
 - name: admin-transformation
   description: Named transformation registry (admin backend only).
+- name: admin-upload-manifest
+  description: Finalized upload display manifests (admin backend only).
 - name: admin-upload-permission
   description: Upload permission issuance (admin backend only).
 paths:
@@ -115,6 +117,42 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "404":
           description: "Unknown upload, variant, or attempt."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
+      security:
+      - adminKey: []
+  /api/admin/upload/{uploadKey}/manifest:
+    get:
+      tags:
+      - admin-upload-manifest
+      summary: Read a finalized upload manifest
+      description: "Returns the original and every variant of a ready upload. A missing,\
+        \ pending, or incomplete upload is 404; a partial manifest is never returned."
+      operationId: manifest
+      parameters:
+      - name: uploadKey
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The finalized upload manifest.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadManifest"
+        "404":
+          description: No finalized ready upload with this key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadManifest"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
         "409":
           description: "The attempt can never accept this result (failed, cleaned\
             \ up, or another attempt)."
@@ -421,6 +459,83 @@ components:
           type: string
         keyId:
           type: string
+    ImageMetadata:
+      type: object
+      properties:
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+    ManifestAsset:
+      type: object
+      properties:
+        version:
+          type: string
+        deliveryProtocol:
+          type: string
+          enum:
+          - IMAGE
+          - VIDEO
+          - HLS_CMAF
+          - RAW
+        contentType:
+          type: string
+        extension:
+          type: string
+        image:
+          $ref: "#/components/schemas/ImageMetadata"
+        video:
+          $ref: "#/components/schemas/VideoMetadata"
+    ManifestOriginal:
+      type: object
+      properties:
+        asset:
+          $ref: "#/components/schemas/ManifestAsset"
+        sourceTransformationName:
+          type: string
+        sourceTransformationVersionId:
+          type: string
+    ManifestVariant:
+      type: object
+      properties:
+        transformationName:
+          type: string
+        transformationVersionId:
+          type: string
+        asset:
+          $ref: "#/components/schemas/ManifestAsset"
+    UploadManifest:
+      type: object
+      properties:
+        uploadKey:
+          type: string
+        uploadPermissionId:
+          type: string
+        visibility:
+          type: string
+          enum:
+          - PUBLIC
+          - PRIVATE
+        original:
+          $ref: "#/components/schemas/ManifestOriginal"
+        variants:
+          type: array
+          items:
+            $ref: "#/components/schemas/ManifestVariant"
+    VideoMetadata:
+      type: object
+      properties:
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+        durationMs:
+          type: integer
+          format: int64
   securitySchemes:
     adminKey:
       type: apiKey

@@ -21,4 +21,7 @@ public interface UserRegistry {
 
     /** Returns the public profile behind a normalized handle. */
     Optional<User> findUserByHandle(UserHandle handle);
+
+    /** Updates the display name and returns the stored public profile. */
+    User updateUsername(UserId id, String username);
 }

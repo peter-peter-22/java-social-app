@@ -5,6 +5,9 @@ One workspace, one package per REST API module today, the React application late
 - `packages/media-rest` (`@social-app/media-rest`) — the generated client for the media
   service public API. orval + axios + zod, generated from the checked-in
   `media-public.yaml`. See its README.
+- `packages/social-rest` (`@social-app/social-rest`) — the generated client for the social
+  service public API, including post/profile attachment display DTOs and upload-permission
+  issuance. Generated from `social-public.yaml`. See its README.
 
 ## Toolchain
 

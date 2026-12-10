@@ -19,6 +19,8 @@ dependencies {
     implementation(project(":social-contract"))
     // The driven adapters: the JPA registry (entities, stores, migrations) behind the API.
     implementation(project(":social-registry"))
+    // Upload-permission issuance and finalized-manifest reads: HTTP only through the media client.
+    implementation(project(":media-client"))
 
     // web
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
@@ -51,6 +53,8 @@ testing {
                 implementation(project(":media-client"))
 
                 implementation("org.springframework.boot:spring-boot-starter-test")
+                implementation("org.springframework.boot:spring-boot-starter-security")
+                implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
                 implementation("org.springframework.boot:spring-boot-starter-webmvc")
                 implementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 
@@ -71,6 +75,7 @@ testing {
                         dependsOn(
                             ":image-worker:bootJar",
                             ":video-worker:bootJar",
+                            ":media-api:bootJar",
                             ":social-api:buildComposeImages"
                         )
                     }

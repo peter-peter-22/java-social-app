@@ -31,3 +31,8 @@ databaseChangeLog:
   - includeAll:
       path: changelog/variant
       relativeToChangelogFile: true
+
+  # Runs after the transformation and upload tables exist: the upload pins the incoming version.
+  - includeAll:
+      path: changelog/upload_transformation
+      relativeToChangelogFile: true

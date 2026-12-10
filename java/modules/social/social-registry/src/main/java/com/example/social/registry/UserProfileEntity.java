@@ -9,6 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.jspecify.annotations.Nullable;
 
@@ -33,6 +34,12 @@ public class UserProfileEntity {
     private String username;
     @Column(length = User.MAX_BIO_LENGTH)
     private @Nullable String bio;
+    @Column(name = "profile_picture_upload_key", length = 100)
+    @Setter
+    private @Nullable String profilePictureUploadKey;
+    @Column(name = "profile_banner_upload_key", length = 100)
+    @Setter
+    private @Nullable String profileBannerUploadKey;
 
     public static UserProfileEntity from(User user) {
         return UserProfileEntity.builder()
@@ -41,6 +48,11 @@ public class UserProfileEntity {
                 .username(user.username())
                 .bio(user.bio())
                 .build();
+    }
+
+    /** Updates only the public display name; media and credentials are separate concerns. */
+    public void updateUsername(String username) {
+        this.username = User.requireValidUsername(username);
     }
 
     public User toModel() {

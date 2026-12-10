@@ -18,14 +18,52 @@ tags:
   description: Google login (not implemented yet).
 - name: users
   description: Read public user profiles.
+- name: upload-permissions
+  description: Issue upload permissions for posts and profile media.
 paths:
+  /api/upload-permissions:
+    post:
+      tags:
+      - upload-permissions
+      summary: Request an upload permission
+      description: "Validates the social upload purpose and file facts, stores a receipt,\
+        \ and returns the one-time media permission token plus the exact upload constraints."
+      operationId: issue
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadPermissionRequest"
+        required: true
+      responses:
+        "200":
+          description: The receipt and one-time permission token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedUploadPermissionResponse"
+        "400":
+          description: The file type is not allowed for the purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedUploadPermissionResponse"
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+      security:
+      - bearerJwt: []
   /api/posts:
     post:
       tags:
       - posts
       summary: Create a post
       description: Creates a public text post authored by the caller (the access JWT
-        subject).
+        subject). Supply upload receipt ids to attach their finalized media in display
+        order.
       operationId: create
       requestBody:
         content:
@@ -184,6 +222,39 @@ paths:
           description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
+  /api/users/me/profile:
+    patch:
+      tags:
+      - users
+      summary: Update the caller's public profile
+      description: "Updates the display name and profile media atomically. Each media\
+        \ field supports KEEP, SET with an upload receipt id, or CLEAR."
+      operationId: updateProfile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+        required: true
+      responses:
+        "200":
+          description: The updated public profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "404":
+          description: The user or upload receipt does not exist.
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+      security:
+      - bearerJwt: []
   /api/users/{handle}:
     get:
       tags:
@@ -314,6 +385,61 @@ paths:
       - bearerJwt: []
 components:
   schemas:
+    UploadPermissionRequest:
+      type: object
+      properties:
+        purpose:
+          type: string
+          enum:
+          - POST_IMAGE
+          - POST_VIDEO
+          - PROFILE_PICTURE
+          - PROFILE_BANNER
+        extension:
+          type: string
+          minLength: 1
+        contentType:
+          type: string
+          minLength: 1
+      required:
+      - contentType
+      - extension
+      - purpose
+    IssuedUploadPermissionResponse:
+      type: object
+      properties:
+        receiptId:
+          type: string
+          format: uuid
+        uploadKey:
+          type: string
+        permission:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        upload:
+          $ref: "#/components/schemas/UploadRequirementsResponse"
+    UploadRequirementsResponse:
+      type: object
+      properties:
+        kind:
+          type: string
+        extension:
+          type: string
+        contentType:
+          type: string
+        maxBytes:
+          type: integer
+          format: int64
+        incomingTransformation:
+          type: string
+        eagerTransformations:
+          type: array
+          items:
+            type: string
+        async:
+          type: boolean
     CreatePostRequest:
       type: object
       properties:
@@ -321,8 +447,71 @@ components:
           type: string
           maxLength: 5000
           minLength: 0
+        attachmentReceiptIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 4
+          minItems: 0
       required:
       - text
+    MediaAssetResponse:
+      type: object
+      properties:
+        version:
+          type: string
+        deliveryProtocol:
+          type: string
+        contentType:
+          type: string
+        extension:
+          type: string
+        metadata:
+          $ref: "#/components/schemas/MediaMetadataResponse"
+    MediaAttachmentResponse:
+      type: object
+      properties:
+        uploadKey:
+          type: string
+        displayFormat:
+          type: string
+        original:
+          $ref: "#/components/schemas/OriginalMediaResponse"
+        variants:
+          type: array
+          items:
+            $ref: "#/components/schemas/MediaVariantResponse"
+    MediaMetadataResponse:
+      type: object
+      properties:
+        kind:
+          type: string
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+        durationMs:
+          type: integer
+          format: int64
+    MediaVariantResponse:
+      type: object
+      properties:
+        transformationName:
+          type: string
+        transformationVersionId:
+          type: string
+        asset:
+          $ref: "#/components/schemas/MediaAssetResponse"
+    OriginalMediaResponse:
+      type: object
+      properties:
+        asset:
+          $ref: "#/components/schemas/MediaAssetResponse"
+        sourceTransformation:
+          $ref: "#/components/schemas/TransformationResponse"
     PostResponse:
       type: object
       properties:
@@ -343,6 +532,17 @@ components:
         createdAt:
           type: string
           format: date-time
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/MediaAttachmentResponse"
+    TransformationResponse:
+      type: object
+      properties:
+        name:
+          type: string
+        versionId:
+          type: string
     UserResponse:
       type: object
       properties:
@@ -354,6 +554,10 @@ components:
           type: string
         bio:
           type: string
+        profilePicture:
+          $ref: "#/components/schemas/MediaAttachmentResponse"
+        profileBanner:
+          $ref: "#/components/schemas/MediaAttachmentResponse"
     VerifyEmailRequest:
       type: object
       properties:
@@ -408,6 +612,31 @@ components:
       required:
       - email
       - password
+    ProfileMediaRequest:
+      type: object
+      properties:
+        action:
+          type: string
+          enum:
+          - KEEP
+          - SET
+          - CLEAR
+        receiptId:
+          type: string
+          format: uuid
+      required:
+      - action
+    UpdateProfileRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          maxLength: 100
+          minLength: 0
+        profilePicture:
+          $ref: "#/components/schemas/ProfileMediaRequest"
+        profileBanner:
+          $ref: "#/components/schemas/ProfileMediaRequest"
     MeResponse:
       type: object
       properties:

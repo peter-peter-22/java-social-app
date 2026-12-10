@@ -34,3 +34,8 @@ social:
     refresh-token-ttl: 30d
     jwt-private-key: ${AUTH_JWT_PRIVATE_KEY:}
     jwt-private-key-path: ${AUTH_JWT_PRIVATE_KEY_PATH:}
+  # The media service boundary: upload permission issuance and finalized-manifest reads are
+  # server-to-server calls through media-client. The admin key is a credential; never log it.
+  media:
+    base-url: ${SOCIAL_MEDIA_BASE_URL:http://localhost:8090}
+    admin-key: ${MEDIA_ADMIN_KEY:dev-admin-key}

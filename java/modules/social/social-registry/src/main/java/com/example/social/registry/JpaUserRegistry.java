@@ -35,4 +35,13 @@ public class JpaUserRegistry implements UserRegistry {
     public Optional<User> findUserByHandle(UserHandle handle) {
         return profiles.findByHandle(handle.value()).map(UserProfileEntity::toModel);
     }
+
+    @Override
+    @Transactional
+    public User updateUsername(UserId id, String username) {
+        var profile = profiles.findById(id.value())
+                .orElseThrow(() -> new IllegalStateException("user profile is missing: " + id.value()));
+        profile.updateUsername(username);
+        return profiles.saveAndFlush(profile).toModel();
+    }
 }

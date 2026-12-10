@@ -17,6 +17,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -44,14 +46,16 @@ public class PostController {
     private final ReadPost readPost;
 
     @Operation(summary = "Create a post",
-            description = "Creates a public text post authored by the caller (the access JWT subject).",
+            description = "Creates a public text post authored by the caller (the access JWT subject). "
+                    + "Supply upload receipt ids to attach their finalized media in display order.",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER_JWT_SCHEME),
             responses = @ApiResponse(responseCode = "201", description = "Created."))
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PostResponse> create(JwtAuthenticationToken authentication,
                                         @Valid @RequestBody CreatePostRequest body) {
         var user = SecurityConfiguration.authenticatedUser(authentication.getToken());
-        var post = createPost.create(new UserId(user.userId()), body.text());
+        var receiptIds = body.attachmentReceiptIds() == null ? List.<UUID>of() : body.attachmentReceiptIds();
+        var post = createPost.create(new UserId(user.userId()), body.text(), receiptIds);
         return ResponseEntity.status(HttpStatus.CREATED).body(PostResponse.of(post));
     }
 
@@ -67,6 +71,9 @@ public class PostController {
         return PostResponse.of(readPost.read(new PostId(UUID.fromString(id))));
     }
 
-    public record CreatePostRequest(@NotBlank @Size(max = Post.MAX_TEXT_LENGTH) String text) {
+    public record CreatePostRequest(
+            @NotBlank @Size(max = Post.MAX_TEXT_LENGTH) String text,
+            @Nullable @Size(max = CreatePost.MAX_ATTACHMENTS) List<UUID> attachmentReceiptIds
+    ) {
     }
 }

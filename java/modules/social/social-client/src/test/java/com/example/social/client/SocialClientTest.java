@@ -81,4 +81,58 @@ class SocialClientTest {
         assertThat(user.bio()).isEqualTo("Pioneer");
         server.verify();
     }
+
+    @Test
+    void createUploadPermissionSendsPurposeAndFileFacts() {
+        server.expect(requestTo("http://localhost:8100/api/upload-permissions"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer test-token"))
+                .andExpect(content().json(
+                        "{\"purpose\":\"POST_IMAGE\",\"extension\":\"jpg\",\"contentType\":\"image/jpeg\"}"))
+                .andRespond(withSuccess("""
+                        {"receiptId":"r1","uploadKey":"cover","permission":"up1_token",
+                         "expiresAt":"2026-12-10T12:15:00Z",
+                         "upload":{"kind":"IMAGE","extension":"jpg","contentType":"image/jpeg",
+                                   "maxBytes":25000000,"incomingTransformation":"post-image-original",
+                                   "eagerTransformations":["post-image-feed"],"async":true}}
+                        """, MediaType.APPLICATION_JSON));
+
+        var issued = client.createUploadPermission("test-token", "POST_IMAGE", "jpg", "image/jpeg");
+
+        assertThat(issued.receiptId()).isEqualTo("r1");
+        assertThat(issued.uploadKey()).isEqualTo("cover");
+        assertThat(issued.upload().incomingTransformation()).isEqualTo("post-image-original");
+        assertThat(issued.upload().async()).isTrue();
+        server.verify();
+    }
+
+    @Test
+    void updateProfileSendsExplicitMediaActions() {
+        server.expect(requestTo("http://localhost:8100/api/users/me/profile"))
+                .andExpect(method(HttpMethod.PATCH))
+                .andExpect(header("Authorization", "Bearer test-token"))
+                .andExpect(content().json("""
+                        {"username":"New Name","profilePicture":{"action":"SET","receiptId":"r1"},
+                         "profileBanner":{"action":"CLEAR"}}
+                        """))
+                .andRespond(withSuccess("""
+                        {"id":"u1","handle":"ada","username":"New Name","bio":null,
+                         "profilePicture":{"uploadKey":"cover","displayFormat":"IMAGE",
+                           "original":{"asset":{"version":"123","deliveryProtocol":"IMAGE",
+                             "contentType":"image/webp","extension":"webp",
+                             "metadata":{"kind":"IMAGE","width":320,"height":240,"durationMs":null}},
+                             "sourceTransformation":null},"variants":[]},
+                         "profileBanner":null}
+                        """, MediaType.APPLICATION_JSON));
+
+        var updated = client.updateProfile("test-token", new SocialClient.UpdateProfileRequest(
+                "New Name",
+                new SocialClient.ProfileMediaChange("SET", "r1"),
+                new SocialClient.ProfileMediaChange("CLEAR", null)));
+
+        assertThat(updated.username()).isEqualTo("New Name");
+        assertThat(updated.profilePicture().displayFormat()).isEqualTo("IMAGE");
+        assertThat(updated.profileBanner()).isNull();
+        server.verify();
+    }
 }

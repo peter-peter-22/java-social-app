@@ -1,8 +1,13 @@
 package com.example.social.api.web;
 
 import com.example.social.api.auth.EmailNotVerifiedException;
+import com.example.social.api.media.MediaAttachmentRejectedException;
+import com.example.social.api.media.MediaReceiptNotFoundException;
+import com.example.social.api.media.MediaServiceUnavailableException;
+import com.example.social.api.media.MediaUploadConflictException;
 import com.example.social.api.post.PostNotFoundException;
 import com.example.social.api.user.UserNotFoundException;
+import com.example.social.contract.media.UploadReceiptNotUsableException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -27,7 +32,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class ApiExceptionHandler {
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentNotValidException.class,
-            HttpMessageConversionException.class, DataIntegrityViolationException.class})
+            HttpMessageConversionException.class, DataIntegrityViolationException.class,
+            MediaAttachmentRejectedException.class})
     ResponseEntity<Void> badRequest(RuntimeException exception) {
         return ResponseEntity.badRequest().build();
     }
@@ -59,9 +65,23 @@ public class ApiExceptionHandler {
     }
 
     /** A post or public user that does not exist: 404. */
-    @ExceptionHandler({PostNotFoundException.class, UserNotFoundException.class})
+    @ExceptionHandler({PostNotFoundException.class, UserNotFoundException.class,
+            MediaReceiptNotFoundException.class})
     ResponseEntity<Void> notFound(RuntimeException exception) {
         return ResponseEntity.notFound().build();
+    }
+
+    /** A valid upload receipt that was already used or whose media is not finalized and ready: 409. */
+    @ExceptionHandler({MediaUploadConflictException.class, UploadReceiptNotUsableException.class})
+    ResponseEntity<Void> conflict(RuntimeException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).build();
+    }
+
+    /** The media service cannot answer; the caller may retry unchanged: 503. */
+    @ExceptionHandler(MediaServiceUnavailableException.class)
+    ResponseEntity<Void> mediaUnavailable(RuntimeException exception) {
+        log.warn("The media service is unavailable while serving a social request", exception);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
     }
 
     @ExceptionHandler(Exception.class)

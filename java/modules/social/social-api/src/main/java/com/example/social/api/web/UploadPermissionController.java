@@ -1,0 +1,106 @@
+package com.example.social.api.web;
+
+import com.example.social.api.media.RequestUploadPermission;
+import com.example.social.api.media.UploadPolicy;
+import com.example.social.api.openapi.OpenApiConfig;
+import com.example.social.api.security.SecurityConfiguration;
+import com.example.social.contract.media.UploadPurpose;
+import com.example.social.contract.user.UserId;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.NullMarked;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Issues a social upload receipt and the media permission token the browser presents to the media
+ * upload endpoint. The raw token is a credential: the response is no-store and nothing logs it.
+ */
+@RestController
+@RequestMapping("/api/upload-permissions")
+@RequiredArgsConstructor
+@NullMarked
+@Tag(name = "upload-permissions", description = "Issue upload permissions for posts and profile media.")
+public class UploadPermissionController {
+    private final RequestUploadPermission requestUploadPermission;
+
+    @Operation(summary = "Request an upload permission",
+            description = "Validates the social upload purpose and file facts, stores a receipt, and "
+                    + "returns the one-time media permission token plus the exact upload constraints.",
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER_JWT_SCHEME),
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "The receipt and one-time permission token."),
+                    @ApiResponse(responseCode = "400", description = "The file type is not allowed for the purpose.")
+            })
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<IssuedUploadPermissionResponse> issue(
+            JwtAuthenticationToken authentication,
+            @Valid @RequestBody UploadPermissionRequest body
+    ) {
+        var caller = SecurityConfiguration.authenticatedUser(authentication.getToken());
+        var issued = requestUploadPermission.issue(
+                new UserId(caller.userId()),
+                new RequestUploadPermission.Request(body.purpose(), body.extension(), body.contentType()));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(new IssuedUploadPermissionResponse(
+                        issued.receiptId(),
+                        issued.uploadKey(),
+                        issued.permission(),
+                        issued.expiresAt(),
+                        UploadRequirementsResponse.of(issued.policy(), issued.extension(), issued.contentType())));
+    }
+
+    public record UploadPermissionRequest(
+            @NotNull UploadPurpose purpose,
+            @NotBlank String extension,
+            @NotBlank String contentType
+    ) {
+    }
+
+    public record IssuedUploadPermissionResponse(
+            UUID receiptId,
+            String uploadKey,
+            String permission,
+            Instant expiresAt,
+            UploadRequirementsResponse upload
+    ) {
+    }
+
+    public record UploadRequirementsResponse(
+            String kind,
+            String extension,
+            String contentType,
+            long maxBytes,
+            String incomingTransformation,
+            List<String> eagerTransformations,
+            boolean async
+    ) {
+        static UploadRequirementsResponse of(UploadPolicy policy, String extension, String contentType) {
+            return new UploadRequirementsResponse(
+                    policy.mediaKind().name(),
+                    extension,
+                    contentType,
+                    policy.maxBytes(),
+                    policy.incomingTransformation(),
+                    policy.eagerTransformations(),
+                    policy.async());
+        }
+    }
+}

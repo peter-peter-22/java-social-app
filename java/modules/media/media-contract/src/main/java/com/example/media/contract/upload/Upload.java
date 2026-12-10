@@ -1,6 +1,8 @@
 package com.example.media.contract.upload;
 
 import com.example.media.contract.asset.AssetId;
+import com.example.media.contract.transformation.TransformationVersionId;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -8,12 +10,18 @@ import java.util.Objects;
 /**
  * A finalized upload: the durable result of a successful attempt.
  * References its asset by id instead of embedding it; joins are a query-side concern.
+ *
+ * <p>{@code incomingTransformationVersionId} pins the transformation that produced the main
+ * asset when the upload requested an incoming transformation. It is null for an untransformed
+ * original, so historical display metadata can identify the exact transformation version without
+ * relying on the catalog's current version.</p>
  */
 public record Upload(
         UploadId id,
         UploadKey key,
         AssetId assetId,
         UploadVisibility visibility,
+        @Nullable TransformationVersionId incomingTransformationVersionId,
         Instant createdAt
 ) {
     public Upload {
@@ -22,6 +30,17 @@ public record Upload(
         Objects.requireNonNull(assetId, "assetId");
         Objects.requireNonNull(visibility, "visibility");
         Objects.requireNonNull(createdAt, "createdAt");
+    }
+
+    /** An upload whose main asset is the untransformed original. */
+    public Upload(
+            UploadId id,
+            UploadKey key,
+            AssetId assetId,
+            UploadVisibility visibility,
+            Instant createdAt
+    ) {
+        this(id, key, assetId, visibility, null, createdAt);
     }
 
     /**

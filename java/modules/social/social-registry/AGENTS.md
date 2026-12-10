@@ -1,6 +1,8 @@
 # Social registry
 
-JPA and Liquibase adapter for the social service. It owns the auth persistence — the `social_user`, `auth_refresh_session`, `email_verification_token`, and `oauth_account` tables (the changelogs under `src/main/resources/db/`), their JPA entities, CRUD repositories, and `*Store` adapters — the public `user_profile` table behind `JpaUserRegistry` (the `UserRegistry` port), and the `post` table behind `JpaPostRegistry` (the `PostRegistry` port).
+JPA and Liquibase adapter for the social service. It owns the auth persistence, the public `user_profile` table (including current picture/banner upload references), the `post` table, and the media receipt/snapshot tables: `upload_receipt`, `media_attachment`, `media_attachment_variant`, and `post_attachment` (all changelogs under `src/main/resources/db/`).
+
+The media snapshot adapters accept only an authoritative `MediaAttachment` prepared by the application service. Receipt confirmation is a conditional `ISSUED` -> `CONFIRMED` update, so a concurrent publish/update cannot consume the same receipt twice. Attachment rows are immutable; historical variant rows preserve each pinned transformation-version id.
 
 The tables and migrations are the registry's schema; do not redesign them here.
 

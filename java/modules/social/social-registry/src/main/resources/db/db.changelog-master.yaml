@@ -11,3 +11,7 @@ databaseChangeLog:
   - includeAll:
       path: changelog/posts
       relativeToChangelogFile: true
+
+  - includeAll:
+      path: changelog/media
+      relativeToChangelogFile: true

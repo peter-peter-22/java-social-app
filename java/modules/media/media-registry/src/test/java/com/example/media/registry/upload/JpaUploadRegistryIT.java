@@ -174,7 +174,7 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
                 .isInstanceOf(UploadAlreadyFinishedException.class);
         assertThatThrownBy(() -> uploadRegistry.registerUpload(
                 new NewUpload(
-                        fixture.key(), fixture.attemptId(), fixture.originalAssetId(), fixture.visibility())))
+                        fixture.key(), fixture.attemptId(), fixture.originalAssetId(), fixture.visibility(), null)))
                 .isInstanceOf(AttemptNotActiveException.class);
     }
 
@@ -185,7 +185,7 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
         uploadRegistry.openOrGetProcess(key);
         var attemptId = uploadRegistry.createAttempt(new NewUploadAttempt(key, original, List.of(), null, UploadVisibility.PUBLIC, null));
 
-        assertThatThrownBy(() -> uploadRegistry.registerUpload(new NewUpload(key, attemptId, original, UploadVisibility.PUBLIC)))
+        assertThatThrownBy(() -> uploadRegistry.registerUpload(new NewUpload(key, attemptId, original, UploadVisibility.PUBLIC, null)))
                 .isInstanceOf(AttemptNotActiveException.class);
 
         assertThat(uploadRegistry.findUpload(key)).isEmpty();
@@ -207,7 +207,7 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
                 .visibility(UploadVisibility.PUBLIC)
                 .build());
 
-        assertThatThrownBy(() -> uploadRegistry.registerUpload(new NewUpload(key, attemptId, original, UploadVisibility.PUBLIC)))
+        assertThatThrownBy(() -> uploadRegistry.registerUpload(new NewUpload(key, attemptId, original, UploadVisibility.PUBLIC, null)))
                 .isInstanceOf(UploadKeyTakenException.class);
         assertThat(uploadRegistry.openOrGetProcess(key).uploadId()).isNull();
     }
@@ -299,7 +299,7 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
                 AssetStatus.FINALIZING, AssetStatus.READY);
         var upload = uploadRegistry.registerUpload(
                 new NewUpload(
-                        fixture.key(), fixture.attemptId(), fixture.originalAssetId(), fixture.visibility()));
+                        fixture.key(), fixture.attemptId(), fixture.originalAssetId(), fixture.visibility(), null));
         uploadRegistry.registerVariants(List.of(new NewVariant(
                 new VariantId(upload.id(), fixture.transformation().id()),
                 fixture.transformation().currentVersionId(),

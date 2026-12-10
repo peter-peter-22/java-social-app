@@ -5,6 +5,7 @@ import com.example.media.api.openapi.OpenApiConfig;
 import com.example.media.api.openapi.OpenApiGrouping;
 import com.example.media.api.read.ReadCacheProperties;
 import com.example.media.api.read.ReadOriginal;
+import com.example.media.api.read.ReadUploadManifest;
 import com.example.media.api.read.ReadVariant;
 import com.example.media.api.security.DownloadTokenService;
 import com.example.media.api.security.UploadPermissionService;
@@ -20,6 +21,7 @@ import com.example.media.api.web.AdminDownloadPermissionController;
 import com.example.media.api.web.AdminKeyFilter;
 import com.example.media.api.web.AdminTransformationController;
 import com.example.media.api.web.AdminUploadController;
+import com.example.media.api.web.AdminUploadManifestController;
 import com.example.media.api.web.AdminUploadPermissionController;
 import com.example.media.api.web.ImageUploadController;
 import com.example.media.api.web.MediaReadController;
@@ -68,6 +70,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         AdminUploadPermissionController.class,
         AdminDownloadPermissionController.class,
         AdminUploadController.class,
+        AdminUploadManifestController.class,
         WorkerCompletionController.class
 })
 @Import({OpenApiConfig.class, OpenApiGrouping.class, AdminKeyFilter.class})
@@ -118,6 +121,9 @@ class OpenApiGenerationTest {
 
     @MockitoBean
     DeleteUpload deleteUpload;
+
+    @MockitoBean
+    ReadUploadManifest readUploadManifest;
 
     @MockitoBean
     ReadCacheProperties cacheProperties;

@@ -2,6 +2,7 @@ package com.example.media.client;
 
 import com.example.media.contract.transformation.TransformationSpec;
 import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.manifest.UploadManifest;
 import com.example.media.json.MediaJson;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -147,6 +148,18 @@ public final class MediaAdminClient {
                 .body(request)
                 .retrieve()
                 .body(IssuedDownloadPermission.class);
+    }
+
+    /**
+     * Reads the finalized display manifest of one upload. A missing, pending, or incomplete
+     * upload is a 404 {@code RestClientResponseException}. The manifest contains no credentials.
+     */
+    public UploadManifest readUploadManifest(String uploadKey) {
+        return restClient.get()
+                .uri("/api/admin/upload/{uploadKey}/manifest", uploadKey)
+                .header("X-Admin-Key", adminKey)
+                .retrieve()
+                .body(UploadManifest.class);
     }
 
     /**

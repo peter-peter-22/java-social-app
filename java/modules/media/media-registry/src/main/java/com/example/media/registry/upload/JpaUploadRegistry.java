@@ -2,11 +2,17 @@ package com.example.media.registry.upload;
 
 import com.example.cockroach_db.SQLErrorCodes;
 import com.example.media.contract.asset.AssetStatus;
+import com.example.media.contract.manifest.ManifestAsset;
+import com.example.media.contract.manifest.ManifestOriginal;
+import com.example.media.contract.manifest.ManifestVariant;
+import com.example.media.contract.manifest.UploadManifest;
 import com.example.media.contract.port.UploadRegistry;
 import com.example.media.contract.upload.*;
 import com.example.media.contract.variant.NewVariant;
 import com.example.media.contract.variant.Variant;
 import com.example.media.registry.asset.AssetEntity;
+import com.example.media.registry.asset.ImageMetadataCrudRepository;
+import com.example.media.registry.asset.VideoMetadataCrudRepository;
 import com.example.media.registry.transformation.NamedTransformationEntity;
 import com.example.media.registry.transformation.TransformationVersionEntity;
 import com.example.media.registry.variant.VariantCrudRepository;
@@ -43,6 +49,8 @@ public class JpaUploadRegistry implements UploadRegistry {
     private final UploadAttemptCrudRepository uploadAttemptCrudRepository;
     private final UploadCrudRepository uploadCrudRepository;
     private final VariantCrudRepository variantCrudRepository;
+    private final ImageMetadataCrudRepository imageMetadataCrudRepository;
+    private final VideoMetadataCrudRepository videoMetadataCrudRepository;
     private final EntityManager entityManager;
 
     @Override
@@ -149,6 +157,11 @@ public class JpaUploadRegistry implements UploadRegistry {
                     .uploadKey(insert.key().value())
                     .asset(entityManager.getReference(AssetEntity.class, insert.assetId().value()))
                     .visibility(insert.visibility())
+                    .incomingTransformationVersion(insert.incomingTransformationVersionId() == null
+                            ? null
+                            : entityManager.getReference(
+                                    TransformationVersionEntity.class,
+                                    insert.incomingTransformationVersionId().value()))
                     .build());
         } catch (DataIntegrityViolationException e) {
             if (isUploadKeyTaken(e)) {
@@ -178,6 +191,57 @@ public class JpaUploadRegistry implements UploadRegistry {
     @Transactional(readOnly = true)
     public Optional<Upload> findUpload(UploadKey key) {
         return uploadCrudRepository.findByUploadKeyWithAsset(key.value()).map(UploadEntity::toModel);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UploadManifest> findManifest(UploadKey key) {
+        var upload = uploadCrudRepository.findByUploadKeyWithAsset(key.value()).orElse(null);
+        if (upload == null || upload.getAsset().getStatus() != AssetStatus.READY)
+            return Optional.empty();
+        var variants = variantCrudRepository.findAllByUploadId(upload.getId());
+        if (variants.stream().anyMatch(variant -> variant.getAsset().getStatus() != AssetStatus.READY))
+            return Optional.empty();
+
+        var process = uploadProcessCrudRepository.findByUploadKey(key.value()).orElse(null);
+        var permissionId = process == null || process.getActiveAttempt() == null
+                ? null
+                : uploadAttemptCrudRepository
+                        .findWithReferencesByAttemptId(process.getActiveAttempt().getAttemptId())
+                        .map(UploadAttemptEntity::getUploadPermission)
+                        .map(permission -> permission.getId().toString())
+                        .orElse(null);
+
+        var sourceTransformation = upload.getIncomingTransformationVersion();
+        var original = new ManifestOriginal(
+                manifestAsset(upload.getAsset()),
+                sourceTransformation == null ? null : sourceTransformation.getNamedTransformationEntity().getName(),
+                sourceTransformation == null ? null : sourceTransformation.getId().toString());
+        var manifestVariants = variants.stream()
+                .map(variant -> new ManifestVariant(
+                        variant.getNamedTransformationEntity().getName(),
+                        variant.getTransformationVersionEntity().getId().toString(),
+                        manifestAsset(variant.getAsset())))
+                .toList();
+        return Optional.of(new UploadManifest(
+                upload.getUploadKey(), permissionId, upload.getVisibility(), original, manifestVariants));
+    }
+
+    /** Maps the public display facts of one ready asset, rejecting a corrupt metadata state. */
+    private ManifestAsset manifestAsset(AssetEntity asset) {
+        var image = imageMetadataCrudRepository.findById(asset.getId()).orElse(null);
+        var video = videoMetadataCrudRepository.findById(asset.getId()).orElse(null);
+        if ((image == null) == (video == null)) {
+            throw new IllegalStateException(
+                    "a ready asset must have exactly one metadata record: " + asset.getId());
+        }
+        return new ManifestAsset(
+                Long.toString(asset.getCreatedAt().toEpochMilli()),
+                asset.getDeliveryProtocol(),
+                asset.getContentType(),
+                asset.getExtension(),
+                image == null ? null : image.toModel(),
+                video == null ? null : video.toModel());
     }
 
     @Override

@@ -1,22 +1,24 @@
 # Social service
 
-This tree is the social service (the "main application"): it owns users and posts. Media files stay in the media service (`../media/AGENTS.md`): posts reference finalized media uploads by `uploadKey` + `version`, and the social API resolves them through the Java `media-client`, never through media server internals.
+This tree is the social service (the "main application"): it owns users, posts, and the confirmed display snapshots of media uploads. Media files stay in the media service (`../media/AGENTS.md`): social issues an upload receipt through `media-client`, validates the finalized media manifest over HTTP at publish/update time, and then stores an immutable snapshot (`uploadKey`, original, variants, versions, protocols, metadata). Reads never call the media service.
 
 ## Design
 
 Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 
-- `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework): the public `User`/`UserHandle`/`UserId`, `PostId`/`PostKind`/`PostVisibility`, the `Post` sealed interface (`OriginalPost`, `ReplyPost`, `QuotePost`), and the `UserRegistry`/`PostRegistry` ports. Each post form owns its pointer rule, so a reply cannot be built without its parent and a quote without the quoted post.
-- `social-registry` owns the JPA entities, CRUD repositories, adapter beans, and the Liquibase changelogs: the credential/auth tables (entity-only `*Store` adapters), the public `user_profile` table behind `JpaUserRegistry`, and the `post` table behind `JpaPostRegistry`.
-- `social-api` owns the user/post requests and runs the registry's migrations. It composes the public author into every post-facing use case and exposes the reusable `UserResponse`/`PostResponse` views. It depends on `social-registry` and `social-contract`; `media-client` is wired in the `integrationTest` suite for the joint post+upload test (the main classpath does not need it yet, because posts are text-only).
-- `social-client` is the client SDK: `SocialClient` over the web API, including the nested public author view and user-by-handle reads. The joint post+upload end-to-end test drives the stack through it plus `media-client`.
-- No workers, no object-storage adapter, no queue constants of its own: queue names still come only from `MediaQueue` in `media-contract` (root `AGENTS.md`).
+- `social-contract` owns the domain vocabulary and the driven ports (plain Java, no framework): the public `User`/`UserHandle`/`UserId`, `PostId`/`PostKind`/`PostVisibility`, the `Post` sealed interface (`OriginalPost`, `ReplyPost`, `QuotePost`), the media receipt/attachment vocabulary (`UploadPurpose`, `UploadReceipt`, `MediaAttachment`, sealed `MediaMetadata`, `DisplayFormat`), and the registry ports. Each post form owns its pointer rule, so a reply cannot be built without its parent and a quote without the quoted post.
+- `social-registry` owns the JPA entities, CRUD repositories, adapter beans, and the Liquibase changelogs: the credential/auth tables, the public `user_profile` table (including current picture/banner references), the `post` table, `upload_receipt`, `media_attachment`, `media_attachment_variant`, and ordered `post_attachment` rows.
+- `social-api` owns the user/post requests and runs the registry's migrations. It issues upload permissions and validates finalized media manifests through `media-client`, keeps the remote checks outside the social write transaction, then confirms receipts and persists snapshots in one transaction with the post/profile change.
+- `social-client` is the client SDK: `SocialClient` over the web API, including upload permission issuance, attachment receipts, profile media updates, and the nested public author view.
+- No workers, no object-storage adapter, no queue constants of its own: queue names still come from `MediaQueue` in `media-contract` (root `AGENTS.md`).
 
 ## Glossary
 
 - User: an account that authors posts.
 - Post: text authored by a user. Replies and quotes are posts with reply/quote pointers (`ReplyPost`, `QuotePost`); a plain repost is an edge (`post_repost`), not a post. The persisted row and the JSON body are flat (`kind` + pointer columns) and the adapters map them to the post form.
-- Post attachment: a reference to one finalized media upload (`uploadKey` + file asset `version` + optional `transformation`); deferred until the attachment/rendition model is decided.
+- Upload receipt: the social record of one issued media permission: owner, purpose, upload key, media permission id, source file facts, and the single-use `ISSUED` -> `CONFIRMED` transition.
+- Post attachment: one confirmed media upload in display order. The attachment snapshot contains its original and every variant captured at confirmation, so historical reads keep the transformation-version list.
+- `displayFormat`: social presentation (`IMAGE`, `VIDEO`, `GIF`). It is separate from the media delivery protocol; a GIF attachment still delivers `VIDEO`/`HLS_CMAF`.
 
 ## Dependency rules (enforced by ArchUnit)
 
@@ -32,7 +34,7 @@ Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 
 ## Tests
 
-`PostUploadEndToEndTest` in `social-api` (planned, not built yet) is the behavior lock of the joint path. It boots the joint compose stack of `deployment` (which includes the media stack) with Testcontainers and drives both APIs through `social-client` and `media-client` over HTTP only. One command runs it: `./gradlew :social-api:integrationTest`. There are no edge journeys. Do not fold the compose-backed test into the normal unit-test run.
+`PostUploadEndToEndTest` in `social-api` is the behavior lock of the joint path. It boots the joint compose stack of `deployment` (which includes the media stack and the media API) with Testcontainers, runs the social API in-process, and drives both APIs through `social-client` and `media-client` over HTTP only. One command runs it: `./gradlew :social-api:integrationTest`. There are no edge journeys. Do not fold the compose-backed test into the normal unit-test run.
 
 The media transformation output stays locked where it is (`ImageProcessorTest`, `VideoProcessorTest`, media `EndToEndTest`); the joint test asserts post-visible behavior (attachment URLs resolve, reads return 200) rather than re-locking pixels or segments.
 

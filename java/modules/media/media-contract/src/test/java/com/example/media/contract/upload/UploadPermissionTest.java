@@ -97,7 +97,7 @@ class UploadPermissionTest {
     void requiresAVisibility() {
         assertThatThrownBy(() -> new NewUpload(
                 KEY, new AttemptId(java.util.UUID.randomUUID()),
-                com.example.media.contract.asset.AssetId.generate(), null))
+                com.example.media.contract.asset.AssetId.generate(), null, null))
                 .isInstanceOf(NullPointerException.class);
     }
 

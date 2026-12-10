@@ -1,7 +1,9 @@
 package com.example.social.api.post;
 
+import com.example.social.api.user.UserDetails;
 import com.example.social.contract.post.Post;
 import com.example.social.contract.post.PostId;
+import com.example.social.contract.port.MediaAttachmentRegistry;
 import com.example.social.contract.port.PostRegistry;
 import com.example.social.contract.port.UserRegistry;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReadPost {
     private final PostRegistry posts;
     private final UserRegistry users;
+    private final MediaAttachmentRegistry attachments;
 
     @Transactional(readOnly = true)
     public PostDetails read(PostId id) {
@@ -23,6 +26,9 @@ public class ReadPost {
         var author = users.findUserById(post.authorId())
                 .orElseThrow(() -> new IllegalStateException(
                         "author profile is missing: " + post.authorId().value()));
-        return new PostDetails(post, author);
+        return new PostDetails(
+                post,
+                new UserDetails(author, attachments.findProfileMedia(author.id())),
+                attachments.findPostAttachments(id));
     }
 }

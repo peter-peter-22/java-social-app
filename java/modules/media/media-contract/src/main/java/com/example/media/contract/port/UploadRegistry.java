@@ -1,5 +1,6 @@
 package com.example.media.contract.port;
 
+import com.example.media.contract.manifest.UploadManifest;
 import com.example.media.contract.upload.*;
 import com.example.media.contract.variant.NewVariant;
 import com.example.media.contract.variant.Variant;
@@ -59,6 +60,13 @@ public interface UploadRegistry {
     void registerVariants(Collection<NewVariant> variants);
 
     Optional<Upload> findUpload(UploadKey key);
+
+    /**
+     * Returns the finalized display manifest of the key. Empty means the key has no finalized
+     * upload, its main asset is not ready, or a variant is not ready: a partial manifest is never
+     * returned. The manifest carries no object paths or credentials.
+     */
+    Optional<UploadManifest> findManifest(UploadKey key);
 
     Optional<Variant> findVariant(UploadKey key, String transformationName);
 

@@ -4,12 +4,15 @@ import com.example.social.api.openapi.OpenApiConfig;
 import com.example.social.api.openapi.OpenApiGrouping;
 import com.example.social.api.post.CreatePost;
 import com.example.social.api.post.ReadPost;
+import com.example.social.api.media.RequestUploadPermission;
 import com.example.social.api.user.ReadUser;
+import com.example.social.api.user.UpdateProfile;
 import com.example.social.api.web.AuthController;
 import com.example.social.api.web.MeController;
 import com.example.social.api.web.OAuthController;
 import com.example.social.api.web.PostController;
 import com.example.social.api.web.SessionController;
+import com.example.social.api.web.UploadPermissionController;
 import com.example.social.api.web.UserController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,7 +41,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         MeController.class,
         OAuthController.class,
         PostController.class,
-        UserController.class})
+        UserController.class,
+        UploadPermissionController.class})
 @Import({OpenApiConfig.class, OpenApiGrouping.class,
         org.springdoc.core.configuration.SpringDocConfiguration.class,
         org.springdoc.core.properties.SpringDocConfigProperties.class,
@@ -63,6 +67,12 @@ class OpenApiGenerationTest {
 
     @MockitoBean
     ReadUser readUser;
+
+    @MockitoBean
+    UpdateProfile updateProfile;
+
+    @MockitoBean
+    RequestUploadPermission requestUploadPermission;
 
     @Test
     void generatesTheCheckedInContract() throws Exception {

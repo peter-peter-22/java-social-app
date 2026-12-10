@@ -12,6 +12,8 @@ Three deployables.
 - `media-client` is the client SDK: two REST facades (`MediaAdminClient`, `MediaClient`) over the shared media JSON shape. The end-to-end test drives the stack through it. The TypeScript browser client in `../typescript` is deprecated and will be generated from the future OpenAPI definition instead (`../typescript/media-client/AGENTS.md`).
 - Shared code is plain Java in `media-contract` and `media-json`, not a Spring service library. The JSON shape of the contract types is defined by the mixins in `media-json`; the domain carries no serialization framework. The worker runtime is shared as `media-worker-core` (no framework) plus `media-worker-spring` (the transport adapters), never as a shared deployable.
 - The video codec catalogue, the ffmpeg encoder behind each codec, the client support and the measured effect of the settings: `video-worker/video-codecs.md`.
+- The finalized upload manifest (`GET /api/admin/upload/{uploadKey}/manifest`) exposes only display facts: original/variants, transformation names/version ids, asset versions, protocols, content types/extensions, and metadata. Social snapshots it at attachment confirmation. It never exposes object paths, placement, credentials, or asset ids.
+- An incoming transformation's version id is pinned on the finalized upload row, so the manifest can identify the historical version that produced the original.
 
 ## Glossary
 

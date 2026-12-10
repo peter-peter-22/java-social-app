@@ -175,7 +175,8 @@ class CompleteMediaUploadTest {
                 prefix(INCOMING_ID).resolve("original.webp"),
                 prefix(EAGER_ID).resolve("profile.webp"));
         inOrder.verify(assetStore).setStatus(kept, AssetStatus.FINALIZING, AssetStatus.READY);
-        inOrder.verify(uploadRegistry).registerUpload(new NewUpload(KEY, ATTEMPT_ID, INCOMING_ID, UploadVisibility.PUBLIC));
+        inOrder.verify(uploadRegistry).registerUpload(new NewUpload(
+                KEY, ATTEMPT_ID, INCOMING_ID, UploadVisibility.PUBLIC, OPTIMIZE.currentVersionId()));
         inOrder.verify(uploadRegistry).registerVariants(List.of(new NewVariant(
                 new VariantId(upload.id(), PROFILE.id()), PROFILE.currentVersionId(), EAGER_ID)));
         inOrder.verify(uploadRegistry).finishAttempt(ATTEMPT_ID, AttemptOutcome.SUCCESS);

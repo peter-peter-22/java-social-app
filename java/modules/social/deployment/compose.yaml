@@ -1,16 +1,45 @@
-# Joint stack of the social service and the media service (planned, not built yet).
+# Joint social + media development/test stack.
+#
+# The social API runs in-process in the integration test, exactly like the media API runs in its own
+# end-to-end test. The included media stack provides its worker, database, object storage, RabbitMQ,
+# and the media API used over HTTP by the social service.
+include:
+  - ../../media/deployment/compose.yaml
 
-The joint post+upload end-to-end test (`PostUploadEndToEndTest` in `social-api`) boots this file
-with Testcontainers (local compose mode), the same way the media `EndToEndTest` boots
-`modules/media/deployment/compose.yaml`.
-
-Until the social API has endpoints, this file includes the media stack unchanged so the plumbing
-(documented here, verified later) stays reviewable:
-
-- The social API boots in-process in the test (like the media API does); the workers reach it
-  through the host gateway.
-- Same fixed host ports as the media stack, no `container_name` (Testcontainers rejects fixed
-  names), same `HOST_UID`/`HOST_GID` handling.
-- The test asserts host ports are free first and fails fast with the fix (`run.bash down`).
-
-See `AGENTS.md` in this directory and `modules/social/AGENTS.md`.
+services:
+  media-api:
+    image: java-image-test
+    restart: on-failure:10
+    working_dir: /workspace
+    entrypoint: ["/entrypoint.bash"]
+    command: ["java", "--enable-native-access=ALL-UNNAMED", "-jar", "jar.jar"]
+    environment:
+      HOST_UID: "${HOST_UID:?HOST_UID is required}"
+      HOST_GID: "${HOST_GID:?HOST_GID is required}"
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://db:26257/defaultdb?sslmode=disable"
+      SPRING_DATASOURCE_USERNAME: "root"
+      SPRING_DATASOURCE_PASSWORD: ""
+      SPRING_RABBITMQ_HOST: "rabbitmq"
+      MINIO_RECONCILIATION_ENABLED: "true"
+      MINIO_HOME_REGION: "test"
+      MINIO_UPLOADS_CONFIGURATION_BUCKET_NAME: "uploads"
+      MINIO_UPLOADS_CONFIGURATION_EXPIRATION_DAYS: "1"
+      MINIO_REGIONS_0_ENDPOINT: "http://minio:9000"
+      MINIO_REGIONS_0_ACCESS_KEY: "minioadmin"
+      MINIO_REGIONS_0_SECRET_KEY: "minioadmin"
+      MINIO_REGIONS_0_NAME: "test"
+      MEDIA_ADMIN_KEY: "e2e-admin-key"
+      MEDIA_WORKER_BASE_URL: "http://image-worker:8092"
+      MEDIA_VIDEO_WORKER_BASE_URL: "http://video-worker:8093"
+    volumes:
+      - ../../media/media-api/build/libs/media-api-0.0.1-SNAPSHOT.jar:/workspace/jar.jar
+      - ../../media/deployment/entrypoint.bash:/entrypoint.bash:ro
+      - gradle-cache:/gradle-home
+    depends_on:
+      - db
+      - minio
+      - rabbitmq
+      - image-worker
+      - video-worker
+    ports:
+      - "8090:8090"

@@ -22,7 +22,9 @@ public class OpenApiGrouping {
     GroupedOpenApi socialPublicApi() {
         return GroupedOpenApi.builder()
                 .group(PUBLIC_GROUP)
-                .pathsToMatch("/api/auth/**", "/api/oauth/**", "/api/users/**", "/api/posts/**")
+                .pathsToMatch(
+                        "/api/auth/**", "/api/oauth/**", "/api/users/**", "/api/posts/**",
+                        "/api/upload-permissions/**")
                 .addOpenApiCustomizer(problemResponses())
                 .build();
     }
