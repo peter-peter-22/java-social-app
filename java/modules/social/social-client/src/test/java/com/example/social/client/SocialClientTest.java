@@ -1,11 +1,14 @@
 package com.example.social.client;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
@@ -26,22 +29,37 @@ class SocialClientTest {
         server.expect(requestTo("http://localhost:8100/api/posts"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer test-token"))
-                .andExpect(content().json("{\"text\":\"hello\"}"))
+                .andExpect(content().json("""
+                        {
+                          "text": "hello",
+                          "attachmentReceiptIds": []
+                        }
+                        """, JsonCompareMode.STRICT))
                 .andRespond(withStatus(HttpStatus.CREATED)
                         .contentType(MediaType.APPLICATION_JSON)
                         .body("""
-                                {"id":"p1","kind":"ORIGINAL","text":"hello",
-                                 "author":{"id":"u1","handle":"ada","username":"Ada Lovelace","bio":"Pioneer"},
-                                 "createdAt":"2026-01-01T00:00:00Z"}
+                                {
+                                  "id": "p1",
+                                  "kind": "ORIGINAL",
+                                  "text": "hello",
+                                  "author": {
+                                    "id": "u1",
+                                    "handle": "ada",
+                                    "username": "Ada Lovelace",
+                                    "bio": "Pioneer"
+                                  },
+                                  "createdAt": "2026-01-01T00:00:00Z"
+                                }
                                 """));
 
         var post = client.createPost("test-token", "hello");
 
-        assertThat(post.id()).isEqualTo("p1");
-        assertThat(post.author().id()).isEqualTo("u1");
-        assertThat(post.author().handle()).isEqualTo("ada");
-        assertThat(post.kind()).isEqualTo("ORIGINAL");
-        assertThat(post.text()).isEqualTo("hello");
+        var expectedAuthor = new SocialClient.UserResponse(
+                "u1", "ada", "Ada Lovelace", "Pioneer", null, null);
+        var expected = new SocialClient.PostResponse(
+                "p1", "ORIGINAL", "hello", expectedAuthor,
+                null, null, null, "2026-01-01T00:00:00Z", null);
+        assertThat(post).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -51,16 +69,28 @@ class SocialClientTest {
                 .andExpect(method(HttpMethod.GET))
                 .andExpect(header("Authorization", "Bearer test-token"))
                 .andRespond(withSuccess("""
-                        {"id":"p1","kind":"ORIGINAL","text":"hello",
-                         "author":{"id":"u1","handle":"ada","username":"Ada Lovelace","bio":null},
-                         "createdAt":"2026-01-01T00:00:00Z"}
+                        {
+                          "id": "p1",
+                          "kind": "ORIGINAL",
+                          "text": "hello",
+                          "author": {
+                            "id": "u1",
+                            "handle": "ada",
+                            "username": "Ada Lovelace",
+                            "bio": null
+                          },
+                          "createdAt": "2026-01-01T00:00:00Z"
+                        }
                         """, MediaType.APPLICATION_JSON));
 
         var post = client.getPost("test-token", "p1");
 
-        assertThat(post.id()).isEqualTo("p1");
-        assertThat(post.text()).isEqualTo("hello");
-        assertThat(post.author().username()).isEqualTo("Ada Lovelace");
+        var expectedAuthor = new SocialClient.UserResponse(
+                "u1", "ada", "Ada Lovelace", null, null, null);
+        var expected = new SocialClient.PostResponse(
+                "p1", "ORIGINAL", "hello", expectedAuthor,
+                null, null, null, "2026-01-01T00:00:00Z", null);
+        assertThat(post).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -70,15 +100,19 @@ class SocialClientTest {
                 .andExpect(method(HttpMethod.GET))
                 .andExpect(header("Authorization", "Bearer test-token"))
                 .andRespond(withSuccess("""
-                        {"id":"u1","handle":"ada","username":"Ada Lovelace","bio":"Pioneer"}
+                        {
+                          "id": "u1",
+                          "handle": "ada",
+                          "username": "Ada Lovelace",
+                          "bio": "Pioneer"
+                        }
                         """, MediaType.APPLICATION_JSON));
 
         var user = client.getUser("test-token", "ada");
 
-        assertThat(user.id()).isEqualTo("u1");
-        assertThat(user.handle()).isEqualTo("ada");
-        assertThat(user.username()).isEqualTo("Ada Lovelace");
-        assertThat(user.bio()).isEqualTo("Pioneer");
+        var expected = new SocialClient.UserResponse(
+                "u1", "ada", "Ada Lovelace", "Pioneer", null, null);
+        assertThat(user).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -87,22 +121,39 @@ class SocialClientTest {
         server.expect(requestTo("http://localhost:8100/api/upload-permissions"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Authorization", "Bearer test-token"))
-                .andExpect(content().json(
-                        "{\"purpose\":\"POST_IMAGE\",\"extension\":\"jpg\",\"contentType\":\"image/jpeg\"}"))
+                .andExpect(content().json("""
+                        {
+                          "purpose": "POST_IMAGE",
+                          "extension": "jpg",
+                          "contentType": "image/jpeg"
+                        }
+                        """, JsonCompareMode.STRICT))
                 .andRespond(withSuccess("""
-                        {"receiptId":"r1","uploadKey":"cover","permission":"up1_token",
-                         "expiresAt":"2026-12-10T12:15:00Z",
-                         "upload":{"kind":"IMAGE","extension":"jpg","contentType":"image/jpeg",
-                                   "maxBytes":25000000,"incomingTransformation":"post-image-original",
-                                   "eagerTransformations":["post-image-feed"],"async":true}}
+                        {
+                          "receiptId": "r1",
+                          "uploadKey": "cover",
+                          "permission": "up1_token",
+                          "expiresAt": "2026-12-10T12:15:00Z",
+                          "upload": {
+                            "kind": "IMAGE",
+                            "extension": "jpg",
+                            "contentType": "image/jpeg",
+                            "maxBytes": 25000000,
+                            "incomingTransformation": "post-image-original",
+                            "eagerTransformations": ["post-image-feed"],
+                            "async": true
+                          }
+                        }
                         """, MediaType.APPLICATION_JSON));
 
         var issued = client.createUploadPermission("test-token", "POST_IMAGE", "jpg", "image/jpeg");
 
-        assertThat(issued.receiptId()).isEqualTo("r1");
-        assertThat(issued.uploadKey()).isEqualTo("cover");
-        assertThat(issued.upload().incomingTransformation()).isEqualTo("post-image-original");
-        assertThat(issued.upload().async()).isTrue();
+        var expected = new SocialClient.IssuedUploadPermission(
+                "r1", "cover", "up1_token", "2026-12-10T12:15:00Z",
+                new SocialClient.UploadRequirements(
+                        "IMAGE", "jpg", "image/jpeg", 25000000L,
+                        "post-image-original", List.of("post-image-feed"), true));
+        assertThat(issued).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -112,17 +163,46 @@ class SocialClientTest {
                 .andExpect(method(HttpMethod.PATCH))
                 .andExpect(header("Authorization", "Bearer test-token"))
                 .andExpect(content().json("""
-                        {"username":"New Name","profilePicture":{"action":"SET","receiptId":"r1"},
-                         "profileBanner":{"action":"CLEAR"}}
-                        """))
+                        {
+                          "username": "New Name",
+                          "profilePicture": {
+                            "action": "SET",
+                            "receiptId": "r1"
+                          },
+                          "profileBanner": {
+                            "action": "CLEAR",
+                            "receiptId": null
+                          }
+                        }
+                        """, JsonCompareMode.STRICT))
                 .andRespond(withSuccess("""
-                        {"id":"u1","handle":"ada","username":"New Name","bio":null,
-                         "profilePicture":{"uploadKey":"cover","displayFormat":"IMAGE",
-                           "original":{"asset":{"version":"123","deliveryProtocol":"IMAGE",
-                             "contentType":"image/webp","extension":"webp",
-                             "metadata":{"kind":"IMAGE","width":320,"height":240,"durationMs":null}},
-                             "sourceTransformation":null},"variants":[]},
-                         "profileBanner":null}
+                        {
+                          "id": "u1",
+                          "handle": "ada",
+                          "username": "New Name",
+                          "bio": null,
+                          "profilePicture": {
+                            "uploadKey": "cover",
+                            "displayFormat": "IMAGE",
+                            "original": {
+                              "asset": {
+                                "version": "123",
+                                "deliveryProtocol": "IMAGE",
+                                "contentType": "image/webp",
+                                "extension": "webp",
+                                "metadata": {
+                                  "kind": "IMAGE",
+                                  "width": 320,
+                                  "height": 240,
+                                  "durationMs": null
+                                }
+                              },
+                              "sourceTransformation": null
+                            },
+                            "variants": []
+                          },
+                          "profileBanner": null
+                        }
                         """, MediaType.APPLICATION_JSON));
 
         var updated = client.updateProfile("test-token", new SocialClient.UpdateProfileRequest(
@@ -130,9 +210,16 @@ class SocialClientTest {
                 new SocialClient.ProfileMediaChange("SET", "r1"),
                 new SocialClient.ProfileMediaChange("CLEAR", null)));
 
-        assertThat(updated.username()).isEqualTo("New Name");
-        assertThat(updated.profilePicture().displayFormat()).isEqualTo("IMAGE");
-        assertThat(updated.profileBanner()).isNull();
+        var expectedAsset = new SocialClient.MediaAssetResponse(
+                "123", "IMAGE", "image/webp", "webp",
+                new SocialClient.MediaMetadataResponse("IMAGE", 320, 240, null));
+        var expectedPicture = new SocialClient.MediaAttachmentResponse(
+                "cover", "IMAGE",
+                new SocialClient.OriginalMediaResponse(expectedAsset, null),
+                List.of());
+        var expected = new SocialClient.UserResponse(
+                "u1", "ada", "New Name", null, expectedPicture, null);
+        assertThat(updated).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 }

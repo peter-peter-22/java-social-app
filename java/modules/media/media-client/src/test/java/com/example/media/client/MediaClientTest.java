@@ -1,21 +1,23 @@
 package com.example.media.client;
 
 import com.example.media.contract.upload.UploadAttemptStatus;
+import com.example.media.json.MediaJson;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.RequestMatcher;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.hamcrest.Matchers.allOf;
-import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
@@ -30,20 +32,39 @@ class MediaClientTest {
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(restClientBuilder).build();
     private final MediaClient client = new MediaClient(restClientBuilder, "http://api.test");
 
+    private static final JsonMapper JSON = MediaJson.create();
+
     @Test
     void uploadsARawFile() {
         server.expect(requestTo("http://api.test/api/upload/raw"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(allOf(containsString("\"desiredBytes\":3"),
-                        containsString("\"desiredContentType\":\"application/pdf\""),
-                        containsString("filename=\"document.pdf\""), containsString("Content-Type: application/pdf"))))
-                .andRespond(withSuccess(
-                        "{\"uploadKey\":\"document\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"async\":false,\"version\":\"123\"}",
-                        MediaType.APPLICATION_JSON));
+                .andExpect(multipart("""
+                        {
+                          "permission": null,
+                          "uploadKey": "document",
+                          "extension": "pdf",
+                          "desiredContentType": "application/pdf",
+                          "desiredBytes": 3,
+                          "eagerTransformations": null,
+                          "incomingTransformation": null,
+                          "async": null
+                        }
+                        """, "document.pdf", "application/pdf"))
+                .andRespond(withSuccess("""
+                        {
+                          "uploadKey": "document",
+                          "createdAt": "2026-01-01T00:00:00Z",
+                          "async": false,
+                          "version": "123"
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
         var result = client.uploadRaw(new MediaClient.UploadRequest(null, "document", "pdf", "application/pdf",
                 3, null, null, null), new byte[]{1, 2, 3}, "document.pdf", "application/pdf");
-        assertThat(result.async()).isFalse();
-        assertThat(result.version()).isEqualTo("123");
+
+        var expected = new MediaClient.UploadResult(
+                "document", Instant.parse("2026-01-01T00:00:00Z"), false, "123");
+        assertThat(result).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -67,25 +88,35 @@ class MediaClientTest {
     void uploadsAnImage() {
         server.expect(requestTo("http://api.test/api/upload/image"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(allOf(
-                        containsString("name=\"body\""),
-                        containsString("\"permission\":\"up1_token\""),
-                        containsString("\"uploadKey\":\"cover\""),
-                        containsString("\"async\":true"),
-                        containsString("name=\"file\""),
-                        containsString("filename=\"image.jpg\""))))
-                .andRespond(withSuccess(
-                        "{\"uploadKey\":\"cover\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"async\":true}",
-                        MediaType.APPLICATION_JSON));
+                .andExpect(multipart("""
+                        {
+                          "permission": "up1_token",
+                          "uploadKey": "cover",
+                          "extension": "jpg",
+                          "desiredContentType": null,
+                          "desiredBytes": null,
+                          "eagerTransformations": ["profile"],
+                          "incomingTransformation": "optimize",
+                          "async": true
+                        }
+                        """, "image.jpg", "image/jpeg"))
+                .andRespond(withSuccess("""
+                        {
+                          "uploadKey": "cover",
+                          "createdAt": "2026-01-01T00:00:00Z",
+                          "async": true,
+                          "version": null
+                        }
+                        """, MediaType.APPLICATION_JSON));
 
         var result = client.uploadImage(
                 new MediaClient.UploadRequest(
                         "up1_token", "cover", "jpg", null, null, List.of("profile"), "optimize", true),
                 new byte[]{1, 2, 3}, "image.jpg", "image/jpeg");
 
-        assertThat(result.uploadKey()).isEqualTo("cover");
-        assertThat(result.createdAt()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
-        assertThat(result.async()).isTrue();
+        var expected = new MediaClient.UploadResult(
+                "cover", Instant.parse("2026-01-01T00:00:00Z"), true, null);
+        assertThat(result).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -94,24 +125,35 @@ class MediaClientTest {
     void uploadsAVideo() {
         server.expect(requestTo("http://api.test/api/upload/video"))
                 .andExpect(method(HttpMethod.POST))
-                .andExpect(content().string(allOf(
-                        containsString("name=\"body\""),
-                        containsString("\"uploadKey\":\"clip\""),
-                        containsString("\"extension\":\"mp4\""),
-                        containsString("name=\"file\""),
-                        containsString("filename=\"clip.mp4\""))))
-                .andRespond(withSuccess(
-                        "{\"uploadKey\":\"clip\",\"createdAt\":\"2026-01-01T00:00:00Z\",\"async\":false,\"version\":\"1\"}",
-                        MediaType.APPLICATION_JSON));
+                .andExpect(multipart("""
+                        {
+                          "permission": null,
+                          "uploadKey": "clip",
+                          "extension": "mp4",
+                          "desiredContentType": "video/mp4",
+                          "desiredBytes": 3,
+                          "eagerTransformations": ["preview"],
+                          "incomingTransformation": null,
+                          "async": false
+                        }
+                        """, "clip.mp4", "video/mp4"))
+                .andRespond(withSuccess("""
+                        {
+                          "uploadKey": "clip",
+                          "createdAt": "2026-01-01T00:00:00Z",
+                          "async": false,
+                          "version": "1"
+                        }
+                        """, MediaType.APPLICATION_JSON));
 
         var result = client.uploadVideo(
                 new MediaClient.UploadRequest(
                         null, "clip", "mp4", "video/mp4", 3, List.of("preview"), null, false),
                 new byte[]{1, 2, 3}, "clip.mp4", "video/mp4");
 
-        assertThat(result.uploadKey()).isEqualTo("clip");
-        assertThat(result.async()).isFalse();
-        assertThat(result.version()).isEqualTo("1");
+        var expected = new MediaClient.UploadResult(
+                "clip", Instant.parse("2026-01-01T00:00:00Z"), false, "1");
+        assertThat(result).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -184,15 +226,18 @@ class MediaClientTest {
     void readsTheUploadStatus() {
         server.expect(requestTo("http://api.test/api/upload/status/cover"))
                 .andExpect(method(HttpMethod.GET))
-                .andRespond(withSuccess(
-                        "{\"uploadKey\":\"cover\",\"status\":\"SUCCESS\",\"version\":\"123\"}",
-                        MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess("""
+                        {
+                          "uploadKey": "cover",
+                          "status": "SUCCESS",
+                          "version": "123"
+                        }
+                        """, MediaType.APPLICATION_JSON));
 
         var status = client.uploadStatus("cover");
 
-        assertThat(status.uploadKey()).isEqualTo("cover");
-        assertThat(status.status()).isEqualTo(UploadAttemptStatus.SUCCESS);
-        assertThat(status.version()).isEqualTo("123");
+        var expected = new MediaClient.UploadStatus("cover", UploadAttemptStatus.SUCCESS, "123");
+        assertThat(status).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -230,5 +275,27 @@ class MediaClientTest {
         assertThatThrownBy(() -> client.readOriginal("missing", "jpg", "123"))
                 .isInstanceOf(RestClientResponseException.class);
         server.verify();
+    }
+
+    /**
+     * Matches the upload's two multipart parts: the JSON body semantically and the file part by its
+     * name, file name, and content type. The multipart boundary is generated per request.
+     */
+    private static RequestMatcher multipart(String expectedJson, String fileName, String contentType) {
+        return request -> {
+            var body = ((MockClientHttpRequest) request).getBodyAsString();
+            var bodyPart = body.indexOf("name=\"body\"");
+            var jsonStart = body.indexOf("\r\n\r\n", bodyPart) + 4;
+            var jsonEnd = body.indexOf("\r\n--", jsonStart);
+
+            assertThat(bodyPart).as("multipart JSON body part").isNotNegative();
+            assertThat(jsonEnd).as("end of the multipart JSON body part").isGreaterThan(jsonStart);
+            assertThat(JSON.readTree(body.substring(jsonStart, jsonEnd)))
+                    .as("multipart JSON body")
+                    .isEqualTo(JSON.readTree(expectedJson));
+            assertThat(body)
+                    .contains("Content-Disposition: form-data; name=\"file\"; filename=\"%s\"".formatted(fileName))
+                    .contains("Content-Type: " + contentType);
+        };
     }
 }

@@ -1,9 +1,16 @@
 package com.example.media.client;
 
+import com.example.media.contract.asset.AssetDeliveryProtocol;
+import com.example.media.contract.asset.ImageMetadata;
+import com.example.media.contract.manifest.ManifestAsset;
+import com.example.media.contract.manifest.ManifestOriginal;
+import com.example.media.contract.manifest.ManifestVariant;
+import com.example.media.contract.manifest.UploadManifest;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.upload.UploadVisibility;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -12,11 +19,10 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.hamcrest.Matchers.allOf;
-import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
@@ -40,19 +46,35 @@ class MediaAdminClientTest {
         server.expect(requestTo("http://api.test/api/admin/transformation"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("X-Admin-Key", "test-key"))
-                .andExpect(content().string(allOf(
-                        containsString("\"name\":\"optimize\""),
-                        containsString("\"type\":\"image\""),
-                        containsString("\"type\":\"webp\""),
-                        containsString("\"quality\":50"))))
-                .andRespond(withSuccess(
-                        "{\"name\":\"optimize\",\"spec\":{\"type\":\"image\",\"encoding\":{\"type\":\"webp\",\"quality\":50}}}",
-                        MediaType.APPLICATION_JSON));
+                .andExpect(content().json("""
+                        {
+                          "name": "optimize",
+                          "spec": {
+                            "type": "image",
+                            "encoding": {
+                              "type": "webp",
+                              "quality": 50
+                            }
+                          }
+                        }
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withSuccess("""
+                        {
+                          "name": "optimize",
+                          "spec": {
+                            "type": "image",
+                            "encoding": {
+                              "type": "webp",
+                              "quality": 50
+                            }
+                          }
+                        }
+                        """, MediaType.APPLICATION_JSON));
 
         var registered = client.registerTransformation("optimize", WEBP_50);
 
-        assertThat(registered.name()).isEqualTo("optimize");
-        assertThat(registered.spec()).isEqualTo(WEBP_50);
+        var expected = new MediaAdminClient.RegisteredTransformation("optimize", WEBP_50);
+        assertThat(registered).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -61,27 +83,40 @@ class MediaAdminClientTest {
         server.expect(requestTo("http://api.test/api/admin/upload-permission"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("X-Admin-Key", "test-key"))
-                .andExpect(content().string(allOf(
-                        containsString("\"uploadKey\":\"cover_123\""),
-                        containsString("\"extension\":\"jpg\""),
-                        containsString("\"visibility\":\"PRIVATE\""),
-                        containsString("\"eagerTransformations\":[\"profile\",\"thumb\"]"),
-                        containsString("\"expiresInSeconds\":600"),
-                        containsString("\"maxUses\":1"))))
-                .andRespond(withSuccess(
-                        "{\"permissionId\":\"6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11\","
-                                + "\"uploadKey\":\"cover_123\",\"permission\":\"up1_token\","
-                                + "\"expiresAt\":\"2026-11-25T12:10:00Z\",\"maxUses\":1}",
-                        MediaType.APPLICATION_JSON));
+                .andExpect(content().json("""
+                        {
+                          "uploadKey": "cover_123",
+                          "extension": "jpg",
+                          "contentType": "image/jpeg",
+                          "maxBytes": 10485760,
+                          "eagerTransformations": ["profile", "thumb"],
+                          "incomingTransformation": "optimize",
+                          "visibility": "PRIVATE",
+                          "expiresInSeconds": 600,
+                          "maxUses": 1
+                        }
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withSuccess("""
+                        {
+                          "permissionId": "6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
+                          "uploadKey": "cover_123",
+                          "permission": "up1_token",
+                          "expiresAt": "2026-11-25T12:10:00Z",
+                          "maxUses": 1
+                        }
+                        """, MediaType.APPLICATION_JSON));
 
         var issued = client.createUploadPermission(new MediaAdminClient.NewUploadPermission(
                 "cover_123", "jpg", "image/jpeg", 10485760L, List.of("profile", "thumb"), "optimize",
                 UploadVisibility.PRIVATE, 600L, 1));
 
-        assertThat(issued.uploadKey()).isEqualTo("cover_123");
-        assertThat(issued.permission()).isEqualTo("up1_token");
-        assertThat(issued.expiresAt()).isEqualTo(Instant.parse("2026-11-25T12:10:00Z"));
-        assertThat(issued.maxUses()).isEqualTo(1);
+        var expected = new MediaAdminClient.IssuedUploadPermission(
+                "6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
+                "cover_123",
+                "up1_token",
+                Instant.parse("2026-11-25T12:10:00Z"),
+                1);
+        assertThat(issued).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -124,17 +159,33 @@ class MediaAdminClientTest {
 
         var manifest = client.readUploadManifest("cover_123");
 
-        assertThat(manifest.uploadKey()).isEqualTo("cover_123");
-        assertThat(manifest.uploadPermissionId())
-                .isEqualTo("6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11");
-        assertThat(manifest.original().asset().image().width()).isEqualTo(1200);
-        assertThat(manifest.original().sourceTransformationVersionId())
-                .isEqualTo("11111111-1111-1111-1111-111111111111");
-        assertThat(manifest.variants()).singleElement()
-                .satisfies(variant -> {
-                    assertThat(variant.transformationName()).isEqualTo("post-image-thumb");
-                    assertThat(variant.asset().image().height()).isEqualTo(240);
-                });
+        var originalAsset = new ManifestAsset(
+                "1790000000123",
+                AssetDeliveryProtocol.IMAGE,
+                "image/webp",
+                "webp",
+                new ImageMetadata(1200, 800),
+                null);
+        var variantAsset = new ManifestAsset(
+                "1790000000124",
+                AssetDeliveryProtocol.IMAGE,
+                "image/webp",
+                "webp",
+                new ImageMetadata(320, 240),
+                null);
+        var expected = new UploadManifest(
+                "cover_123",
+                "6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
+                UploadVisibility.PUBLIC,
+                new ManifestOriginal(
+                        originalAsset,
+                        "post-image-original",
+                        "11111111-1111-1111-1111-111111111111"),
+                List.of(new ManifestVariant(
+                        "post-image-thumb",
+                        "22222222-2222-2222-2222-222222222222",
+                        variantAsset)));
+        assertThat(manifest).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 
@@ -143,25 +194,37 @@ class MediaAdminClientTest {
         server.expect(requestTo("http://api.test/api/admin/download-permission"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("X-Admin-Key", "test-key"))
-                .andExpect(content().string(allOf(
-                        containsString("\"uploadKey\":\"cover_123\""),
-                        containsString("\"expiresInSeconds\":900"))))
-                .andRespond(withSuccess(
-                        "{\"uploadKey\":\"cover_123\",\"uploadId\":\"11111111-1111-1111-1111-111111111111\","
-                                + "\"version\":\"1790000000123\","
-                                + "\"expiresAt\":\"2026-11-25T12:15:00Z\",\"expires\":1790000000,"
-                                + "\"signature\":\"sig\",\"keyId\":\"k1\"}",
-                        MediaType.APPLICATION_JSON));
+                .andExpect(content().json("""
+                        {
+                          "uploadKey": "cover_123",
+                          "transformation": null,
+                          "expiresInSeconds": 900
+                        }
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withSuccess("""
+                        {
+                          "uploadKey": "cover_123",
+                          "uploadId": "11111111-1111-1111-1111-111111111111",
+                          "version": "1790000000123",
+                          "expiresAt": "2026-11-25T12:15:00Z",
+                          "expires": 1790000000,
+                          "signature": "sig",
+                          "keyId": "k1"
+                        }
+                        """, MediaType.APPLICATION_JSON));
 
         var issued = client.createDownloadPermission(
                 new MediaAdminClient.NewDownloadPermission("cover_123", null, 900L));
 
-        assertThat(issued.uploadKey()).isEqualTo("cover_123");
-        assertThat(issued.version()).isEqualTo("1790000000123");
-        assertThat(issued.expires()).isEqualTo(1790000000L);
-        assertThat(issued.signature()).isEqualTo("sig");
-        assertThat(issued.keyId()).isEqualTo("k1");
-        assertThat(issued.uploadId()).isEqualTo(java.util.UUID.fromString("11111111-1111-1111-1111-111111111111"));
+        var expected = new MediaAdminClient.IssuedDownloadPermission(
+                "cover_123",
+                UUID.fromString("11111111-1111-1111-1111-111111111111"),
+                "1790000000123",
+                Instant.parse("2026-11-25T12:15:00Z"),
+                1790000000L,
+                "sig",
+                "k1");
+        assertThat(issued).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 

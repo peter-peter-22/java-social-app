@@ -2,6 +2,7 @@ package com.example.social.api;
 
 import com.example.cockroach_db.CockroachIntegrationTest;
 import com.example.social.api.auth.AuthService;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -96,7 +97,7 @@ class AuthLifecycleTest extends CockroachIntegrationTest {
                 .andReturn();
         // check the tokens and their cookies
         String body = login.getResponse().getContentAsString();
-        String accessToken = body.split("\"accessToken\":\"")[1].split("\"")[0];
+        String accessToken = JsonPath.read(body, "$.accessToken");
         String refreshCookie = refreshCookieValue(login);
         org.assertj.core.api.Assertions.assertThat(accessToken.split("\\.")).hasSize(3);
         org.assertj.core.api.Assertions.assertThat(refreshCookie).startsWith("rt1_");
@@ -119,7 +120,7 @@ class AuthLifecycleTest extends CockroachIntegrationTest {
                 .andReturn();
         // check the new access and refresh tokens
         String rotatedBody = rotated.getResponse().getContentAsString();
-        String accessToken2 = rotatedBody.split("\"accessToken\":\"")[1].split("\"")[0];
+        String accessToken2 = JsonPath.read(rotatedBody, "$.accessToken");
         String refreshCookie2 = refreshCookieValue(rotated);
         org.assertj.core.api.Assertions.assertThat(accessToken2).isNotEqualTo(accessToken);
         // the new access token should authorize
