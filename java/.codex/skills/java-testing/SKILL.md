@@ -38,6 +38,7 @@ description: Write and maintain Java unit and integration tests using JUnit 5, A
 - Prefer short, focused tests with clear arrange/act/assert structure. Use parameterized tests when multiple inputs
   share the same behavior.
 - Prefer the usage of `assertThat(foundAsset).usingRecursiveComparison()` and full equality checks over field by field comparisons to ensure that field added in the future won't be silently ignored by accident.
+- Avoid manually written JSONs and comparison if possible without losing functionality.
 
 ## Typical Pattern
 
