@@ -7,8 +7,11 @@ import com.example.media.contract.transformation.AspectRatio;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.transformation.LimitResolution;
+import com.example.media.contract.worker.FailureClassifier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
@@ -21,6 +24,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.within;
 
 /**
@@ -56,6 +60,39 @@ class ImageProcessorTest {
         var metadata = processor.readMetadata(source);
 
         assertThat(metadata).isEqualTo(new ImageMetadata(40, 20));
+    }
+
+    /** One real decoded input per supported format; the output matrix is covered separately. */
+    @ParameterizedTest
+    @ValueSource(strings = {"jpg", "png", "webp"})
+    void everySupportedInputFormatCanBeTransformed(String extension) throws IOException {
+        var source = sourceInFormat(extension);
+
+        var processed = transform("input-" + extension, source, WEBP_90);
+
+        assertThat(processed.metadata()).isEqualTo(new ImageMetadata(40, 20));
+        assertDecodesAsWebp(processed.entryPoint(), new ImageMetadata(40, 20));
+    }
+
+    @Test
+    void anUnsupportedButDecodableInputFormatIsUnrecoverable() throws IOException {
+        var source = sourceInFormat("tiff");
+
+        var failure = catchThrowable(() -> processor.readMetadata(source));
+
+        assertThat(failure).isInstanceOf(InvalidImageException.class);
+        assertThat(FailureClassifier.isRecoverable(failure)).isFalse();
+    }
+
+    @Test
+    void anUnreadableInputIsUnrecoverable() throws IOException {
+        var source = tempDir.resolve("corrupt.bin");
+        Files.write(source, new byte[]{1, 2, 3});
+
+        var failure = catchThrowable(() -> processor.readMetadata(source));
+
+        assertThat(failure).isInstanceOf(InvalidImageException.class);
+        assertThat(FailureClassifier.isRecoverable(failure)).isFalse();
     }
 
     @Test
@@ -201,6 +238,17 @@ class ImageProcessorTest {
         } catch (IOException e) {
             throw new UncheckedIOException("could not save the transformation report", e);
         }
+    }
+
+    /** Generates a source in the requested format through libvips, not a platform ImageIO codec. */
+    private Path sourceInFormat(String extension) throws IOException {
+        var jpeg = solidJpeg("fixture-" + extension, 40, 20, Color.RED);
+        var source = tempDir.resolve("source-" + extension + "." + extension);
+        Vips.run(arena -> {
+            var image = VImage.newFromFile(arena, jpeg.toAbsolutePath().toString());
+            image.writeToFile(source.toAbsolutePath().toString());
+        });
+        return source;
     }
 
     private Path solidJpeg(String name, int width, int height, Color color) throws IOException {

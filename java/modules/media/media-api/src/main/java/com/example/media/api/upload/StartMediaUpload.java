@@ -96,6 +96,7 @@ public class StartMediaUpload<
         // A present key is validated before anything else: a permission may supply it, but a
         // malformed one is a 400 either way.
         var file = uploadPreparation.validate(request, bytes, contentType);
+        pipeline.validateFile(file);
         var eagerNames = validatedEagerNames(request);
         var incomingName = validatedIncomingName(request);
         if (incomingName != null && eagerNames.contains(incomingName))

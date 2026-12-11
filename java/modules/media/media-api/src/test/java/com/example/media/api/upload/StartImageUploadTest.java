@@ -287,6 +287,18 @@ class StartImageUploadTest {
     }
 
     @Test
+    void rejectsAnUnsupportedImageTypeEvenWhenNoDesiredContentTypeIsGiven() {
+        assertThatThrownBy(() -> useCase.start(
+                request("cover", "tiff", null, null, null, null),
+                new ByteArrayInputStream(new byte[3]), 3, "image/tiff"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("not supported");
+
+        verifyNoInteractions(uploadRegistry, assetStore, objectStore, imageTransformer,
+                asyncImageTransformer, uploadPermissionValidator, completeMediaUpload, failMediaUpload);
+    }
+
+    @Test
     void rejectsMissingExtension() {
         assertThatThrownBy(() -> useCase.start(request("cover", null, null, null, null, null),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg"))

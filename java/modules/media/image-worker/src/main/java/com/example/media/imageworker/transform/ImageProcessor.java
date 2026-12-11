@@ -2,19 +2,23 @@ package com.example.media.imageworker.transform;
 
 import app.photofox.vipsffm.VImage;
 import app.photofox.vipsffm.Vips;
+import app.photofox.vipsffm.VipsError;
 import app.photofox.vipsffm.VipsOption;
 import app.photofox.vipsffm.enums.VipsCompassDirection;
 import com.example.media.contract.asset.ImageMetadata;
+import com.example.media.contract.format.ImageInputFormats;
+import com.example.media.contract.format.SupportedFileType;
 import com.example.media.contract.transformation.AspectRatio;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.transformation.LimitResolution;
-import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
+import java.lang.foreign.Arena;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -27,12 +31,22 @@ import java.util.concurrent.atomic.AtomicReference;
 @Component
 public class ImageProcessor implements ImageProcessing {
 
+    /**
+     * The libvips loaders that decode the supported contract formats. The loader name is the
+     * infrastructure's file-format result; keeping the translation here leaves the contract with
+     * only extensions and content types.
+     */
+    private static final Map<String, SupportedFileType> VIPS_LOADER_FORMATS = Map.of(
+            "jpegload", ImageInputFormats.JPEG,
+            "pngload", ImageInputFormats.PNG,
+            "webpload", ImageInputFormats.WEBP);
+
     /** Reads the dimensions of an image file. */
     @Override
     public ImageMetadata readMetadata(Path file) {
         var result = new AtomicReference<@Nullable ImageMetadata>();
         Vips.run(arena -> {
-            var image = VImage.newFromFile(arena, file.toAbsolutePath().toString());
+            var image = load(arena, file);
             result.set(new ImageMetadata(image.getWidth(), image.getHeight()));
         });
         return Objects.requireNonNull(result.get(), "the image metadata could not be read: " + file);
@@ -46,13 +60,30 @@ public class ImageProcessor implements ImageProcessing {
     public ProcessedFile<ImageMetadata> process(Path source, Path outputDir, ImageTransformationSpec spec) {
         var result = new AtomicReference<@Nullable ProcessedFile<ImageMetadata>>();
         Vips.run(arena -> {
-            VImage image = VImage.newFromFile(arena, source.toAbsolutePath().toString());
+            VImage image = load(arena, source);
             image = applyAspectRatio(image, spec.aspectRatio());
             image = applyLimitResolution(image, spec.limitWidth(), spec.limitHeight());
             var entryPoint = encode(image, outputDir, spec.encoding());
             result.set(new ProcessedFile<>(entryPoint, new ImageMetadata(image.getWidth(), image.getHeight())));
         });
         return Objects.requireNonNull(result.get(), "the image could not be transformed: " + source);
+    }
+
+    /**
+     * Loads the source and verifies the format libvips actually selected. The declared upload
+     * metadata is checked in the API; this check is the lock on the bytes themselves.
+     */
+    private static VImage load(Arena arena, Path source) {
+        try {
+            var image = VImage.newFromFile(arena, source.toAbsolutePath().toString());
+            var loader = image.getString("vips-loader");
+            var loadedFormat = VIPS_LOADER_FORMATS.get(loader);
+            if (loadedFormat == null)
+                throw new IllegalArgumentException("the image format is not supported: " + loader);
+            return image;
+        } catch (VipsError | IllegalArgumentException e) {
+            throw new InvalidImageException("the image input is unreadable or unsupported: " + source, e);
+        }
     }
 
     /** Crops or pads the image to the requested aspect ratio. */

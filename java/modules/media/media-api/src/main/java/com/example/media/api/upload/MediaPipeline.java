@@ -34,6 +34,13 @@ interface MediaPipeline<
     /** The wire vocabulary of the kind, which carries the original's delivery protocol. */
     WorkerMedia media();
 
+    /**
+     * Rejects a declared file type this media kind does not accept, before transformations are
+     * resolved or anything is reserved. Raw uploads do not use a pipeline and stay unrestricted.
+     */
+    default void validateFile(UploadPreparation.ValidatedFile file) {
+    }
+
     /** The spec of the named transformation, or a 400 when it belongs to the other media kind. */
     S requireSpec(NamedTransformation transformation);
 

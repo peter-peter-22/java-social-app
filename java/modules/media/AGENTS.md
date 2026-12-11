@@ -58,6 +58,18 @@ Details (topology, retry policy, idempotency): `rabbitmq.md`.
 
 Package root: `com.example.media`. No underscores.
 
+## Supported image inputs
+
+The image input catalog has one home in `media-contract` (`ImageInputFormats`): JPEG (`jpg`/`jpeg`),
+PNG, and WebP. It is intentionally narrower than libvips' loader set; optional, scientific,
+document, and ImageMagick-backed formats are not enabled implicitly. The image upload pipeline
+validates the declared extension/content-type pair before transformation resolution, and the image
+worker separately checks the format libvips actually selected for the bytes (`vips-loader`).
+Unsupported or unreadable image input is an `IllegalArgumentException`, so it is a 400 and is never
+retried. Raw uploads remain opaque and accept any extension and desired content type. A future
+video catalog should reuse the shared extension/content-type matching while keeping its own
+ffmpeg/ffprobe format names.
+
 ## Upload flow
 
 Raw uploads use `POST /api/upload/raw` and `GET /api/get/raw/{uploadKey}/{version}.{extension}`.

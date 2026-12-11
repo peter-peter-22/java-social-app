@@ -1,6 +1,7 @@
 package com.example.media.api.upload;
 
 import com.example.media.contract.asset.AssetPlacement;
+import com.example.media.contract.format.ImageInputFormats;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.AsyncImageTransformer;
 import com.example.media.contract.port.ImageTransformer;
@@ -40,6 +41,11 @@ final class ImageMediaPipeline implements MediaPipeline<
     @Override
     public WorkerMedia media() {
         return WorkerMedia.IMAGE;
+    }
+
+    @Override
+    public void validateFile(UploadPreparation.ValidatedFile file) {
+        ImageInputFormats.requireFile(file.extension(), file.contentType());
     }
 
     @Override

@@ -36,7 +36,12 @@ class StartRawUploadTest {
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
 
     @ParameterizedTest
-    @CsvSource({"zip, application/zip", "pdf, application/pdf", "txt, text/plain", "opaque, application/x-custom"})
+    @CsvSource({
+            "zip, application/zip",
+            "pdf, application/pdf",
+            "txt, text/plain",
+            "opaque, application/x-custom",
+            "tiff, image/tiff"})
     void storesTheMultipartContentTypeWithoutInferringTheFormat(String extension, String contentType) {
         var upload = stubUpload();
         var content = new ByteArrayInputStream(new byte[]{1, 2, 3});

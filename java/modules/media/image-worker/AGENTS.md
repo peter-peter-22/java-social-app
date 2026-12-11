@@ -14,9 +14,17 @@ No database, no Liquibase, and no dependency on the media API or the registry. T
 
 ## Tests
 
+`ImageProcessor` accepts only the source formats in the shared `ImageInputFormats` catalog. It reads
+the `vips-loader` selected for the actual bytes and maps that infrastructure-specific loader name to
+the shared file types inside the worker; the contract carries no libvips vocabulary. A decodable but
+unsupported format (for example TIFF) and an unreadable source both throw `InvalidImageException`
+(an `IllegalArgumentException`) so the blocking API receives 400 and the async listener treats the
+failure as unrecoverable.
+
 The transformation output is locked by `ImageProcessorTest` in the `integrationTest` suite: real
-libvips against generated fixture images, asserting dimensions of crop and pad, resolution limits,
-and encoding round-trips. It needs the native libvips library, so it runs in the JDK + libvips dev
+libvips against generated fixture images, asserting one successful transform per supported input
+format, dimensions of crop and pad, resolution limits, encoding round-trips, and unrecoverable
+unsupported/corrupt input. It needs the native libvips library, so it runs in the JDK + libvips dev
 image through `deployment/test-transformations.bash`, not in the normal unit-test run. The suite
 copies every output to `build/reports/transformations/` for visual inspection (the purpose of the
 removed docker test). `TransformImageTest` covers the mapping to the image records;

@@ -1,6 +1,7 @@
 package com.example.social.api.media;
 
 import com.example.media.client.MediaAdminClient;
+import com.example.media.contract.format.SupportedFileType;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadPurpose;
@@ -45,14 +46,15 @@ public class RequestUploadPermission {
 
     public Issued issue(UserId ownerId, Request request) {
         var policy = UploadPolicies.forPurpose(request.purpose());
-        var allowed = policy.requireFile(request.extension(), request.contentType());
+        var extension = SupportedFileType.normalizeExtension(request.extension());
+        var allowed = policy.requireFile(extension, request.contentType());
         transformations.ensureAvailable();
 
         MediaAdminClient.IssuedUploadPermission issued;
         try {
             issued = media.createUploadPermission(new MediaAdminClient.NewUploadPermission(
                     null,
-                    allowed.extension(),
+                    extension,
                     allowed.contentType(),
                     policy.maxBytes(),
                     policy.eagerTransformations(),
@@ -73,7 +75,7 @@ public class RequestUploadPermission {
                 UUID.fromString(issued.permissionId()),
                 new UploadKey(issued.uploadKey()),
                 allowed.contentType(),
-                allowed.extension(),
+                extension,
                 UploadReceiptStatus.ISSUED,
                 issued.expiresAt(),
                 clock.instant(),
@@ -84,7 +86,7 @@ public class RequestUploadPermission {
                 issued.permission(),
                 issued.expiresAt(),
                 policy,
-                allowed.extension(),
+                extension,
                 allowed.contentType());
     }
 }

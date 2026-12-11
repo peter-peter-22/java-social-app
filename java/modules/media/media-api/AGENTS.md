@@ -17,7 +17,10 @@ in constant time, and a blank key fails startup.
 
 `UploadPreparation` shares file validation (including desired size/content type), the transactional
 permission/asset/attempt reservation, and temporary original-object storage across all upload kinds.
-Transformation resolution stays in `StartMediaUpload`, before preparation writes anything.
+The media pipeline then validates the file type for its kind: the image pipeline uses the shared
+`ImageInputFormats` catalog on the resolved multipart extension/content type, independent of whether
+the request supplied a desired content type. Transformation resolution stays in `StartMediaUpload`,
+before preparation writes anything.
 `StartRawUpload` accepts opaque bytes at `POST /api/upload/raw`: the extension is required but is not
 interpreted as a known format, and the multipart content type is stored unchanged (absent means
 `application/octet-stream`). It rejects transformations and `async=true`, then immediately calls
