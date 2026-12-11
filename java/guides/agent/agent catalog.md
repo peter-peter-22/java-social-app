@@ -129,5 +129,5 @@ The short plans and responses are faster to read.
 - Created a plan for the user+post+media database schema and domain models. The plan found the correct user and media schema. The reposts were considered textless quotes instead of a separate edge table, this would cause complications. (mostly success) 
   - The post, reply, and quote shared the domain model. The nullability was checked by factory methods, causing unwanted nullable fields on read. (fail)
   - This was made in an empty chat without inspecting the project.
-
+- Planned the user and post read shape. (success)
 ---
