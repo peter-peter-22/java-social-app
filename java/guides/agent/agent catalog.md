@@ -70,9 +70,9 @@ Used with high and medium reasoning.
 ## Deepseek-v4.1-1017
 
 - The same as Mimo v2.6 with minor differences.
-- Long messages, avoid high reasoning.
+- Long messages, but high reasoning must be used regardless. It does too much mistakes at medium.
 - Multiple critical mistakes when planning database schema.
-- Notices the issues when questioned. (e.g., is this really the best way to do it?) Might work more experimenting with higher reasoning.
+- Notices the issues when questioned, higher reasoning reduces the mistake rate.
 
 ### Details
 
@@ -123,6 +123,7 @@ The short plans and responses are faster to read.
 ## Kimi-3.1-pro
 - Good at planning, knows the clean coding and database conventions without reading them.
 - Minor inaccuracies.
+- Writes short plans and summaries.
 
 ### Acts
 - Created a plan for the user+post+media database schema and domain models. The plan found the correct user and media schema. The reposts were considered textless quotes instead of a separate edge table, this would cause complications. (mostly success) 
