@@ -10,9 +10,9 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
 
 - [ ] Test multi region object storage behavior in reproducible integration test.
 
-- [ ] Build a minimal functioning post creation web API.
+- [x] Build a minimal functioning post creation web API.
 
-- [ ] Build a minimal client, enough to test the full post and file upload.
+- [x] Build a minimal client, enough to test the full post and file upload.
 
 - [ ] Implement live streams.
 
