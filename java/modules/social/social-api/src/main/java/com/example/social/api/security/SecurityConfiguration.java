@@ -58,7 +58,7 @@ public class SecurityConfiguration {
                 .build();
     }
 
-    /** Resolves the request identity from a verified JWT: {@code sub} is the user id (UUIDv7). */
+    /** Resolves the request identity from a verified JWT: {@code sub} is the user id (UUIDv4). */
     public static AuthenticatedUser authenticatedUser(Jwt jwt) {
         return new AuthenticatedUser(UUID.fromString(jwt.getSubject()), jwt.getClaimAsString("email"));
     }
