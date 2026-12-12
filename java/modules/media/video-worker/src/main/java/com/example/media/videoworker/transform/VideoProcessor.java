@@ -1,6 +1,8 @@
 package com.example.media.videoworker.transform;
 
 import com.example.media.contract.asset.VideoMetadata;
+import com.example.media.contract.format.SupportedFileType;
+import com.example.media.contract.format.VideoInputFormats;
 import com.example.media.contract.transformation.VideoTransformationSpec;
 import net.bramp.ffmpeg.FFmpeg;
 import net.bramp.ffmpeg.FFmpegExecutor;
@@ -16,7 +18,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -37,6 +41,16 @@ public class VideoProcessor implements VideoProcessing {
 
     private static final int DEFAULT_FRAME_RATE = 30;
 
+    /**
+     * The ffprobe demuxers that read the supported contract formats. The demuxer name is the
+     * infrastructure's container result; keeping the translation here leaves the contract with
+     * only extensions and content types. ffprobe groups MP4 with MOV and WebM with Matroska.
+     */
+    private static final Map<String, Set<SupportedFileType>> FFPROBE_INPUT_FORMATS = Map.of(
+            "mov,mp4,m4a,3gp,3g2,mj2", Set.of(VideoInputFormats.MP4, VideoInputFormats.MOV),
+            "matroska,webm", Set.of(VideoInputFormats.WEBM),
+            "gif", Set.of(VideoInputFormats.GIF));
+
     private final AtomicReference<FFmpeg> ffmpeg = new AtomicReference<>();
     private final AtomicReference<FFprobe> ffprobe = new AtomicReference<>();
     private final FfmpegCommandBuilder commands = new FfmpegCommandBuilder();
@@ -51,14 +65,11 @@ public class VideoProcessor implements VideoProcessing {
 
     /**
      * Reads the video metadata with ffprobe and selects the largest video stream of an HLS result.
+     * The source format is verified against the supported input catalog.
      */
     @Override
     public VideoMetadata readMetadata(Path file) {
-        try {
-            return metadataOf(ffprobe().probe(file.toAbsolutePath().toString()), file);
-        } catch (IOException e) {
-            throw new VideoProcessingException("Failed to extract video metadata: " + file, e);
-        }
+        return metadataOf(probeSource(file), file);
     }
 
     /**
@@ -68,7 +79,7 @@ public class VideoProcessor implements VideoProcessing {
     public ProcessedFile<VideoMetadata> process(Path source, Path outputDir, VideoTransformationSpec spec) {
         try {
             Files.createDirectories(outputDir);
-            var sourceProbe = ffprobe().probe(source.toAbsolutePath().toString());
+            var sourceProbe = probeSource(source);
             var sourceVideo = sourceVideo(sourceProbe);
             var hasAudio = sourceProbe.getStreams().stream()
                     .anyMatch(stream -> stream.getCodecType() == CodecType.AUDIO);
@@ -76,13 +87,45 @@ public class VideoProcessor implements VideoProcessing {
                     source, outputDir, spec, hasAudio,
                     sourceVideo.getWidth(), sourceVideo.getHeight(), frameRate(sourceVideo));
             new FFmpegExecutor(ffmpeg(), ffprobe()).createJob(command.builder()).run();
-            return new ProcessedFile<>(command.entryPoint(), readMetadata(command.entryPoint()));
+            return new ProcessedFile<>(command.entryPoint(), readGeneratedMetadata(command.entryPoint()));
         } catch (IOException e) {
             throw new VideoProcessingException("Failed to encode the video: " + source, e);
         } catch (RuntimeException e) {
-            if (e instanceof VideoProcessingException)
+            if (e instanceof VideoProcessingException || e instanceof InvalidVideoException)
                 throw e;
             throw new VideoProcessingException("Failed to encode the video: " + source, e);
+        }
+    }
+
+    /**
+     * Probes the source and verifies the format ffprobe actually selected. The declared upload
+     * metadata is checked in the API; this check is the lock on the bytes themselves.
+     */
+    private FFmpegProbeResult probeSource(Path file) {
+        try {
+            var probe = ffprobe().probe(file.toAbsolutePath().toString());
+            requireSupportedInput(probe, file);
+            return probe;
+        } catch (IOException e) {
+            throw new InvalidVideoException("the video input is unreadable: " + file, e);
+        }
+    }
+
+    /** Rejects a container family the shared video catalog does not accept. */
+    private static void requireSupportedInput(FFmpegProbeResult probe, Path file) {
+        var format = probe.getFormat();
+        var formatName = format == null ? null : format.getFormatName();
+        if (formatName == null || !FFPROBE_INPUT_FORMATS.containsKey(formatName))
+            throw new InvalidVideoException(
+                    "the video format is not supported: " + formatName + " (" + file + ")");
+    }
+
+    /** Reads the metadata of a generated result; output containers are not source inputs. */
+    private VideoMetadata readGeneratedMetadata(Path file) {
+        try {
+            return metadataOf(ffprobe().probe(file.toAbsolutePath().toString()), file);
+        } catch (IOException e) {
+            throw new VideoProcessingException("Failed to extract video metadata: " + file, e);
         }
     }
 

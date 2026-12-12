@@ -1,6 +1,7 @@
 package com.example.media.api.upload;
 
 import com.example.media.contract.asset.AssetPlacement;
+import com.example.media.contract.format.VideoInputFormats;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.AsyncVideoTransformer;
 import com.example.media.contract.port.VideoTransformer;
@@ -44,6 +45,11 @@ final class VideoMediaPipeline implements MediaPipeline<
     @Override
     public WorkerMedia media() {
         return WorkerMedia.VIDEO;
+    }
+
+    @Override
+    public void validateFile(UploadPreparation.ValidatedFile file) {
+        VideoInputFormats.requireFile(file.extension(), file.contentType());
     }
 
     @Override

@@ -26,12 +26,23 @@ No database, no Liquibase, and no dependency on the media API or the registry. T
 finalization, and it derives the result's delivery protocol from the encoding (`VIDEO` for MP4,
 `HLS_CMAF` for a playlist).
 
+## Supported inputs
+
+`VideoProcessor` accepts only the source formats in the shared `VideoInputFormats` catalog:
+MP4/MOV, WebM, and GIF. It reads the ffprobe demuxer name selected for the actual bytes and maps
+that infrastructure-specific name to the shared file types inside the worker; the contract carries
+no ffmpeg vocabulary. An unsupported but decodable container and an unreadable source both throw
+`InvalidVideoException` (an `IllegalArgumentException`) so the blocking API receives 400 and the
+async listener treats the failure as unrecoverable. Generated MP4 and HLS results use a separate
+metadata path because output containers are not upload inputs.
+
 ## Tests
 
 The transformation output is locked by `VideoProcessorTest` in the `integrationTest` suite: real
-ffmpeg against the checked-in fixture, asserting dimensions, codecs, playlist structure, and
-relative file sizes (never byte-exact output, because the encoder drifts between versions). It needs
-the ffmpeg/ffprobe binaries, so it runs in the dev image through
+ffmpeg against the checked-in fixture, asserting one successful metadata read per supported input
+format, dimensions, codecs, playlist structure, relative file sizes, and unrecoverable
+unsupported/corrupt inputs (never byte-exact output, because the encoder drifts between versions). It
+needs the ffmpeg/ffprobe binaries, so it runs in the dev image through
 `deployment/test-video-transformations.bash`. `TransformVideoTest` covers the mapping to the video
 records; `TransformMediaTest` in `media-worker-core` covers the shared algorithm. The ffmpeg adapter
 resolves the binaries on the first use, so the context smoke test runs on a host without them.

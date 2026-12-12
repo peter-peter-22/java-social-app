@@ -3,6 +3,8 @@ package com.example.media.videoworker;
 import com.example.media.contract.transformation.LimitResolution;
 import com.example.media.contract.transformation.VideoEncoding;
 import com.example.media.contract.transformation.VideoTransformationSpec;
+import com.example.media.contract.worker.FailureClassifier;
+import com.example.media.videoworker.transform.InvalidVideoException;
 import com.example.media.videoworker.transform.VideoProcessor;
 import net.bramp.ffmpeg.FFprobe;
 import net.bramp.ffmpeg.probe.FFmpegProbeResult;
@@ -10,6 +12,8 @@ import net.bramp.ffmpeg.probe.FFmpegStream;
 import net.bramp.ffmpeg.shared.CodecType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
 
 import java.io.IOException;
@@ -17,10 +21,12 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
  * The video transformation output lock: the real ffmpeg adapter against the checked-in fixture.
@@ -49,6 +55,36 @@ class VideoProcessorTest {
         assertThat(metadata.width()).isEqualTo(320);
         assertThat(metadata.height()).isEqualTo(240);
         assertThat(metadata.durationMs()).isBetween(9_000L, 11_000L);
+    }
+
+    /** One real input per supported container; the transformation matrix is covered separately. */
+    @ParameterizedTest
+    @ValueSource(strings = {"mp4", "mov", "webm", "gif"})
+    void everySupportedInputFormatCanBeProbed(String extension) throws IOException, InterruptedException {
+        var metadata = processor.readMetadata(sourceInFormat(extension));
+
+        assertThat(metadata.width()).isPositive();
+        assertThat(metadata.height()).isPositive();
+        assertThat(metadata.durationMs()).isPositive();
+    }
+
+    @Test
+    void anUnsupportedButDecodableInputFormatIsUnrecoverable() {
+        var failure = catchThrowable(() -> processor.readMetadata(sourceInFormat("avi")));
+
+        assertThat(failure).isInstanceOf(InvalidVideoException.class);
+        assertThat(FailureClassifier.isRecoverable(failure)).isFalse();
+    }
+
+    @Test
+    void anUnreadableInputIsUnrecoverable() throws IOException {
+        var source = tempDir.resolve("corrupt.bin");
+        Files.write(source, new byte[]{1, 2, 3});
+
+        var failure = catchThrowable(() -> processor.readMetadata(source));
+
+        assertThat(failure).isInstanceOf(InvalidVideoException.class);
+        assertThat(FailureClassifier.isRecoverable(failure)).isFalse();
     }
 
     @Test
@@ -351,6 +387,38 @@ class VideoProcessorTest {
             }
         }
         return file;
+    }
+
+    /**
+     * Produces a one-second input per supported container, plus AVI as the unsupported control.
+     * The inputs are generated from the checked-in fixture so no more binaries are needed.
+     */
+    private Path sourceInFormat(String extension) throws IOException, InterruptedException {
+        if ("mp4".equals(extension))
+            return source();
+
+        var file = tempDir.resolve("input." + extension);
+        var command = new ArrayList<>(List.of(
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", source().toString(), "-t", "1", "-an"));
+        switch (extension) {
+            case "mov" -> command.addAll(List.of("-c:v", "copy"));
+            case "webm" -> command.addAll(List.of("-vf", "scale=64:48", "-c:v", "libvpx-vp9"));
+            case "gif" -> command.addAll(List.of("-vf", "scale=64:48,fps=5"));
+            case "avi" -> command.addAll(List.of("-c:v", "mpeg4"));
+            default -> throw new IllegalArgumentException("unknown fixture format: " + extension);
+        }
+        command.add(file.toString());
+        runFfmpeg(command, extension);
+        return file;
+    }
+
+    private static void runFfmpeg(List<String> command, String description)
+            throws IOException, InterruptedException {
+        var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        var output = new String(process.getInputStream().readAllBytes());
+        if (process.waitFor() != 0)
+            throw new IOException("ffmpeg failed to create the " + description + " fixture: " + output);
     }
 
     private Path silentSource() throws IOException, InterruptedException {

@@ -2,22 +2,17 @@ package com.example.social.api.media;
 
 import com.example.media.contract.format.FileTypePolicy;
 import com.example.media.contract.format.ImageInputFormats;
-import com.example.media.contract.format.SupportedFileType;
+import com.example.media.contract.format.VideoInputFormats;
 import com.example.social.contract.media.DisplayFormat;
 import com.example.social.contract.media.UploadPurpose;
 
 import java.util.List;
-import java.util.Set;
 
 /** The initial social upload catalog. Transformation names are provisioned in the media service. */
 public final class UploadPolicies {
     private static final FileTypePolicy IMAGE_FILES = ImageInputFormats.SUPPORTED;
 
-    private static final FileTypePolicy VIDEO_FILES = new FileTypePolicy(Set.of(
-            new SupportedFileType("mp4", "video/mp4"),
-            new SupportedFileType("mov", "video/quicktime"),
-            new SupportedFileType("webm", "video/webm"),
-            new SupportedFileType("gif", "image/gif")));
+    private static final FileTypePolicy VIDEO_FILES = VideoInputFormats.SUPPORTED;
 
     private static final UploadPolicy POST_IMAGE = new UploadPolicy(
             UploadPurpose.POST_IMAGE,
