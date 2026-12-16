@@ -19,7 +19,21 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Replica localities are the only place where placement is observable through SQL, so the
  * parsers here are defensive: they accept the array-like rendering CockroachDB prints for string
- * and integer arrays, and never depend on a specific range id, node id or leaseholder.
+ * and integer arrays, and never depend on a specific range id, node id or leaseholder. Voter
+ * counts are taken from the range descriptor, never from zone-config text (the config does not show
+ * every derived field, and the descriptor is what Raft actually uses).
+ *
+ * <p>Region arithmetic: a three-region database that survives a region failure places five voters
+ * per range as {@code 2+2+1}. The suite asserts both the documented multiset ({@link
+ * #assertVoterDistribution}) and the guarantee that matters ({@link #assertRegionLossSurvivable}:
+ * for every region, at least three voters remain outside it). The guarantee is the robust form; the
+ * multiset documents the placement and surfaces a silent change in CockroachDB's defaults.
+ *
+ * <p>Counting voters per region assumes every replica is a voter: {@link #assertLiveReplicasOnly}
+ * checks that the voter count equals the replica-locality count and that no non-voting or learner
+ * replica exists before the region arithmetic is used. A zone-survival {@code REGIONAL BY TABLE}
+ * table is different on purpose: it may have non-voters, which is why {@link #assertContainedIn}
+ * looks at all replica localities.
  */
 final class ClusterTopologyAssertions {
 

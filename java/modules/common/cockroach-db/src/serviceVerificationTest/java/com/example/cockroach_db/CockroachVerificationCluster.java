@@ -27,14 +27,39 @@ import java.util.function.BooleanSupplier;
 /**
  * The six-node, three-region, six-zone fixture of the multi-region verification suite.
  *
- * <p>Nodes are started with {@code start} (never {@code start-single-node}) so they form one
- * cluster, and every node carries a {@code region} and a {@code zone} tier. Failures are injected
- * with {@code SIGKILL} through the Docker API and recovered by starting the same container again:
- * a graceful stop would drain leases and hide the failure under test, and re-creating a container
- * would lose its data directory.
+ * <p>Topology, chosen so every failure mode is real rather than nominal:
+ * <ul>
+ *   <li>{@code crdb-a1..a3} in {@code region-a}, zones {@code a1..a3}: the primary region. Three
+ *       zones make a zone failure distinguishable from a region failure, and give the
+ *       region-pinned table three voters to lose one at a time;</li>
+ *   <li>{@code crdb-b1..b2} in {@code region-b}: the region killed during the region-failure
+ *       scenario. Two nodes mean a real quorum test (losing 2 of 5 voters), not a trivial one;</li>
+ *   <li>{@code crdb-c1} in {@code region-c}: the surviving second region.</li>
+ * </ul>
  *
- * <p>Not a Spring bean and not a JUnit extension: the scenarios stop and start nodes on purpose,
- * so the lifecycle is explicit and owned by the test class.
+ * <p>Startup contract: every node runs {@code start} (never {@code start-single-node}) with a
+ * {@code region} and a {@code zone} tier, advertises its network alias, keeps its store on disk
+ * inside the container (a restart then keeps the data, with no external volume), and uses
+ * {@code --max-offset=250ms} (the recommendation for {@code GLOBAL} tables). Every node joins
+ * {@code crdb-a1} only: CockroachDB resolves the whole {@code --join} list at startup and exits on
+ * an unresolvable name, and containers start one by one, so only the first alias is guaranteed to
+ * exist. {@code --max-sql-memory=256MiB} is a floor, not a preference: a table-locality change
+ * backfills through a BulkAdder that requests 32 MiB, and a 64 MiB SQL budget makes every locality
+ * change retry forever. Ready means "JDBC answers on every mapped port and the cluster reports
+ * three regions"; a listening socket is not enough.
+ *
+ * <p>Failure injection: {@code SIGKILL} through the Docker API, never {@code stop()}, because a
+ * graceful stop drains leases and hides the failure under test. Recovery starts the <em>same</em>
+ * container (never a re-create) so the data directory survives. Docker assigns a new random host
+ * port on every start, so the fixture re-reads the SQL port binding from Docker after each restart;
+ * Testcontainers keeps the inspect response of the first start and must not be trusted here.
+ *
+ * <p>Every wait is a bounded poll on an observable, and failures print the pool of cluster state
+ * (databases, regions, ranges, zones, jobs) plus the container logs, so a red run is diagnosable
+ * without re-running it. Cleanup stops all containers and the network even after a failed setup.
+ *
+ * <p>Not a Spring bean and not a JUnit extension: the scenarios stop and start nodes on purpose, so
+ * the lifecycle is explicit and owned by the test class.
  */
 final class CockroachVerificationCluster implements AutoCloseable {
 

@@ -34,7 +34,7 @@ idea {
 
 // The multi-region service verification suite. It is NOT attached to check: it starts six
 // CockroachDB containers, kills nodes and changes cluster-wide availability, so it runs on demand
-// and on image changes. Plan: planning/cockroachdb-multi-region-verification.md
+// and on image changes. Rules: src/serviceVerificationTest/AGENTS.md
 testing {
 	suites {
 		register<JvmTestSuite>("serviceVerificationTest") {

@@ -46,15 +46,45 @@ import static com.example.cockroach_db.CockroachVerificationCluster.sleep;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Certificate suite for CockroachDB multi-region mechanics on the pinned image.
+ * Certificate suite for CockroachDB multi-region mechanics on the pinned image
+ * {@code cockroachdb/cockroach:v25.3.2}.
  *
- * <p>Plan and rationale: {@code planning/cockroachdb-multi-region-verification.md}. The scenarios are
- * ordered because the outage steps change cluster-wide availability on purpose. Every wait is a
- * bounded poll on an observable, and every "must be unavailable" assertion needs both repeated
- * failures and a topology explanation, so a slow machine cannot turn it into a pass.
+ * <p>It is an infrastructure compatibility test, not an application test: the tables are synthetic
+ * shapes (a GLOBAL account, a REGIONAL BY ROW post, a single-region session) and never the real
+ * social schema. It certifies, in this order:
  *
- * <p>This is not an application test: it uses synthetic tables named after the shapes (global
- * account, regional post, single-region session) and never the real social schema.
+ * <ol>
+ *   <li>cluster and database declarations: three regions, both survival goals, replica factor;</li>
+ *   <li>the GLOBAL shape: all-region replicas and cross-region unique rejection;</li>
+ *   <li>the REGIONAL BY ROW shape: gateway-region row homing, FK to a global parent, self-FK,
+ *       a globally enforced implicit unique index, five voters and the region-loss quorum;</li>
+ *   <li>zone failure: the region-pinned table survives one zone, is unavailable after a second zone
+ *       in the same region, then recovers;</li>
+ *   <li>two-node region failure: rows homed in the dead region stay writable, global writes work,
+ *       leaseholders stay in live regions, recovery;</li>
+ *   <li>whole primary-region loss: the pinned table is down as designed while region-surviving data
+ *       keeps working, then everything recovers;</li>
+ *   <li>recovery sweep: topology, learners, failed jobs and the durability of every probe row;</li>
+ *   <li>capability probes: secondary region, super region, placement-restricted guard and
+ *       cross-database foreign keys on this image.</li>
+ * </ol>
+ *
+ * <p>Scenarios are ordered because the outage steps change cluster-wide availability on purpose. A
+ * failure makes later scenarios less meaningful, but each still reports its own evidence. Every
+ * wait is a bounded poll on an observable, and a "must be unavailable" assertion needs a settle
+ * window (a leaseholder keeps serving lease-based reads until its lease expires) followed by
+ * sustained, statement-timeout-bounded failures, so a slow machine cannot turn it into a pass.
+ *
+ * <p>Results recorded on v25.3.2 (three consecutive green runs, two to four minutes each):
+ * {@code PLACEMENT RESTRICTED} works for the pinned table; a globally unique insert on a
+ * REGIONAL BY ROW table still succeeds while one region is unreachable; adding {@code crdb_region}
+ * to a unique index is rejected with {@code 0A000}; super regions work; secondary regions are
+ * accepted only without REGIONAL BY ROW tables; cross-database FKs are rejected with {@code 42830}
+ * unless {@code sql.cross_db_fks.enabled} is set.
+ *
+ * <p>Run with {@code ./gradlew :cockroach-db:serviceVerificationTest}; the suite is not part of
+ * {@code check}. Docker needs about 4 GiB of headroom. The rules of this source set are recorded in
+ * {@code src/serviceVerificationTest/AGENTS.md}.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -68,6 +98,8 @@ class CockroachMultiRegionVerificationTest {
     private static final List<String> REGIONS = List.of(REGION_A, REGION_B, REGION_C);
     private static final List<String> SURVIVING_AFTER_B_LOSS = List.of(REGION_A, REGION_C);
 
+    // Phase-specific budgets. Startup and rebalancing are polled on an observable, never slept
+    // through; the unavailability window applies only after the lease settle window.
     private static final Duration REBALANCE = Duration.ofSeconds(180);
     private static final Duration AVAILABILITY = Duration.ofSeconds(90);
     private static final Duration RECOVERY = Duration.ofSeconds(240);
@@ -233,6 +265,11 @@ class CockroachMultiRegionVerificationTest {
         });
     }
 
+    /**
+     * Topology and declarations: three cluster regions with the expected zones, the pinned server
+     * version, {@code verify_region} surviving a region failure with five replicas, and
+     * {@code verify_zone} on the default zone goal.
+     */
     @Test
     @Order(1)
     void clusterAndDatabaseDeclarations() throws SQLException {
@@ -258,6 +295,11 @@ class CockroachMultiRegionVerificationTest {
         }
     }
 
+    /**
+     * The email/handle shape: a GLOBAL row is readable through every region, duplicate email and
+     * duplicate handle are rejected with {@code 23505} from another region, and the replicas cover
+     * all regions. Replica counts are deliberately not pinned for GLOBAL tables.
+     */
     @Test
     @Order(2)
     void globalAccountIsReadableEverywhereAndGloballyUnique() throws SQLException {
@@ -289,6 +331,13 @@ class CockroachMultiRegionVerificationTest {
         });
     }
 
+    /**
+     * The post shape: rows home in the gateway region, a reply references a row homed elsewhere,
+     * orphan parents are rejected with {@code 23503}, the implicitly partitioned unique index is
+     * globally enforced ({@code 23505}), adding {@code crdb_region} to a unique index is rejected
+     * with {@code 0A000}, and every range keeps five voters in a {@code 2+2+1} distribution that
+     * survives any single region loss.
+     */
     @Test
     @Order(3)
     void regionalRowsAreHomedInTheGatewayRegionAndKeepReferentialIntegrity() throws SQLException {
@@ -354,6 +403,12 @@ class CockroachMultiRegionVerificationTest {
         });
     }
 
+    /**
+     * The single-region (refresh-session) shape in a zone-survival database pinned to region-a:
+     * writes and reads survive one zone failure, a second failure in the same region makes the
+     * table unavailable (the documented zone-versus-region trade-off), and both zones recover with
+     * their data.
+     */
     @Test
     @Order(4)
     void singleRegionTableSurvivesZoneFailureButNotRegionFailure() throws SQLException {
@@ -380,6 +435,12 @@ class CockroachMultiRegionVerificationTest {
                 sessionSelect(sessionToken));
     }
 
+    /**
+     * Region-b is killed whole (two nodes). Rows homed in the dead region stay writable, ordinary
+     * and GLOBAL writes succeed, leaseholders stay in live regions, a duplicate insert on the
+     * globally unique index is characterised (it succeeded on v25.3.2), and after the restart the
+     * five-voter topology and every outage-time row are back.
+     */
     @Test
     @Order(5)
     void regionSurvivingDataStaysAvailableDuringRegionFailure() throws SQLException {
@@ -444,6 +505,12 @@ class CockroachMultiRegionVerificationTest {
         }
     }
 
+    /**
+     * The whole primary region is killed. The region-pinned session table is unavailable (its
+     * design), while a row homed in the dead primary region is still writable and readable through
+     * the surviving regions, and the GLOBAL table keeps accepting writes. After the restart the
+     * pinned table has its three voters back and uniqueness still holds.
+     */
     @Test
     @Order(6)
     void wholePrimaryRegionLossKeepsRegionSurvivingDataAvailable() throws SQLException {
@@ -494,6 +561,11 @@ class CockroachMultiRegionVerificationTest {
                 SQLErrorCodes.UNIQUE_VIOLATION);
     }
 
+    /**
+     * Final sweep after every outage: no learners, the region-loss quorum invariant still holds,
+     * the pinned table is still contained in its region, no schema-change job failed, and every
+     * account and post the suite wrote is still present exactly once.
+     */
     @Test
     @Order(7)
     void recoverySweep() throws SQLException {
@@ -525,6 +597,12 @@ class CockroachMultiRegionVerificationTest {
         }
     }
 
+    /**
+     * Reports which mechanisms exist on the pinned image, without letting an unsupported preview
+     * feature fail the certificate: a secondary region is recorded on an RBR-free database, a super
+     * region must contain the regional table's replicas when accepted, and a cross-database FK must
+     * be rejected before {@code sql.cross_db_fks.enabled} and accepted after it.
+     */
     @Test
     @Order(8)
     void recordCapabilityProbes() throws SQLException {
