@@ -1,7 +1,6 @@
 package com.example.social.api;
 
 import com.example.media.client.MediaClient;
-import com.example.media.contract.upload.UploadAttemptStatus;
 import com.example.social.api.auth.AuthService;
 import com.example.social.client.SocialClient;
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT)
 @TestPropertySource(properties = {
         "social.media.base-url=http://localhost:8090",
-        "social.media.admin-key=e2e-admin-key"
+        "social.media.admin-key=e2e-admin-key",
+        "social.media-webhook.allowed-callers=0.0.0.0/0,::/0"
 })
 class PostUploadEndToEndTest {
 
@@ -59,7 +59,7 @@ class PostUploadEndToEndTest {
 
         var postPermission = social.createUploadPermission(
                 accessToken, "POST_IMAGE", "jpg", "image/jpeg");
-        var postAttachment = uploadImage(postPermission);
+        var postAttachment = uploadImage(accessToken, postPermission);
         var post = social.createPost(
                 accessToken, "the first attached post", List.of(postPermission.receiptId()));
 
@@ -79,7 +79,7 @@ class PostUploadEndToEndTest {
 
         var picturePermission = social.createUploadPermission(
                 accessToken, "PROFILE_PICTURE", "jpg", "image/jpeg");
-        var picture = uploadImage(picturePermission);
+        var picture = uploadImage(accessToken, picturePermission);
         var updated = social.updateProfile(accessToken, new SocialClient.UpdateProfileRequest(
                 "E2E Renamed",
                 new SocialClient.ProfileMediaChange("SET", picturePermission.receiptId()),
@@ -98,7 +98,7 @@ class PostUploadEndToEndTest {
         assertThat(postAttachment.uploadKey()).isEqualTo(postPermission.uploadKey());
     }
 
-    private MediaClient.UploadResult uploadImage(SocialClient.IssuedUploadPermission permission) throws IOException {
+    private MediaClient.UploadResult uploadImage(String accessToken, SocialClient.IssuedUploadPermission permission) throws IOException {
         var bytes = new ClassPathResource("image.jpg").getContentAsByteArray();
         var requirements = permission.upload();
         var result = media.uploadImage(
@@ -116,9 +116,9 @@ class PostUploadEndToEndTest {
                 requirements.contentType());
         assertThat(result.uploadKey()).isEqualTo(permission.uploadKey());
         if (result.async()) {
-            awaitUntil(() -> media.uploadStatus(permission.uploadKey()).status() == UploadAttemptStatus.SUCCESS,
+            awaitUntil(() -> "READY".equals(
+                            social.uploadReceiptStatus(accessToken, permission.receiptId()).status()),
                     Duration.ofSeconds(120));
-            assertThat(media.uploadStatus(permission.uploadKey()).version()).isNotNull();
         }
         return result;
     }

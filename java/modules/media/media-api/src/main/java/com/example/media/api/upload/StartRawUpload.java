@@ -1,6 +1,7 @@
 package com.example.media.api.upload;
 
 import com.example.media.contract.asset.AssetDeliveryProtocol;
+import com.example.media.contract.worker.UploadJobContext;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import java.util.List;
 public class StartRawUpload {
     private final UploadPreparation uploadPreparation;
     private final CompleteMediaUpload completeMediaUpload;
+    private final FailMediaUpload failMediaUpload;
 
     public StartMediaUpload.StartResult start(
             StartMediaUpload.Request request, InputStream content, long bytes, @Nullable String contentType) {
@@ -24,7 +26,15 @@ public class StartRawUpload {
         if (Boolean.TRUE.equals(request.async()))
             throw new IllegalArgumentException("raw uploads do not support async processing");
         var prepared = uploadPreparation.prepare(request, file, content, AssetDeliveryProtocol.RAW, List.of(), null);
-        return StartMediaUpload.StartResult.blocking(
-                prepared.key(), completeMediaUpload.completeOriginal(prepared.attemptId()));
+        var job = new UploadJobContext(
+                prepared.originalAssetId(), prepared.key(), List.of(), null,
+                prepared.visibility(), prepared.uploadPermissionId(), prepared.webhookEnabled());
+        try {
+            return StartMediaUpload.StartResult.blocking(
+                    prepared.key(), completeMediaUpload.completeOriginal(job));
+        } catch (RuntimeException e) {
+            failMediaUpload.fail(job);
+            throw e;
+        }
     }
 }

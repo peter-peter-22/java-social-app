@@ -13,7 +13,7 @@ Three deployables.
 - Shared code is plain Java in `media-contract` and `media-json`, not a Spring service library. The JSON shape of the contract types is defined by the mixins in `media-json`; the domain carries no serialization framework. The worker runtime is shared as `media-worker-core` (no framework) plus `media-worker-spring` (the transport adapters), never as a shared deployable.
 - The video codec catalogue, the ffmpeg encoder behind each codec, the client support and the measured effect of the settings: `video-worker/video-codecs.md`.
 - The finalized upload manifest (`GET /api/admin/upload/{uploadKey}/manifest`) exposes only display facts: original/variants, transformation names/version ids, asset versions, protocols, content types/extensions, and metadata. Social snapshots it at attachment confirmation. It never exposes object paths, placement, credentials, or asset ids.
-- An incoming transformation's version id is pinned on the finalized upload row, so the manifest can identify the historical version that produced the original.
+- An incoming transformation's version id is pinned on the finalized upload row, so the manifest can identify the historical version that produced the original. The permission id is also pinned on the upload row for the manifest.
 
 ## Glossary
 
@@ -25,7 +25,7 @@ Three deployables.
 - Incoming transformation: overwrites the original upload when completed; applied together with the eager transformations, which use the original upload, not the incoming result.
 - Async transformation: the eager+incoming transformations can be blocking or async (queued).
 - Asset: objects registered in the database with a directory-like structure. Every asset has an entry point highlighting one of its objects; some assets hold a single object, some hold several (directory assets).
-- Upload permission: a database record registering the upload key, parameters, constraints, transformations, and visibility of an upload. It permits the client to upload one file, has an expiry, and has a limited use budget. The budget counts attempts, not successful uploads.
+- Upload permission: a stateless HMAC-signed token carrying the upload key, parameters, constraints, transformations, visibility, expiry, use budget, permission id, and optional webhook flag. Regional Hazelcast tracks uses per permission id (entry TTL equals the signature expiry, maximum three uses); the permission table is not used. Async terminal outcomes are reported to an optional signed social webhook; the social API owns the client-visible receipt status.
 - Download token (signature): a stateless HMAC-SHA256-signed credential for one private file version, presented as the `e`, `s`, `k` query parameters; also grants every object of that file asset.
 
 ## Docs
@@ -73,25 +73,21 @@ accept any extension and desired content type.
 ## Upload flow
 
 Raw uploads use `POST /api/upload/raw` and `GET /api/get/raw/{uploadKey}/{version}.{extension}`.
-They share upload validation, permission reservation, asset/attempt registration, and temporary
+They share upload validation, permission consumption, original asset registration, and temporary
 object storage with image/video uploads, then finalize the original immediately in-process. They
 have protocol `RAW`, preserve the multipart content type, and register no image/video metadata or
 variants. Transformations and `async=true` are rejected. No raw worker or worker message exists.
 
 Blocking and async share the same bytes path; only the control message changes.
 
-0. The main application mints an upload permission (`POST /api/admin/upload-permission`) and hands the raw `up1_` token to the client. Only its SHA-256 hash is stored.
-1. The API validates the request and the presented permission, reserves one use of it in the same transaction that starts the attempt, and uses the permission's upload key and visibility. It inserts the original asset in the finalizing state and writes the file to object storage with the expiration tag. The asset id is the object prefix, so keys cannot collide. A request without a permission is rejected unless `media.upload-permission.required=false`; a failed attempt revokes what is left of the permission's uses.
-2. The API resolves named transformations and sends the worker a command with the source object location, the result placement, and the resolved operations — no repository entities, and no reserved result asset ids.
-3. The worker downloads the source, transforms it, allocates a fresh asset id and prefix for every output of that execution, and uploads the results with expiration tags. It returns metadata and the object list; it does not insert rows, change tags to permanent, or finalize the attempt.
-4. The API inserts the result assets in the finalizing state (an asset id that is already registered fails the completion; the rows are never reused), removes the expiration tags (which fails when a kept object is missing), then commits one transaction: assets become ready, the upload and variant rows are inserted, and the attempt becomes successful. If that transaction fails, the objects expire and the existing cleanup rules apply.
-5. Blocking waits for the worker HTTP call, then runs step 4 before responding. Async publishes the same command and runs step 4 when the worker calls the API completion endpoint.
+0. The main application mints a stateless upload permission (`POST /api/admin/upload-permission`) and hands the signed `up2_` token to the client. The permission id is returned once and recorded by the caller; no permission row exists.
+1. The API verifies the signature and claims, reserves one regional Hazelcast use keyed by permission id (entry TTL equals the signature expiry, maximum three uses), and uses the permission's upload key and visibility. It inserts the original asset in the finalizing state and writes the file to object storage with the expiration tag. The asset id is the object prefix, so keys cannot collide. A request without a permission is rejected unless `media.upload-permission.required=false`; a failed upload keeps its spent use.
+2. The API resolves named transformations, builds the `UploadJobContext` (original asset id as execution identity, upload key, names, visibility, permission id, webhook flag), and sends the worker a command with the source object location, result placement, and resolved operations — no repository entities or reserved result asset ids.
+3. The worker downloads the source, transforms it, allocates a fresh asset id and prefix for every output of that execution, uploads the results with expiration tags, and echoes the job context. It does not insert rows, change tags to permanent, or finalize.
+4. The API inserts the result assets in the finalizing state, removes the expiration tags, calls the optional signed social success webhook when enabled (a rejection or exhausted retry fails the upload without publishing it), then commits one transaction: assets become ready, the upload row (with the permission id) and variant rows are inserted. First write under the upload key wins; an existing upload is returned idempotently. If that transaction fails, the objects expire and cleanup applies.
+5. Blocking waits for the worker HTTP call, then runs step 4 before responding. Async publishes the same command, and the worker calls the admin-key-guarded completion endpoint to run step 4.
 
-Failure policy (`upload-lifecycle.md` has the lifecycle rules): retry recoverable
-worker failures, and mark the attempt failed when retries are exhausted or the error is
-unrecoverable. Fresh result asset ids per execution are what make retries safe for both blocking and
-async delivery. Completion is idempotent on `attemptId`. The attempt has no processing status; a
-dead-lettered command marks the attempt failed.
+Failure policy (`upload-lifecycle.md` has the lifecycle rules): retry recoverable worker failures; when retries are exhausted or an error is unrecoverable, the failure path reports the terminal outcome to the optional social failure webhook. Fresh result asset ids per execution make retries safe for blocking and async delivery. There are no upload process or attempt rows; the administrative status endpoint under `/api/admin/upload/status/{uploadKey}` reports only finalized uploads, and client-visible async status is owned by the social receipt.
 
 ## Periodic asset cleanup
 
@@ -99,11 +95,9 @@ dead-lettered command marks the attempt failed.
 `AssetCleanupScheduler`, configured by `media.cleanup.*`). Two steps, both batched and idempotent:
 
 - Assets that stayed `FINALIZING` past `media.cleanup.finalizing-max-duration` are failed uploads (a
-  crashed API, a lost async completion, a worker that never called back). They move to `DELETED`, and
-  the still pending attempts of those assets are closed as `FAILED` in the same transaction, so the
-  upload status endpoint stops reporting `PENDING` for an upload that can never arrive. The duration
-  stays below the temporary-object lifetime, so a slow upload cannot be finalized after its objects
-  expired.
+  crashed API, a lost async completion, a worker that never called back). They move to `DELETED`.
+  The duration stays below the temporary-object lifetime, so a slow upload cannot be finalized after
+  its objects expired.
 - Assets in `DELETED` (marked by the cleanup or by the admin upload deletion) lose their objects
   first and their registrations after that. A failed deletion keeps the row `DELETED` and the next
   cycle retries it; the page cursor moves past the failed asset, so it never holds up the newer ones.
@@ -122,8 +116,7 @@ instance.
 
 ## Reads, visibility, and download tokens
 
-An upload is `PUBLIC` or `PRIVATE`; the visibility is chosen by the upload permission and stored on
-the attempt and the finalized upload. The upload key is restricted to `[A-Za-z0-9_-]{1,100}`, so it
+An upload is `PUBLIC` or `PRIVATE`; the visibility is chosen by the upload permission and stored on the finalized upload. The upload key is restricted to `[A-Za-z0-9_-]{1,100}`, so it
 is one unambiguous URL segment and one unambiguous HMAC input. Read URLs carry one file's cache version (that file asset's `createdAt.toEpochMilli()` as a decimal
 string) as the last path segment before the cosmetic extension: a public read ignores it and serves
 anyone, and a private read requires it together with the signed download token for that file. A new

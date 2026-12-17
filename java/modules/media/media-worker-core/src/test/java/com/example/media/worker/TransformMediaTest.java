@@ -1,5 +1,10 @@
 package com.example.media.worker;
 
+import com.example.media.contract.asset.AssetId;
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
+
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.ImageMetadata;
 import com.example.media.contract.asset.VideoMetadata;
@@ -10,7 +15,6 @@ import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.transformation.VideoEncoding;
 import com.example.media.contract.transformation.VideoTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.PlannedImageOutput;
 import com.example.media.contract.worker.PlannedVideoOutput;
@@ -50,7 +54,7 @@ class TransformMediaTest {
     private final FakeMediaProcessing processing = new FakeMediaProcessing();
     private final TransformMedia transformMedia = new TransformMedia(objectStore, "media-worker-test");
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final ObjectRef SOURCE = new ObjectRef("eu-west", "uploads", "3f2b/original_jpg");
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
     private static final ImageTransformationSpec WEBP_50 =
@@ -62,7 +66,7 @@ class TransformMediaTest {
     void downloadsTransformsAndUploadsUnderThePlacementWithFreshAssetIds() {
         var incoming = plannedOutput(null, WEBP_50);
         var eager = plannedOutput("profile", JPEG_80);
-        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(incoming, eager));
+        var command = new ImageTransformCommand(JOB, SOURCE, List.of(incoming, eager));
 
         var outcome = transformMedia.transform(command, processing);
 
@@ -125,7 +129,7 @@ class TransformMediaTest {
                 return new ProcessedFile<>(outputDir.resolve("master.m3u8"), metadata);
             }
         };
-        var command = new VideoTransformCommand(ATTEMPT_ID, SOURCE,
+        var command = new VideoTransformCommand(JOB, SOURCE,
                 List.of(new PlannedVideoOutput("hls", PLACEMENT, spec)));
 
         var output = transformMedia.transform(command, hlsProcessing).outputs().getFirst();
@@ -143,7 +147,7 @@ class TransformMediaTest {
     /** The overwrite regression: retrying a command must never reuse an object key. */
     @Test
     void aRetriedCommandGetsFreshObjectKeys() {
-        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+        var command = new ImageTransformCommand(JOB, SOURCE, List.of(plannedOutput(null, WEBP_50)));
 
         var first = transformMedia.transform(command, processing);
         var second = transformMedia.transform(command, processing);
@@ -161,7 +165,7 @@ class TransformMediaTest {
 
     @Test
     void deletesTheWorkDirectoryWhenTheRunEnds() {
-        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+        var command = new ImageTransformCommand(JOB, SOURCE, List.of(plannedOutput(null, WEBP_50)));
 
         transformMedia.transform(command, processing);
 
@@ -171,7 +175,7 @@ class TransformMediaTest {
 
     @Test
     void aFailedTransformUploadsNothingAndCleansUp() {
-        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+        var command = new ImageTransformCommand(JOB, SOURCE, List.of(plannedOutput(null, WEBP_50)));
         processing.fail.set(true);
 
         assertThatThrownBy(() -> transformMedia.transform(command, processing))
@@ -206,7 +210,7 @@ class TransformMediaTest {
                         return new MediaProcessing.ProcessedFile<>(entryPoint, new ImageMetadata(10, 10));
                     }
                 };
-        var command = new ImageTransformCommand(ATTEMPT_ID, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+        var command = new ImageTransformCommand(JOB, SOURCE, List.of(plannedOutput(null, WEBP_50)));
 
         assertThatThrownBy(() -> transformMedia.transform(command, mismatchedProcessing))
                 .isInstanceOf(IllegalStateException.class)

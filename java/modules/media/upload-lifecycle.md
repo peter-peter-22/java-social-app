@@ -13,7 +13,7 @@ The goal of the defined upload lifecycle mechanisms is to ensure that there are 
 - They are registered to the database before their lifespan becomes permanent.
 - The uploads have a limited max duration.
 - The final upload registration is atomic and cannot overwrite.
-- The upload permissions have a limited use budget.
+- The upload permissions are stateless HMAC signatures with a regional Hazelcast use budget (maximum three uses, entries expire with the signature).
 - All files and transformations get a unique asset.
 - Every worker execution allocates fresh result asset ids, so a retried transformation never reuses a key.
 - The registered assets are immutable; a result asset is inserted and never reused or updated.
@@ -43,19 +43,23 @@ The chance of the overlapping UUIDv4s is expected to be very small, this probabl
 
 ### Fail during upload
 The upload can be retried from the client (for example the browser).
-The registration of the upload attempt and its assets might be present in the database.
-The asset registries are cleaned up periodically.
+The original and result asset registrations may be present in the FINALIZING state and are cleaned
+up periodically. There are no upload process or attempt rows; the first finalizing insert under an
+upload key wins.
 
-### What happens to the failed upload attempts
-The registration of the upload attempts are kept, they don't interfere with further actions or take too much space.
-Adding another expiration and cleanup for the attempts would add unnecessary complexity.
+### What happens to failed upload jobs
+The job context is carried only by the worker message/result; no durable attempt row exists. A
+terminal failure is reported to the optional social webhook and the finalizing assets are cleaned
+up.
 
 ### The upload is retried
-All uploaded assets get unique identity, the new attempt won't overlap with the previous ones.
+All uploaded assets get unique identity, the new execution won't overlap with the previous ones.
 
 ### Spamming retries
-The upload permission has a limited use budget, this prevents abuse. A failed attempt revokes what
-is left of it, so a retry needs a fresh permission.
+The upload permission has a limited use budget (maximum three uses, enforced in regional Hazelcast
+and expiring with the signature), which bounds retries and total uploaded bytes together with the
+permission maxBytes. A failed upload keeps its spent use; no explicit permission revocation is
+kept.
 
 ### Fail after finalization
 The finalized permanent files remain registered in the database until they are deleted by the periodic cleanup.
@@ -80,14 +84,14 @@ Any duplication or invalid value causes constraint error and transaction rollbac
 The HTTP client retries transport failures and worker server errors up to a bounded count.
 Every worker execution allocates fresh result asset ids, so a retry writes to new object keys and
 does not collide with the files of a failed execution.
-When the retry count is exceeded, the attempt is marked FAILED and the request fails.
+When the retry count is exceeded, the failure path reports the terminal failure and the request fails.
 Unrecoverable errors, such as a 4xx answer from the worker, are not retried.
 
 ### The async transformation fails
 The message queue retries it. Every delivery is a new worker execution with fresh asset ids, so a
 redelivery after a partial write is safe.
-Exceeding the retry count or reaching an unrecoverable error marks the attempt as FAILED.
-Completion is idempotent on the attempt id.
+Exceeding the retry count or reaching an unrecoverable error reports the terminal failure to the configured social webhook.
+Completion is idempotent on the upload key/job context; the first finalizing write wins.
 
 ### A file expires during finalization
 Removing the expiration of the missing file fails, so no rows are committed. The files tagged
@@ -136,11 +140,9 @@ One scheduled use case in the API does both cleanups (`AssetCleanup`, configured
 `media.cleanup.*`):
 
 - **Timed-out finalization.** The assets registered longer ago than `finalizing-max-duration` that are
-  still finalizing are failed uploads. They move to `DELETED`, and the still pending attempts of those
-  assets are closed as `FAILED` in the same transaction, so the upload status endpoint stops reporting
-  `PENDING` for an upload that can never arrive. The duration stays shorter than the temporary-object
-  lifetime, so the cleanup still sees the objects before the lifecycle rule removes them, and
-  a slow upload can no longer be finalized.
+  still finalizing are failed uploads. They move to `DELETED`. The duration stays shorter than the
+  temporary-object lifetime, so the cleanup still sees the objects before the lifecycle rule removes
+  them, and a slow upload can no longer be finalized.
 - **Deletion.** The assets in `DELETED` — marked by the cleanup or by the admin upload deletion — lose
   their objects first and their registrations after that. A failed deletion keeps the row `DELETED`
   and the next cycle retries it; the page cursor moves past a failing asset, so it never holds up the

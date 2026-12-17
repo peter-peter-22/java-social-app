@@ -44,9 +44,9 @@ paths:
       tags:
       - completion
       summary: Complete an image transform
-      description: "Idempotent on the attempt id; a duplicate delivery finalizes the\
-        \ same way. The answers stop the worker's retries: success is 204, a result\
-        \ the attempt can never accept is a 4xx (stop retries), an unexpected failure\
+      description: "Idempotent on the job context; a duplicate delivery finalizes\
+        \ the same way. The answers stop the worker's retries: success is 204, a result\
+        \ the upload job can never accept is a 4xx (stop retries), an unexpected failure\
         \ is 500 (retry)."
       operationId: completeImage
       requestBody:
@@ -70,12 +70,6 @@ paths:
 components:
   schemas:
     AssetId:
-      type: object
-      properties:
-        value:
-          type: string
-          format: uuid
-    AttemptId:
       type: object
       properties:
         value:
@@ -110,6 +104,39 @@ components:
           type: string
         keyPrefix:
           type: string
+    UploadJobContext:
+      type: object
+      properties:
+        originalAssetId:
+          $ref: "#/components/schemas/AssetId"
+        uploadKey:
+          $ref: "#/components/schemas/UploadKey"
+        eagerTransformationNames:
+          type: array
+          items:
+            type: string
+        incomingTransformationName:
+          type: string
+        visibility:
+          type: string
+          enum:
+          - PUBLIC
+          - PRIVATE
+        uploadPermissionId:
+          $ref: "#/components/schemas/UploadPermissionId"
+        webhookEnabled:
+          type: boolean
+    UploadKey:
+      type: object
+      properties:
+        value:
+          type: string
+    UploadPermissionId:
+      type: object
+      properties:
+        value:
+          type: string
+          format: uuid
     VideoMetadata:
       type: object
       properties:
@@ -125,8 +152,8 @@ components:
     VideoTransformResult:
       type: object
       properties:
-        attemptId:
-          $ref: "#/components/schemas/AttemptId"
+        job:
+          $ref: "#/components/schemas/UploadJobContext"
         outputs:
           type: array
           items:
@@ -165,8 +192,8 @@ components:
     ImageTransformResult:
       type: object
       properties:
-        attemptId:
-          $ref: "#/components/schemas/AttemptId"
+        job:
+          $ref: "#/components/schemas/UploadJobContext"
         outputs:
           type: array
           items:

@@ -287,6 +287,45 @@ paths:
           description: Unexpected failure.
       security:
       - bearerJwt: []
+  /api/upload-permissions/{receiptId}:
+    get:
+      tags:
+      - upload-permissions
+      summary: Read an upload receipt status
+      description: Returns the receipt status for the authenticated owner. READY means
+        the media upload is ready for confirmation; FAILED means the async transformation
+        failed.
+      operationId: status
+      parameters:
+      - name: receiptId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: The receipt status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadReceiptStatusResponse"
+        "404":
+          description: Unknown receipt or not owned by the caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadReceiptStatusResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "401":
+          description: Missing or unusable credential.
+        "403":
+          description: Unverified email on login; well formed but not yet authorized.
+        "500":
+          description: Unexpected failure.
+      security:
+      - bearerJwt: []
   /api/posts/{id}:
     get:
       tags:
@@ -637,6 +676,24 @@ components:
           $ref: "#/components/schemas/ProfileMediaRequest"
         profileBanner:
           $ref: "#/components/schemas/ProfileMediaRequest"
+    UploadReceiptStatusResponse:
+      type: object
+      properties:
+        receiptId:
+          type: string
+          format: uuid
+        uploadKey:
+          type: string
+        status:
+          type: string
+          enum:
+          - ISSUED
+          - READY
+          - CONFIRMED
+          - FAILED
+        expiresAt:
+          type: string
+          format: date-time
     MeResponse:
       type: object
       properties:

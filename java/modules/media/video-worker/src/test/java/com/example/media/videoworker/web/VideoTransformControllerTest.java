@@ -1,12 +1,15 @@
 package com.example.media.videoworker.web;
 
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
+
 import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.VideoMetadata;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.transformation.VideoEncoding;
 import com.example.media.contract.transformation.VideoTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.CompletedVideoOutput;
 import com.example.media.contract.worker.PlannedVideoOutput;
 import com.example.media.contract.worker.VideoTransformCommand;
@@ -52,18 +55,18 @@ class VideoTransformControllerTest {
     @MockitoBean
     TransformVideo transformVideo;
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
 
     @Test
     void transformsAVideo() throws Exception {
         var command = new VideoTransformCommand(
-                ATTEMPT_ID,
+                JOB,
                 new ObjectRef("eu-west", "uploads", "3f2b/original_mp4"),
                 List.of(new PlannedVideoOutput(null, PLACEMENT, mp4())));
         var outputId = AssetId.generate();
         var result = new VideoTransformResult(
-                ATTEMPT_ID,
+                JOB,
                 List.of(new CompletedVideoOutput(
                         outputId,
                         PLACEMENT.prefixOf(outputId),
@@ -79,7 +82,7 @@ class VideoTransformControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(command)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.attemptId.value").value(ATTEMPT_ID.value().toString()));
+                .andExpect(jsonPath("$.job.originalAssetId.value").value(JOB.originalAssetId().value().toString()));
 
         verify(transformVideo).transform(command);
     }
@@ -88,8 +91,8 @@ class VideoTransformControllerTest {
     void badInputIsBadRequest() throws Exception {
         // the contract rejects a command without planned outputs
         var body = """
-                {"attemptId":{"value":"%s"},"source":{"region":"eu-west","bucket":"uploads","key":"3f2b/original_mp4"},"outputs":[]}
-                """.formatted(UUID.randomUUID());
+                {"job":null,"source":{"region":"eu-west","bucket":"uploads","key":"3f2b/original_mp4"},"outputs":[]}
+                """;
 
         mockMvc.perform(post("/api/transform/video")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -100,7 +103,7 @@ class VideoTransformControllerTest {
     @Test
     void unexpectedFailureIsServerError() throws Exception {
         var command = new VideoTransformCommand(
-                ATTEMPT_ID,
+                JOB,
                 new ObjectRef("eu-west", "uploads", "3f2b/original_mp4"),
                 List.of(new PlannedVideoOutput(null, PLACEMENT, mp4())));
         when(transformVideo.transform(any())).thenThrow(new RuntimeException("boom"));

@@ -1,105 +1,81 @@
 package com.example.media.api.security;
 
-import com.example.media.contract.port.UploadPermissionRegistry;
 import com.example.media.contract.upload.UploadKey;
 import com.example.media.contract.upload.UploadPermission;
 import com.example.media.contract.upload.UploadPermissionDeniedException;
 import com.example.media.contract.upload.UploadPermissionExhaustedException;
+import com.example.media.contract.upload.UploadPermissionExpiredException;
 import com.example.media.contract.upload.UploadPermissionId;
-import com.example.media.contract.upload.UploadPermissionStatus;
 import com.example.media.contract.upload.UploadVisibility;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.HexFormat;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/**
- * The upload use case's permission check: a missing token is denied only while a permission is
- * required, a token is looked up by its SHA-256 hash, every stored constraint must match the upload,
- * and only a matching upload reserves a use. The registry is a mock, so the test asserts exactly
- * what the checker asks of it.
- */
+/** The upload use case's permission check: verify claims, then reserve one regional use. */
 class UploadPermissionValidatorTest {
-
     private static final Instant NOW = Instant.parse("2026-11-25T12:00:00Z");
-    private static final String TOKEN = "up1_token";
+    private static final String TOKEN = "up2_token";
     private static final UploadKey KEY = new UploadKey("cover_123");
     private static final UploadPermissionId PERMISSION_ID = new UploadPermissionId(UUID.randomUUID());
+    private static final UploadPermissionProperties PROPERTIES = new UploadPermissionProperties(
+            true, Duration.ofMinutes(10), Duration.ofHours(1), 1, 3,
+            "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", "k1", null, null, Duration.ofSeconds(5));
 
-    private final UploadPermissionRegistry registry = mock();
-
-    private final UploadPermissionValidator requiredValidator = validator(true);
-    private final UploadPermissionValidator optionalValidator = validator(false);
+    private final UploadPermissionTokenService tokenService = mock();
+    private final UploadPermissionUsageStore usageStore = mock();
+    private final UploadPermissionValidator validator = new UploadPermissionValidator(
+            tokenService, usageStore, PROPERTIES, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void deniesAMissingPermissionWhenItIsRequired() {
-        assertThatThrownBy(() -> requiredValidator.consume(null, constraints()))
+        assertThatThrownBy(() -> validator.consume(null, constraints()))
                 .isInstanceOf(UploadPermissionDeniedException.class);
-        verify(registry, never()).findByTokenHash(anyString());
+        verify(usageStore, never()).consume(any(), any(Integer.class), any());
     }
 
     @Test
     void allowsAPermissionlessUploadWhenItIsNotRequired() {
-        assertThat(optionalValidator.consume(null, constraints())).isNull();
-        verify(registry, never()).findByTokenHash(anyString());
+        var optional = new UploadPermissionValidator(
+                tokenService, usageStore,
+                new UploadPermissionProperties(false, Duration.ofMinutes(10), Duration.ofHours(1), 1, 3,
+                        PROPERTIES.secret(), "k1", null, null, Duration.ofSeconds(5)),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+
+        assertThat(optional.consume(null, constraints())).isNull();
+        verify(usageStore, never()).consume(any(), any(Integer.class), any());
     }
 
     @Test
-    void deniesAnUnknownToken() {
-        when(registry.findByTokenHash(anyString())).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> requiredValidator.consume(TOKEN, constraints()))
-                .isInstanceOf(UploadPermissionDeniedException.class);
-        verify(registry, never()).consume(anyString(), any());
-    }
-
-    @Test
-    void looksTheTokenUpByItsSha256Hash() throws Exception {
-        when(registry.findByTokenHash(anyString())).thenReturn(Optional.of(permission()));
-        when(registry.consume(anyString(), any())).thenAnswer(_ -> permission());
-
-        requiredValidator.consume(TOKEN, constraints());
-
-        var hash = ArgumentCaptor.forClass(String.class);
-        verify(registry).findByTokenHash(hash.capture());
-        assertThat(hash.getValue()).isEqualTo(sha256Hex(TOKEN));
-        verify(registry).consume(hash.getValue(), NOW);
-    }
-
-    @Test
-    void returnsTheConsumedPermission() {
+    void verifiesTheTokenAndConsumesOneUseWithTokenTtl() {
         var permission = permission();
-        when(registry.findByTokenHash(anyString())).thenReturn(Optional.of(permission));
-        when(registry.consume(anyString(), any())).thenAnswer(_ -> permission);
+        when(tokenService.verify(TOKEN)).thenReturn(permission);
 
-        var consumed = requiredValidator.consume(TOKEN, constraints());
+        var consumed = validator.consume(TOKEN, constraints());
 
         assertThat(consumed).isSameAs(permission);
+        var ttl = ArgumentCaptor.forClass(Duration.class);
+        verify(usageStore).consume(eq(PERMISSION_ID), eq(1), ttl.capture());
+        assertThat(ttl.getValue()).isEqualTo(Duration.ofMinutes(10).plusSeconds(5));
     }
 
     @Test
-    void validatesEveryStoredConstraintBeforeSpendingAUse() {
-        when(registry.findByTokenHash(anyString())).thenReturn(Optional.of(permission()));
-
+    void doesNotSpendAUseWhenTheConstraintsDoNotMatch() {
+        when(tokenService.verify(TOKEN)).thenReturn(permission());
         var mismatches = List.of(
                 constraints("other_key", "jpg", "image/jpeg", 3, List.of("profile"), "optimize"),
                 constraints(KEY.value(), "png", "image/jpeg", 3, List.of("profile"), "optimize"),
@@ -110,44 +86,37 @@ class UploadPermissionValidatorTest {
                 constraints(KEY.value(), "jpg", "image/jpeg", 3, List.of("thumb", "profile"), "optimize"));
 
         for (var constraints : mismatches) {
-            assertThatThrownBy(() -> requiredValidator.consume(TOKEN, constraints))
+            assertThatThrownBy(() -> validator.consume(TOKEN, constraints))
                     .as("constraints %s", constraints)
                     .isInstanceOf(UploadPermissionDeniedException.class);
         }
-        verify(registry, never()).consume(anyString(), any());
+        verify(usageStore, never()).consume(any(), any(Integer.class), any());
     }
 
     @Test
     void doesNotCheckConstraintsThePermissionLeavesOpen() {
         var open = permission(null, null, List.of(), null);
-        when(registry.findByTokenHash(anyString())).thenReturn(Optional.of(open));
-        when(registry.consume(anyString(), any())).thenAnswer(_ -> open);
+        when(tokenService.verify(TOKEN)).thenReturn(open);
 
-        var consumed = requiredValidator.consume(TOKEN,
+        var consumed = validator.consume(TOKEN,
                 constraints(KEY.value(), "jpg", "application/octet-stream", 4294967296L, List.of(), null));
 
         assertThat(consumed).isSameAs(open);
-        verify(registry).consume(anyString(), eq(NOW));
     }
 
     @Test
-    void propagatesTheRegistryExpiryAndExhaustion() {
-        when(registry.findByTokenHash(anyString())).thenReturn(Optional.of(permission()));
-        when(registry.consume(anyString(), any()))
-                .thenThrow(new UploadPermissionExhaustedException("no uses left"));
+    void propagatesTokenAndUsageFailures() {
+        when(tokenService.verify(TOKEN)).thenThrow(new UploadPermissionExpiredException("expired"));
+        assertThatThrownBy(() -> validator.consume(TOKEN, constraints()))
+                .isInstanceOf(UploadPermissionExpiredException.class);
 
-        assertThatThrownBy(() -> requiredValidator.consume(TOKEN, constraints()))
+        org.mockito.Mockito.doReturn(permission()).when(tokenService).verify(TOKEN);
+        org.mockito.Mockito.doThrow(new UploadPermissionExhaustedException("no uses left"))
+                .when(usageStore).consume(any(), any(Integer.class), any());
+        assertThatThrownBy(() -> validator.consume(TOKEN, constraints()))
                 .isInstanceOf(UploadPermissionExhaustedException.class);
     }
 
-    private UploadPermissionValidator validator(boolean required) {
-        return new UploadPermissionValidator(
-                registry,
-                new UploadPermissionProperties(required, Duration.ofMinutes(10), Duration.ofHours(1), 1, 10),
-                Clock.fixed(NOW, ZoneOffset.UTC));
-    }
-
-    /** A permission for {@link #KEY} with every constraint set. */
     private static UploadPermission permission() {
         return permission("image/jpeg", 1024L, List.of("profile"), "optimize");
     }
@@ -155,9 +124,8 @@ class UploadPermissionValidatorTest {
     private static UploadPermission permission(
             String contentType, Long maxBytes, List<String> eagerNames, String incomingName) {
         return new UploadPermission(
-                PERMISSION_ID, "hash", KEY, "jpg", contentType, maxBytes, eagerNames, incomingName,
-                UploadVisibility.PRIVATE, NOW.plus(Duration.ofMinutes(10)), 1, 0,
-                UploadPermissionStatus.ACTIVE, NOW);
+                PERMISSION_ID, KEY, "jpg", contentType, maxBytes, eagerNames, incomingName,
+                UploadVisibility.PRIVATE, NOW.plus(Duration.ofMinutes(10)), 1, false);
     }
 
     private static UploadPermissionValidator.Constraints constraints() {
@@ -165,20 +133,9 @@ class UploadPermissionValidatorTest {
     }
 
     private static UploadPermissionValidator.Constraints constraints(
-            String uploadKey,
-            String extension,
-            String contentType,
-            long bytes,
-            List<String> eagerNames,
-            String incomingName
-    ) {
+            String uploadKey, String extension, String contentType, long bytes,
+            List<String> eagerNames, String incomingName) {
         return new UploadPermissionValidator.Constraints(
                 uploadKey, extension, contentType, bytes, eagerNames, incomingName);
-    }
-
-    private static String sha256Hex(String token) throws Exception {
-        var digest = MessageDigest.getInstance("SHA-256")
-                .digest(token.getBytes(StandardCharsets.UTF_8));
-        return HexFormat.of().formatHex(digest);
     }
 }

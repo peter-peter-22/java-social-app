@@ -1,12 +1,16 @@
 package com.example.media.videoworker.transform;
 
+import com.example.media.contract.asset.AssetId;
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
+
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.VideoMetadata;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.transformation.VideoEncoding;
 import com.example.media.contract.transformation.VideoTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.PlannedVideoOutput;
 import com.example.media.contract.worker.VideoTransformCommand;
 import com.example.media.worker.TransformMedia;
@@ -31,7 +35,7 @@ import static org.mockito.Mockito.mock;
  */
 class TransformVideoTest {
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final ObjectRef SOURCE = new ObjectRef("eu-west", "uploads", "3f2b/original_mp4");
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
     private static final VideoTransformationSpec MP4 =
@@ -47,11 +51,11 @@ class TransformVideoTest {
     @Test
     void mapsTheSharedOutcomeToTheVideoResult() {
         var command = new VideoTransformCommand(
-                ATTEMPT_ID, SOURCE, List.of(new PlannedVideoOutput(null, PLACEMENT, MP4)));
+                JOB, SOURCE, List.of(new PlannedVideoOutput(null, PLACEMENT, MP4)));
 
         var result = useCase.transform(command);
 
-        assertThat(result.attemptId()).isEqualTo(ATTEMPT_ID);
+        assertThat(result.job()).isEqualTo(JOB);
         assertThat(result.sourceMetadata()).isEqualTo(new VideoMetadata(320, 240, 10_000));
         assertThat(result.outputs()).hasSize(1);
 

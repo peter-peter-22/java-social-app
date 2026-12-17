@@ -9,7 +9,9 @@ import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.transformation.VideoEncoding;
 import com.example.media.contract.transformation.VideoTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.CompletedImageOutput;
 import com.example.media.contract.worker.CompletedVideoOutput;
 import com.example.media.contract.worker.ImageTransformCommand;
@@ -34,13 +36,13 @@ class WorkerMessageJsonTest {
 
     ObjectMapper objectMapper = MediaJson.create();
 
-    private final AttemptId attemptId = new AttemptId(UUID.randomUUID());
+    private final UploadJobContext job = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
 
     @Test
     void commandRoundTrip() {
         var command = new ImageTransformCommand(
-                attemptId,
+                job,
                 new ObjectRef("eu-west", "uploads", "3f2b/original_jpg"),
                 List.of(
                         new PlannedImageOutput(
@@ -66,7 +68,7 @@ class WorkerMessageJsonTest {
     void resultRoundTrip() {
         var outputId = AssetId.generate();
         var result = new ImageTransformResult(
-                attemptId,
+                job,
                 List.of(new CompletedImageOutput(
                         outputId,
                         PLACEMENT.prefixOf(outputId),
@@ -86,7 +88,7 @@ class WorkerMessageJsonTest {
 
     @Test
     void resultWithoutSourceMetadataRoundTrips() {
-        var result = new ImageTransformResult(attemptId, List.of(), null);
+        var result = new ImageTransformResult(job, List.of(), null);
 
         var json = objectMapper.writeValueAsString(result);
 
@@ -97,7 +99,7 @@ class WorkerMessageJsonTest {
     @Test
     void videoCommandRoundTrip() {
         var command = new VideoTransformCommand(
-                attemptId,
+                job,
                 new ObjectRef("eu-west", "uploads", "3f2b/original_mp4"),
                 List.of(
                         new PlannedVideoOutput(null, PLACEMENT, mp4()),
@@ -114,7 +116,7 @@ class WorkerMessageJsonTest {
     void videoResultRoundTrip() {
         var outputId = AssetId.generate();
         var result = new VideoTransformResult(
-                attemptId,
+                job,
                 List.of(new CompletedVideoOutput(
                         outputId,
                         PLACEMENT.prefixOf(outputId),

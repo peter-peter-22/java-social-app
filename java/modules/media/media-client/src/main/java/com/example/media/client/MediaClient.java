@@ -1,6 +1,5 @@
 package com.example.media.client;
 
-import com.example.media.contract.upload.UploadAttemptStatus;
 import com.example.media.json.MediaJson;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.jspecify.annotations.NullMarked;
@@ -53,10 +52,6 @@ public final class MediaClient {
 
     /** The accepted upload: {@code async} is true when the transformations are queued. */
     public record UploadResult(String uploadKey, Instant createdAt, boolean async, @Nullable String version) {
-    }
-
-    /** The status of the key's active upload attempt. */
-    public record UploadStatus(String uploadKey, UploadAttemptStatus status, @Nullable String version) {
     }
 
     /**
@@ -279,14 +274,6 @@ public final class MediaClient {
     ) {
         return read("/api/get/video/%s/%s/%s/%s".formatted(uploadKey, transformation, version, relativePath),
                 credential);
-    }
-
-    /** Polls the status of the key's active upload attempt. */
-    public UploadStatus uploadStatus(String uploadKey) {
-        return restClient.get()
-                .uri("/api/upload/status/%s".formatted(uploadKey))
-                .retrieve()
-                .body(UploadStatus.class);
     }
 
     private DownloadedImage read(String path, @Nullable DownloadCredential credential) {

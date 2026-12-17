@@ -104,7 +104,7 @@ test('facade maps HTTP failures to MediaRestError with the status only', async (
 
   try {
     await assert.rejects(
-      new MediaRestClient().uploadStatus('missing'),
+      new MediaRestClient().readImageOriginal('missing', '123', 'jpg'),
       (error: unknown) => {
         assert.ok(error instanceof MediaRestError);
         assert.equal((error as MediaRestError).status, 403);

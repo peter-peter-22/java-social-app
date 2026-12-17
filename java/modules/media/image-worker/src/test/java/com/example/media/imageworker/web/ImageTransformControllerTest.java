@@ -1,12 +1,15 @@
 package com.example.media.imageworker.web;
 
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
+
 import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.ImageMetadata;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.CompletedImageOutput;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
@@ -52,13 +55,13 @@ class ImageTransformControllerTest {
     @MockitoBean
     TransformImage transformImage;
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
 
     @Test
     void transformsAnImage() throws Exception {
         var command = new ImageTransformCommand(
-                ATTEMPT_ID,
+                JOB,
                 new ObjectRef("eu-west", "uploads", "3f2b/original_jpg"),
                 List.of(new PlannedImageOutput(
                         null,
@@ -66,7 +69,7 @@ class ImageTransformControllerTest {
                         new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(50)))));
         var outputId = AssetId.generate();
         var result = new ImageTransformResult(
-                ATTEMPT_ID,
+                JOB,
                 List.of(new CompletedImageOutput(
                         outputId,
                         PLACEMENT.prefixOf(outputId),
@@ -82,7 +85,7 @@ class ImageTransformControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(command)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.attemptId.value").value(ATTEMPT_ID.value().toString()));
+                .andExpect(jsonPath("$.job.originalAssetId.value").value(JOB.originalAssetId().value().toString()));
 
         verify(transformImage).transform(command);
     }
@@ -91,8 +94,8 @@ class ImageTransformControllerTest {
     void badInputIsBadRequest() throws Exception {
         // the contract rejects a command without planned outputs
         var body = """
-                {"attemptId":{"value":"%s"},"source":{"region":"eu-west","bucket":"uploads","key":"3f2b/original_jpg"},"outputs":[]}
-                """.formatted(UUID.randomUUID());
+                {"job":null,"source":{"region":"eu-west","bucket":"uploads","key":"3f2b/original_jpg"},"outputs":[]}
+                """;
 
         mockMvc.perform(post("/api/transform/image")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -103,7 +106,7 @@ class ImageTransformControllerTest {
     @Test
     void unexpectedFailureIsServerError() throws Exception {
         var command = new ImageTransformCommand(
-                ATTEMPT_ID,
+                JOB,
                 new ObjectRef("eu-west", "uploads", "3f2b/original_jpg"),
                 List.of(new PlannedImageOutput(
                         null,

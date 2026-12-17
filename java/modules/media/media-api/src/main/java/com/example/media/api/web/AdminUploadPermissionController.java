@@ -32,10 +32,10 @@ public class AdminUploadPermissionController {
 
     @Operation(
             summary = "Issue an upload permission",
-            description = "Mints one raw up1_ bearer token; only its hash is stored, so the caller "
-                    + "must keep the returned token. The stored constraints become authoritative "
-                    + "for the upload that consumes it. The answer is Cache-Control: no-store; "
-                    + "never log the token.",
+            description = "Mints one stateless HMAC-signed up2_ bearer token carrying the constraints, "
+                    + "expiry, permission id, and use budget; no database row is stored, so the caller "
+                    + "must keep the returned token and permission id. The answer is Cache-Control: "
+                    + "no-store; never log the token.",
             security = @SecurityRequirement(name = "adminKey"),
             responses = {
                     @ApiResponse(responseCode = "200", description = "The issued permission with its raw token.")
@@ -51,7 +51,8 @@ public class AdminUploadPermissionController {
                 body.incomingTransformation(),
                 body.visibility(),
                 body.expiresInSeconds(),
-                body.maxUses()));
+                body.maxUses(),
+                body.webhookEnabled()));
         var permission = issued.permission();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())

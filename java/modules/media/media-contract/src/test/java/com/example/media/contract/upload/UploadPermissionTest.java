@@ -1,10 +1,12 @@
 package com.example.media.contract.upload;
 
+import com.example.media.contract.asset.AssetId;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -15,53 +17,19 @@ class UploadPermissionTest {
     private static final UploadKey KEY = new UploadKey("cover");
 
     @Test
-    void anActivePermissionWithRemainingUsesIsUsable() {
-        var permission = permission(UploadPermissionStatus.ACTIVE, 3, 2);
+    void anUnexpiredPermissionIsUsable() {
+        var permission = permission(NOW.plusSeconds(600));
 
-        assertThat(permission.isUsableAt(NOW)).isTrue();
-    }
-
-    @Test
-    void anExpiredPermissionIsNotUsable() {
-        var permission = permission(UploadPermissionStatus.ACTIVE, 3, 0);
-
-        assertThat(permission.isUsableAt(NOW.plusSeconds(599))).isTrue();
-        assertThat(permission.isUsableAt(NOW.plusSeconds(600))).isFalse();
-    }
-
-    @Test
-    void anExhaustedPermissionIsNotUsable() {
-        assertThat(permission(UploadPermissionStatus.EXHAUSTED, 3, 3).isUsableAt(NOW)).isFalse();
-    }
-
-    @Test
-    void aRevokedPermissionIsNotUsableEvenWithRemainingUses() {
-        assertThat(permission(UploadPermissionStatus.REVOKED, 3, 0).isUsableAt(NOW)).isFalse();
-    }
-
-    @Test
-    void aPermissionWithoutRemainingUsesIsNotUsable() {
-        assertThat(permission(UploadPermissionStatus.ACTIVE, 3, 3).isUsableAt(NOW)).isFalse();
+        assertThat(permission.isUnexpiredAt(NOW)).isTrue();
+        assertThat(permission.isUnexpiredAt(NOW.plusSeconds(600))).isFalse();
     }
 
     @Test
     void copyOfTheTransformationNamesIsDefensive() {
         var names = new ArrayList<>(List.of("profile"));
         var permission = new UploadPermission(
-                new UploadPermissionId(java.util.UUID.randomUUID()),
-                "a".repeat(64),
-                KEY,
-                "jpg",
-                "image/jpeg",
-                1024L,
-                names,
-                null,
-                UploadVisibility.PUBLIC,
-                NOW.plusSeconds(600),
-                1,
-                0,
-                UploadPermissionStatus.ACTIVE,
-                NOW);
+                new UploadPermissionId(UUID.randomUUID()), KEY, "jpg", "image/jpeg", 1024L,
+                names, null, UploadVisibility.PUBLIC, NOW.plusSeconds(600), 1, false);
 
         names.add("thumb");
 
@@ -71,52 +39,34 @@ class UploadPermissionTest {
     }
 
     @Test
-    void rejectsMoreUsesThanTheBudgetAllows() {
-        assertThatThrownBy(() -> permission(UploadPermissionStatus.ACTIVE, 1, 2))
+    void rejectsNonPositiveBudgetsAndSizes() {
+        assertThatThrownBy(() -> new UploadPermission(
+                new UploadPermissionId(UUID.randomUUID()), KEY, "jpg", null, 1024L,
+                List.of(), null, UploadVisibility.PUBLIC, NOW, 0, false))
                 .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void rejectsNonPositiveBudgets() {
-        assertThatThrownBy(() -> new NewUploadPermission(
-                KEY, "jpg", null, 1024L, List.of(), null, UploadVisibility.PUBLIC, NOW, 0))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new NewUploadPermission(
-                KEY, "jpg", null, 0L, List.of(), null, UploadVisibility.PUBLIC, NOW, 1))
+        assertThatThrownBy(() -> new UploadPermission(
+                new UploadPermissionId(UUID.randomUUID()), KEY, "jpg", null, 0L,
+                List.of(), null, UploadVisibility.PUBLIC, NOW, 1, false))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void rejectsABlankExtension() {
-        assertThatThrownBy(() -> new NewUploadPermission(
-                KEY, " ", null, 1024L, List.of(), null, UploadVisibility.PUBLIC, NOW, 1))
+        assertThatThrownBy(() -> new UploadPermission(
+                new UploadPermissionId(UUID.randomUUID()), KEY, " ", null, 1024L,
+                List.of(), null, UploadVisibility.PUBLIC, NOW, 1, false))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void requiresAVisibility() {
-        assertThatThrownBy(() -> new NewUpload(
-                KEY, new AttemptId(java.util.UUID.randomUUID()),
-                com.example.media.contract.asset.AssetId.generate(), null, null))
+        assertThatThrownBy(() -> new NewUpload(KEY, AssetId.generate(), null, null))
                 .isInstanceOf(NullPointerException.class);
     }
 
-    private static UploadPermission permission(
-            UploadPermissionStatus status, int maxUses, int uses) {
+    private static UploadPermission permission(Instant expiresAt) {
         return new UploadPermission(
-                new UploadPermissionId(java.util.UUID.randomUUID()),
-                "a".repeat(64),
-                KEY,
-                "jpg",
-                "image/jpeg",
-                1024L,
-                List.of("profile"),
-                "optimize",
-                UploadVisibility.PRIVATE,
-                NOW.plusSeconds(600),
-                maxUses,
-                uses,
-                status,
-                NOW);
+                new UploadPermissionId(UUID.randomUUID()), KEY, "jpg", "image/jpeg", 1024L,
+                List.of("profile"), null, UploadVisibility.PUBLIC, expiresAt, 1, false);
     }
 }

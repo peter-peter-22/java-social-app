@@ -16,7 +16,7 @@ missing upload is 404, bad input is 400, and an unexpected failure is 500. Drive
 in constant time, and a blank key fails startup.
 
 `UploadPreparation` shares file validation (including desired size/content type), the transactional
-permission/asset/attempt reservation, and temporary original-object storage across all upload kinds.
+permission consumption, original asset registration, and temporary original-object storage across all upload kinds.
 The media pipeline then validates the file type for its kind: the image pipeline uses the shared
 `ImageInputFormats` catalog and the video pipeline uses `VideoInputFormats`, both on the resolved
 multipart extension/content type, independent of whether the request supplied a desired content
@@ -29,13 +29,13 @@ Original-only image/video uploads use that same completion path. Raw assets have
 no metadata rows, and no variants; they use no worker or queue. Reads use
 `GET /api/get/raw/{uploadKey}/{version}.{extension}` and the shared original read/auth/cache behavior.
 
-Upload permission issuance and enforcement live in the `security` package: the token is `up1_` plus
-32 random bytes in unpadded base64url, only its SHA-256 hash is stored, and the TTL and use budget
-are clamped to `media.upload-permission.*`. An omitted upload key is generated server-side.
-`UploadPermissionValidator` runs inside the start-upload transaction: it validates the presented
-token against every stored constraint, reserves one use, and names the upload key and visibility. The
-budget counts attempts, not successful uploads. A denial is 403; a request that fails the check
-spends no use. A terminal failure revokes the attempt's remaining uses.
+Upload permission issuance and enforcement live in the `security` package: the token is a stateless
+`up2_` HMAC-signed credential carrying the constraints, expiry, permission id, use budget and optional
+webhook flag; the TTL and use budget are clamped to `media.upload-permission.*` (maximum three uses).
+An omitted upload key is generated server-side. `UploadPermissionValidator` verifies the token,
+validates its claims against the request and reserves one use in the regional Hazelcast map keyed by
+permission id with an entry TTL equal to the signature expiry. A denial is 403; a request that fails
+the check spends no use.
 
 Download tokens live in the same package: `DownloadTokenService` binds one file version of one
 upload row (`uploadId` + file asset `version`) and signs with `media.download-token.secret`/`key-id`,
@@ -48,22 +48,29 @@ Reads answer with `Referrer-Policy: no-referrer`.
 `DELETE /api/admin/upload/{uploadKey}` deletes one finalized upload (`DeleteUpload`): the variant
 rows and the upload row in one transaction, with the upload's assets and the variants' assets moved
 to `AssetStatus.DELETED`. The objects are a separate concern and stay until `AssetCleanup` deletes
-them, then the asset registrations can go. The process and its attempts keep their rows; the
-`upload_process.upload_id` foreign key clears the process's upload reference, so the key can be
-uploaded again. Deleting the registry rows does not delete objects, so the transaction never spans a
-remote storage call.
+them, then the asset registrations can go. There are no process or attempt rows; deleting the upload
+frees the key for a new upload. Deleting the registry rows does not delete objects, so the transaction
+never spans a remote storage call.
+
+Uploads are first-write-wins: `CompleteMediaUpload` inserts the upload row directly under the unique
+upload key and returns an existing upload idempotently. The worker command/result carries the
+`UploadJobContext` (original asset id as execution identity, plan and permission id). Completion
+callbacks are guarded by the admin key. Before finalization, a configured success webhook notifies
+the social API; a rejected webhook fails the upload unrecoverably without publishing it. Terminal
+failures notify the same webhook best-effort. The administrative status endpoint lives under
+`/api/admin/upload/status/{uploadKey}` and reports only finalized uploads.
 
 `AssetCleanup` is the periodic cleanup of both cases, triggered by `AssetCleanupScheduler`: a
 `@Scheduled` task with `media.cleanup.interval`/`initial-delay` that exists only while
 `media.cleanup.enabled` is true. It moves the assets that stayed finalizing past
-`media.cleanup.finalizing-max-duration` to deleted (and closes their pending attempts), then deletes
-the objects and the registrations of the deleted assets in pages of `media.cleanup.batch-size`, up to
+`media.cleanup.finalizing-max-duration` to deleted, then deletes the objects and the registrations
+of the deleted assets in pages of `media.cleanup.batch-size`, up to
 `media.cleanup.max-batches-per-run` pages per cycle. The object calls stay outside every transaction,
 and a failed deletion keeps the asset marked for the next cycle. The status updates are guarded with
 the expected status, so the cleanup and the completion can race without corrupting the lifecycle, and
 `CompleteMediaUpload` cannot finalize an asset that the cleanup already deleted.
 
-The blocking worker adapters retry recoverable transport and worker 5xx failures. Every worker execution allocates fresh result asset ids, so a retry writes to new object keys; the API registers the reported assets at completion. The finalize derives each result's delivery protocol from the resolved encoding (`AssetDeliveryProtocol.of`), so an MP4 result is `VIDEO`, an HLS playlist is `HLS_CMAF`, and an image is `IMAGE`, and it attaches the metadata type the worker reported.
+The blocking worker adapters retry recoverable transport and worker 5xx failures. Every worker execution allocates fresh result asset ids, so a retry writes to new object keys; the API registers the reported assets at completion. The finalize derives each result's delivery protocol from the resolved encoding (`AssetDeliveryProtocol.of`), so an MP4 result is `VIDEO`, an HLS playlist is `HLS_CMAF`, and an image is `IMAGE`, and it attaches the metadata type the worker reported. Async worker callbacks carry the echoed `UploadJobContext` and are authenticated with the admin key.
 
 The application scans `com.example.media.api`. The driven adapters — the JPA registry and the Minio object store — are wired in `MediaPersistenceConfiguration`, which scans `com.example.media.registry` and `com.example.object_storage` and enables the registry's JPA repositories. Keep the scans narrow; do not blanket-scan `com.example`.
 
@@ -73,7 +80,7 @@ The behavior lock is `EndToEndTest` in the `integrationTest` suite: one command
 (`./gradlew :media-api:integrationTest`) builds both worker jars and the dev images, boots the
 `deployment` compose stack with Testcontainers, and drives the API through the `media-client` module
 over HTTP only — no in-process ports, no registry internals. Images and video both have journeys
-(blocking, async, and a corrupt source that must mark the attempt failed); the video ones run against
+(blocking, async, and a corrupt source); the video ones run against
 a short MP4 fixture with the `veryfast` preset and a much longer await budget, because an encode is
 slow. The read journeys also fetch a variant object by its path relative to the variant: the image
 variant's single file, the MP4 variant's single file, and an HLS variant's master playlist, track

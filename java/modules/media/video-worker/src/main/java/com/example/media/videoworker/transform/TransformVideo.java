@@ -39,6 +39,6 @@ public class TransformVideo {
                         output.contentType(),
                         output.metadata()))
                 .toList();
-        return new VideoTransformResult(command.attemptId(), outputs, outcome.sourceMetadata());
+        return new VideoTransformResult(command.job(), outputs, outcome.sourceMetadata());
     }
 }

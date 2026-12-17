@@ -1,10 +1,14 @@
 package com.example.media.imageworker.rabbit;
 
+import com.example.media.contract.asset.AssetId;
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
+
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.PlannedImageOutput;
@@ -33,9 +37,9 @@ class ImageTransformListenerTest {
     private final ApiCompletionClient<ImageTransformResult> completionClient = mock();
     private final ImageTransformListener listener = new ImageTransformListener(transformImage, completionClient);
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final ImageTransformCommand COMMAND = new ImageTransformCommand(
-            ATTEMPT_ID,
+            JOB,
             new ObjectRef("eu-west", "uploads", "3f2b/original_jpg"),
             List.of(new PlannedImageOutput(
                     null,
@@ -44,7 +48,7 @@ class ImageTransformListenerTest {
 
     @Test
     void transformsAndCompletes() {
-        var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+        var result = new ImageTransformResult(JOB, List.of(), null);
         when(transformImage.transform(COMMAND)).thenReturn(result);
 
         listener.onCommand(COMMAND);
@@ -64,7 +68,7 @@ class ImageTransformListenerTest {
 
     @Test
     void aCompletionFailurePropagates() {
-        var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+        var result = new ImageTransformResult(JOB, List.of(), null);
         when(transformImage.transform(COMMAND)).thenReturn(result);
         doThrow(new IllegalStateException("api down")).when(completionClient).complete(any());
 

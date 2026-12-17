@@ -5,21 +5,21 @@ import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.AsyncVideoTransformer;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.port.TransformationCatalog;
-import com.example.media.contract.port.UploadRegistry;
 import com.example.media.contract.port.VideoTransformer;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.ByteArrayInputStream;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class StartVideoUploadTest {
-
-    private final UploadRegistry uploadRegistry = mock();
     private final AssetStore assetStore = mock();
     private final TransformationCatalog transformationCatalog = mock();
     private final ObjectStore objectStore = mock();
@@ -29,14 +29,11 @@ class StartVideoUploadTest {
     private final FailMediaUpload failMediaUpload = mock();
     private final UploadPermissionValidator uploadPermissionValidator = mock();
     private final StartVideoUpload useCase = new StartVideoUpload(
-            uploadRegistry,
-            transformationCatalog,
-            videoTransformer,
-            asyncVideoTransformer,
-            completeMediaUpload,
-            failMediaUpload,
-            new UploadPreparation(uploadRegistry, assetStore, objectStore, uploadPermissionValidator,
-                    new TransactionTemplate(mock(PlatformTransactionManager.class))));
+            transformationCatalog, videoTransformer, asyncVideoTransformer,
+            completeMediaUpload, failMediaUpload,
+            new UploadPreparation(assetStore, objectStore, uploadPermissionValidator,
+                    new TransactionTemplate(mock(PlatformTransactionManager.class))),
+            Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
 
     @Test
     void rejectsAnUnsupportedVideoTypeBeforeAnythingIsWritten() {
@@ -59,13 +56,12 @@ class StartVideoUploadTest {
     }
 
     private void verifyNoCalls() {
-        verifyNoInteractions(uploadRegistry, assetStore, transformationCatalog, objectStore,
+        verifyNoInteractions(assetStore, transformationCatalog, objectStore,
                 videoTransformer, asyncVideoTransformer, uploadPermissionValidator,
                 completeMediaUpload, failMediaUpload);
     }
 
     private static StartMediaUpload.Request request(String extension) {
-        return new StartMediaUpload.Request(
-                null, "clip", extension, null, null, null, null, null);
+        return new StartMediaUpload.Request(null, "clip", extension, null, null, null, null, null);
     }
 }

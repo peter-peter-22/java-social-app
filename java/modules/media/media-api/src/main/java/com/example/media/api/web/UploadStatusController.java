@@ -14,24 +14,24 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The client's queued-upload status endpoint: after an async upload the client polls this until the
- * attempt reaches its terminal status. It only maps HTTP: the path becomes the use case's request,
- * and the attempt status becomes the response body. A key without an attempt is 404.
+ * The administrative upload status endpoint, guarded by the {@link AdminKeyFilter}. It reports a
+ * finalized upload with its version; a key without a finalized upload is 404.
  */
 @RestController
-@RequestMapping("/api")
+@RequestMapping("/api/admin")
 @RequiredArgsConstructor
 @NullMarked
-@Tag(name = "status", description = "Queued upload status: poll until the attempt finalizes.")
+@Tag(name = "admin-upload-status", description = "Administrative upload status lookup.")
 public class UploadStatusController {
     private final ReadUploadStatus readUploadStatus;
 
     @Operation(
-            summary = "Poll a queued upload",
-            description = "After an async upload (202 with async=true) the client polls this "
-                    + "until the status leaves PENDING. version is set only on SUCCESS.",
+            summary = "Read an upload status",
+            description = "Returns SUCCESS and the original file version when the upload is finalized; "
+                    + "a key without a finalized upload is 404.",
             responses = {
-                    @ApiResponse(responseCode = "200", description = "The attempt status; version only on SUCCESS.")
+                    @ApiResponse(responseCode = "200", description = "The finalized upload status; version only on SUCCESS."),
+                    @ApiResponse(responseCode = "404", description = "No finalized upload for the key.")
             })
     @GetMapping(path = "/upload/status/{uploadKey}")
     ResponseEntity<UploadStatusResponse> status(@PathVariable String uploadKey) {

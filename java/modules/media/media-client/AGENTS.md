@@ -4,12 +4,11 @@ The client SDK of the media service: two Spring `RestClient` facades over the we
 shared media JSON shape (`media-json`).
 
 - `MediaAdminClient` — the admin facade: registers named transformations, issues upload permissions,
-  and mints download tokens for private reads, with the `X-Admin-Key` header (admin uploads come
-  later).
+  reads the administrative upload status, and mints download tokens for private reads, with the
+  `X-Admin-Key` header.
 - `MediaClient` — the browser's operations: multipart image, video, and raw upload (presenting the issued
   upload permission), read original, variant, and any object of a variant by its relative path of
-  either kind (with the cache version and download credential of a private read), poll the queued
-  upload status.
+  either kind (with the cache version and download credential of a private read).
 
 `uploadRaw` uses the shared upload request with no transformations or async processing;
 `readRawOriginal` reads the finalized raw file, optionally with a private download credential.

@@ -7,19 +7,15 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * An issued upload permission: the database row behind one upload token.
+ * A verified upload permission: the signed claims of one upload token.
  *
- * <p>The stored constraints are authoritative. A client that presents the token may only start an
- * upload whose key, extension, content type, size, transformations, and visibility match them. The
- * row also carries the usage budget ({@code uses} out of {@code maxUses}) and the terminal
- * {@code status}.</p>
- *
- * <p>Only the SHA-256 hash of the token is stored; the raw token is returned once, when the
- * permission is created.</p>
+ * <p>The claims are authoritative for the upload that consumes the permission. The permission id
+ * identifies the issued credential; it is used as the regional usage-counter key and as the
+ * provenance value recorded on receipts, manifests, and outcome webhooks. The use budget is
+ * enforced outside this model by the regional memory store.</p>
  */
 public record UploadPermission(
         UploadPermissionId id,
-        String tokenHash,
         UploadKey uploadKey,
         String extension,
         @Nullable String contentType,
@@ -29,15 +25,14 @@ public record UploadPermission(
         UploadVisibility visibility,
         Instant expiresAt,
         int maxUses,
-        int uses,
-        UploadPermissionStatus status,
-        Instant createdAt
+        boolean webhookEnabled
 ) {
     public UploadPermission {
         Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(tokenHash, "tokenHash");
         Objects.requireNonNull(uploadKey, "uploadKey");
         Objects.requireNonNull(extension, "extension");
+        if (extension.isBlank())
+            throw new IllegalArgumentException("the extension must not be blank");
         if (maxBytes != null && maxBytes <= 0)
             throw new IllegalArgumentException("maxBytes must be positive: " + maxBytes);
         Objects.requireNonNull(eagerTransformationNames, "eagerTransformationNames");
@@ -46,19 +41,11 @@ public record UploadPermission(
         Objects.requireNonNull(expiresAt, "expiresAt");
         if (maxUses <= 0)
             throw new IllegalArgumentException("maxUses must be positive: " + maxUses);
-        if (uses < 0)
-            throw new IllegalArgumentException("uses must not be negative: " + uses);
-        if (uses > maxUses)
-            throw new IllegalArgumentException("uses must not exceed maxUses: " + uses + " > " + maxUses);
-        Objects.requireNonNull(status, "status");
-        Objects.requireNonNull(createdAt, "createdAt");
     }
 
-    /** Whether the permission can be consumed at the given instant. */
-    public boolean isUsableAt(Instant now) {
+    /** Whether the permission's signature is still within its valid time at the given instant. */
+    public boolean isUnexpiredAt(Instant now) {
         Objects.requireNonNull(now, "now");
-        return status == UploadPermissionStatus.ACTIVE
-                && uses < maxUses
-                && expiresAt.isAfter(now);
+        return expiresAt.isAfter(now);
     }
 }

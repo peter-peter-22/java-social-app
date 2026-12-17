@@ -34,6 +34,9 @@ dependencies {
     implementation(project(":media-registry"))
     implementation(project(":object-storage"))
 
+    // regional in-memory use counters for stateless upload permissions
+    implementation("com.hazelcast:hazelcast")
+
     // web
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")

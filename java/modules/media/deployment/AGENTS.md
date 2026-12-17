@@ -44,8 +44,12 @@ authentication. A private read is 403 without a valid token for the file being r
 - Secrets: `MEDIA_DOWNLOAD_TOKEN_SECRET` (base64; its decoded bytes must be at least 32 and are the
   HMAC key), `MEDIA_DOWNLOAD_TOKEN_KEY_ID`, and the optional previous pair are the values the API
   signs with. `MEDIA_DOWNLOAD_TOKEN_CLOCK_SKEW_SECONDS` is the API's `media.download-token.clock-skew`
-  expressed in seconds. The defaults serve local development; production must inject them through the
-  environment.
+  expressed in seconds. Upload permission tokens and the optional social outcome webhook use
+  `MEDIA_UPLOAD_PERMISSION_SECRET`/`_KEY_ID`/`_PREVIOUS_*`/`_CLOCK_SKEW` and
+  `MEDIA_SOCIAL_WEBHOOK_URL`/`_SECRET`/`_KEY_ID`/`_PREVIOUS_*`; workers receive `MEDIA_ADMIN_KEY`
+  for the completion callback, and the social API allowlists/verifies the webhook with
+  `SOCIAL_MEDIA_WEBHOOK_ALLOWED_CALLERS` and `SOCIAL_MEDIA_WEBHOOK_SECRET`/`_KEY_ID`. The defaults
+  serve local development; production must inject them through the environment.
 - Log redaction: never log the query string (`e`, `s`, `k`); the version travels in the path and is
   not a secret. Keep token-bearing URLs out of error and debug logs.
 

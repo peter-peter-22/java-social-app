@@ -37,7 +37,8 @@ public class AdminKeyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/api/admin");
+        var uri = request.getRequestURI();
+        return !uri.startsWith("/api/admin") && !uri.startsWith("/api/completion");
     }
 
     @Override

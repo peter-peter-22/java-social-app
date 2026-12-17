@@ -4,8 +4,11 @@ import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.transformation.VideoEncoding;
 import com.example.media.contract.transformation.VideoTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.PlannedVideoOutput;
+import com.example.media.contract.asset.AssetId;
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.VideoTransformCommand;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -25,9 +28,9 @@ class RabbitVideoTransformerTest {
     private final RabbitVideoTransformer adapter =
             new RabbitVideoTransformer(rabbitTemplate, "media.worker.exchange", "video.transform");
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final VideoTransformCommand COMMAND = new VideoTransformCommand(
-            ATTEMPT_ID,
+            JOB,
             new ObjectRef("eu-west", "uploads", "3f2b/original_mp4"),
             List.of(new PlannedVideoOutput(
                     null,

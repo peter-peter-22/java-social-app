@@ -1,11 +1,13 @@
 package com.example.social.api.web;
 
+import com.example.social.api.media.MediaReceiptNotFoundException;
 import com.example.social.api.media.RequestUploadPermission;
 import com.example.social.api.media.UploadPolicy;
 import com.example.social.api.openapi.OpenApiConfig;
 import com.example.social.api.security.SecurityConfiguration;
 import com.example.social.contract.media.UploadPurpose;
 import com.example.social.contract.user.UserId;
+import com.example.social.contract.port.UploadReceiptRegistry;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -19,6 +21,8 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,6 +43,7 @@ import java.util.UUID;
 @Tag(name = "upload-permissions", description = "Issue upload permissions for posts and profile media.")
 public class UploadPermissionController {
     private final RequestUploadPermission requestUploadPermission;
+    private final UploadReceiptRegistry receipts;
 
     @Operation(summary = "Request an upload permission",
             description = "Validates the social upload purpose and file facts, stores a receipt, and "
@@ -65,6 +70,28 @@ public class UploadPermissionController {
                         issued.permission(),
                         issued.expiresAt(),
                         UploadRequirementsResponse.of(issued.policy(), issued.extension(), issued.contentType())));
+    }
+
+    @Operation(summary = "Read an upload receipt status",
+            description = "Returns the receipt status for the authenticated owner. READY means the media "
+                    + "upload is ready for confirmation; FAILED means the async transformation failed.",
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER_JWT_SCHEME),
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "The receipt status."),
+                    @ApiResponse(responseCode = "404", description = "Unknown receipt or not owned by the caller.")
+            })
+    @GetMapping(path = "/{receiptId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<UploadReceiptStatusResponse> status(
+            JwtAuthenticationToken authentication,
+            @PathVariable UUID receiptId
+    ) {
+        var caller = SecurityConfiguration.authenticatedUser(authentication.getToken());
+        var receipt = receipts.findById(receiptId)
+                .filter(found -> found.ownerId().value().equals(caller.userId()))
+                .orElseThrow(() -> new MediaReceiptNotFoundException("unknown upload receipt: " + receiptId));
+        return ResponseEntity.ok()
+                .body(new UploadReceiptStatusResponse(
+                        receipt.id(), receipt.uploadKey().value(), receipt.status(), receipt.expiresAt()));
     }
 
     public record UploadPermissionRequest(

@@ -61,7 +61,8 @@ public class RequestUploadPermission {
                     policy.incomingTransformation(),
                     UploadVisibility.PUBLIC,
                     PERMISSION_TTL_SECONDS,
-                    1));
+                    1,
+                    true));
         } catch (RestClientException e) {
             throw new MediaServiceUnavailableException("could not issue a media upload permission", e);
         }

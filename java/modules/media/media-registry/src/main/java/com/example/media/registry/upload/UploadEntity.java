@@ -19,7 +19,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * The {@code upload} table: the durable result of a successful attempt.
+ * The {@code upload} table: the durable result of a successful upload.
  */
 @Getter
 @Entity
@@ -41,6 +41,12 @@ public final class UploadEntity {
     @Column(nullable = false)
     @CreationTimestamp
     private Instant createdAt;
+    /**
+     * The permission that produced the upload, when one was consumed. Nullable for
+     * permission-less and pre-permission uploads.
+     */
+    @Column(name = "upload_permission_id")
+    private @Nullable UUID uploadPermissionId;
     /**
      * The transformation that produced the main asset, when the upload requested an incoming
      * transformation. Nullable for an uploaded original and for pre-migration uploads.

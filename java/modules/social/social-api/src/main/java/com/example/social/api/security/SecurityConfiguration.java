@@ -52,6 +52,8 @@ public class SecurityConfiguration {
                         .permitAll()
                         // The Google stubs are GET; they answer 501 from the controller.
                         .requestMatchers(HttpMethod.GET, "/api/oauth/google/**").permitAll()
+                        // Signed media outcome webhooks use their own caller allowlist and HMAC check.
+                        .requestMatchers(HttpMethod.POST, "/api/internal/media-webhooks/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(converter)))

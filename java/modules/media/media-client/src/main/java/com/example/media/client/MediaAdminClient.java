@@ -49,8 +49,23 @@ public final class MediaAdminClient {
             @Nullable String incomingTransformation,
             @Nullable UploadVisibility visibility,
             @Nullable Long expiresInSeconds,
-            @Nullable Integer maxUses
+            @Nullable Integer maxUses,
+            @Nullable Boolean webhookEnabled
     ) {
+        public NewUploadPermission(
+                @Nullable String uploadKey,
+                String extension,
+                @Nullable String contentType,
+                @Nullable Long maxBytes,
+                @Nullable List<String> eagerTransformations,
+                @Nullable String incomingTransformation,
+                @Nullable UploadVisibility visibility,
+                @Nullable Long expiresInSeconds,
+                @Nullable Integer maxUses
+        ) {
+            this(uploadKey, extension, contentType, maxBytes, eagerTransformations, incomingTransformation,
+                    visibility, expiresInSeconds, maxUses, false);
+        }
     }
 
     /**
@@ -133,6 +148,19 @@ public final class MediaAdminClient {
                 .body(request)
                 .retrieve()
                 .body(IssuedUploadPermission.class);
+    }
+
+    /** Reads the administrative status of an upload key. */
+    public UploadStatus uploadStatus(String uploadKey) {
+        return restClient.get()
+                .uri("/api/admin/upload/status/{uploadKey}", uploadKey)
+                .header("X-Admin-Key", adminKey)
+                .retrieve()
+                .body(UploadStatus.class);
+    }
+
+    /** The administrative status of an upload key: SUCCESS and version when finalized, else 404. */
+    public record UploadStatus(String uploadKey, String status, @Nullable String version) {
     }
 
     /**

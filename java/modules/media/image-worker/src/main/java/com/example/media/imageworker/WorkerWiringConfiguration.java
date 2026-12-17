@@ -45,9 +45,10 @@ public class WorkerWiringConfiguration {
             @Value("${media.api.max-retries:3}") long maxRetries,
             @Value("${media.api.retry-delay-ms:200}") long retryDelayMs,
             @Value("${media.api.connect-timeout-ms:2000}") long connectTimeoutMs,
-            @Value("${media.api.read-timeout-ms:30000}") long readTimeoutMs
+            @Value("${media.api.read-timeout-ms:30000}") long readTimeoutMs,
+            @Value("${media.api.admin-key:dev-admin-key}") String adminKey
     ) {
         return CompletionClientFactory.create(
-                apiBaseUrl, WorkerMedia.IMAGE, maxRetries, retryDelayMs, connectTimeoutMs, readTimeoutMs);
+                apiBaseUrl, WorkerMedia.IMAGE, maxRetries, retryDelayMs, connectTimeoutMs, readTimeoutMs, adminKey);
     }
 }

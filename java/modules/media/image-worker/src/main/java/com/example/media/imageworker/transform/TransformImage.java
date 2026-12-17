@@ -38,6 +38,6 @@ public class TransformImage {
                         output.contentType(),
                         output.metadata()))
                 .toList();
-        return new ImageTransformResult(command.attemptId(), outputs, outcome.sourceMetadata());
+        return new ImageTransformResult(command.job(), outputs, outcome.sourceMetadata());
     }
 }

@@ -1,7 +1,7 @@
 # @social-app/media-rest
 
 The generated TypeScript client for the media service public web API: image, video, and
-raw uploads, original/variant/variant-file reads, and queued-upload status polling.
+raw uploads and original/variant/variant-file reads.
 
 ## Source of truth
 
@@ -13,7 +13,7 @@ pnpm openapi        # from the typescript/ workspace root, or from this package
 ```
 
 `src/generated/` is build output (gitignored): orval `axios-functions` per tag
-(`upload`, `read`, `status`) plus `zod` validators. Never hand-edit it.
+(`upload`, `read`) plus `zod` validators. Never hand-edit it.
 
 ## Why a hand-written facade
 
@@ -33,7 +33,7 @@ pnpm openapi        # from the typescript/ workspace root, or from this package
 
 - `pnpm build` — vite library bundle (`dist/`) plus type declarations.
 - `pnpm test` — unit tests against a stubbed axios adapter (no stack needed).
-- `pnpm test:e2e` — the smoke journey (upload → read → variant-file → status, plus the
+- `pnpm test:e2e` — the smoke journey (upload → read → variant-file, plus the
   private-token flow) against a running stack. Skipped without a reachable API at
   `MEDIA_API_URL` (default `http://localhost:8090`).
 

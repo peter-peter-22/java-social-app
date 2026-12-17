@@ -1,6 +1,9 @@
 package com.example.media.worker.spring;
 
-import com.example.media.contract.upload.AttemptId;
+import com.example.media.contract.asset.AssetId;
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.FailureClassifier;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.RecoverableException;
@@ -53,15 +56,15 @@ class ApiCompletionClientTest {
             .build());
 
     private final ApiCompletionClient<ImageTransformResult> imageClient = new ApiCompletionClient<>(
-            restClientBuilder.build(), retryTemplate, WorkerMedia.IMAGE.completionPath());
+            restClientBuilder.build(), retryTemplate, WorkerMedia.IMAGE.completionPath(), "test-admin-key");
     private final ApiCompletionClient<VideoTransformResult> videoClient = new ApiCompletionClient<>(
-            restClientBuilder.build(), retryTemplate, WorkerMedia.VIDEO.completionPath());
+            restClientBuilder.build(), retryTemplate, WorkerMedia.VIDEO.completionPath(), "test-admin-key");
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final ImageTransformResult IMAGE_RESULT =
-            new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+            new ImageTransformResult(JOB, List.of(), null);
     private static final VideoTransformResult VIDEO_RESULT =
-            new VideoTransformResult(ATTEMPT_ID, List.of(), null);
+            new VideoTransformResult(JOB, List.of(), null);
 
     @Test
     void reportsTheImageResult() {

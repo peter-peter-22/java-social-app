@@ -30,6 +30,7 @@ final class SocialComposeStack {
         compose = new ComposeContainer(composeFile)
                 .withEnv("HOST_UID", hostId("-u"))
                 .withEnv("HOST_GID", hostId("-g"))
+                .withEnv("MEDIA_ADMIN_KEY", "e2e-admin-key")
                 .withStartupTimeout(STARTUP_TIMEOUT)
                 .withExposedService("db", 26257, Wait.forListeningPort())
                 .withExposedService("minio", 9000, Wait.forListeningPort())

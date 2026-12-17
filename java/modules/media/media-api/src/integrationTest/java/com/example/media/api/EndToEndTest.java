@@ -7,7 +7,6 @@ import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.transformation.VideoEncoding;
 import com.example.media.contract.transformation.VideoTransformationSpec;
-import com.example.media.contract.upload.UploadAttemptStatus;
 import com.example.media.contract.upload.UploadVisibility;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
@@ -106,7 +105,7 @@ public class EndToEndTest {
                     "text/plain", bytes.length, null, null, null), bytes, "document.txt", "text/plain");
             assertThat(result.async()).isFalse();
             var version = versionOf(result);
-            assertThat(client.uploadStatus(key).status()).isEqualTo(UploadAttemptStatus.SUCCESS);
+            assertThat(adminClient.uploadStatus(key).status()).isEqualTo("SUCCESS");
             MediaClient.DownloadedImage file;
             if (visibility == UploadVisibility.PRIVATE) {
                 assertForbidden(() -> client.readRawOriginal(key, "txt", version));
@@ -155,11 +154,11 @@ public class EndToEndTest {
         // An async acceptance happens before the upload exists, so it exposes no version yet.
         assertThat(result.version()).isNull();
 
-        awaitUntil(() -> status(uploadKey) == UploadAttemptStatus.SUCCESS, Duration.ofSeconds(60),
+        awaitUntil(() -> "SUCCESS".equals(status(uploadKey)), Duration.ofSeconds(60),
                 () -> "the async attempt of " + uploadKey + " ended in " + status(uploadKey));
 
         // Once the attempt is successful, the status exposes the finalized upload's version.
-        var version = client.uploadStatus(uploadKey).version();
+        var version = adminClient.uploadStatus(uploadKey).version();
         assertThat(version).isNotNull();
 
         assertReadable(uploadKey, Objects.requireNonNull(version));
@@ -198,10 +197,10 @@ public class EndToEndTest {
         assertThat(result.version()).isNull();
 
         // Encoding a video is slower than an image: give the worker a generous budget.
-        awaitUntil(() -> status(uploadKey) == UploadAttemptStatus.SUCCESS, Duration.ofSeconds(180),
+        awaitUntil(() -> "SUCCESS".equals(status(uploadKey)), Duration.ofSeconds(180),
                 () -> "the async video attempt of " + uploadKey + " ended in " + status(uploadKey));
 
-        var version = client.uploadStatus(uploadKey).version();
+        var version = adminClient.uploadStatus(uploadKey).version();
         assertThat(version).isNotNull();
         assertVideoReadable(uploadKey, Objects.requireNonNull(version));
     }
@@ -218,7 +217,7 @@ public class EndToEndTest {
 
         assertThat(result.async()).isTrue();
 
-        awaitUntil(() -> status(uploadKey) == UploadAttemptStatus.FAILED, Duration.ofSeconds(180),
+        awaitUntil(() -> "FAILED".equals(status(uploadKey)), Duration.ofSeconds(180),
                 () -> "the corrupt video attempt of " + uploadKey + " ended in " + status(uploadKey));
     }
 
@@ -268,7 +267,7 @@ public class EndToEndTest {
 
         assertThat(result.async()).isTrue();
 
-        awaitUntil(() -> status(uploadKey) == UploadAttemptStatus.FAILED, Duration.ofSeconds(90),
+        awaitUntil(() -> "FAILED".equals(status(uploadKey)), Duration.ofSeconds(90),
                 () -> "the corrupt async attempt of " + uploadKey + " ended in " + status(uploadKey));
     }
 
@@ -677,12 +676,12 @@ public class EndToEndTest {
         return new ClassPathResource("image.jpg").getContentAsByteArray();
     }
 
-    /** The status of the key's active attempt; null while the attempt is not visible yet. */
-    private UploadAttemptStatus status(String uploadKey) {
+    /** The administrative status of the key; PENDING is used before the upload is finalized. */
+    private String status(String uploadKey) {
         try {
-            return client.uploadStatus(uploadKey).status();
+            return adminClient.uploadStatus(uploadKey).status();
         } catch (RuntimeException e) {
-            return null;
+            return "PENDING";
         }
     }
 

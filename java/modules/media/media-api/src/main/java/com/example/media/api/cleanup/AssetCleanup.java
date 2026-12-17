@@ -6,7 +6,6 @@ import com.example.media.contract.asset.AssetStatus;
 import com.example.media.contract.asset.AssetStatusConflictException;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
-import com.example.media.contract.port.UploadRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -26,8 +25,7 @@ import java.util.List;
  * {@code READY}. An upload that never gets there — a crashed API, a lost async completion, a worker
  * that never called back — leaves its registrations behind. One that stayed past the maximum
  * finalization duration ({@link AssetCleanupProperties#finalizingMaxDuration()}) is a failed upload:
- * the assets move to {@code DELETED} and the still pending attempts of the key are closed, so the
- * upload status endpoint stops reporting {@code PENDING} for an upload that can never arrive.</p>
+ * the assets move to {@code DELETED} so the periodic deletion removes them and their objects.</p>
  *
  * <p><strong>Delete the marked assets.</strong> The assets in {@link AssetStatus#DELETED} — marked
  * by this cleanup or by {@link com.example.media.api.upload.DeleteUpload} — are read in batches:
@@ -51,7 +49,6 @@ import java.util.List;
 @NullMarked
 public class AssetCleanup {
     private final AssetStore assetStore;
-    private final UploadRegistry uploadRegistry;
     private final ObjectStore objectStore;
     private final AssetCleanupProperties properties;
     private final TransactionTemplate transactions;
@@ -75,7 +72,7 @@ public class AssetCleanup {
 
     /**
      * Step one: moves the assets registered before the cutoff from {@link AssetStatus#FINALIZING} to
-     * {@link AssetStatus#DELETED}, together with closing their pending attempts.
+     * {@link AssetStatus#DELETED}.
      *
      * <p>The page is ordered by registration, so the first batch holds the stalest assets; a page
      * whose oldest asset is fresh ends the step, because everything after it is fresher.</p>
@@ -104,17 +101,12 @@ public class AssetCleanup {
     }
 
     /**
-     * One guarded transition in one transaction: the assets become deleted and the attempts that
-     * waited for them are closed at the same time, so no attempt is ever left waiting for an asset
-     * that cannot be finalized anymore.
+     * One guarded transition in one transaction: the assets become deleted in one guarded transition.
      */
     private int expire(List<AssetId> ids, Instant now) {
         try {
             return transactions.execute(_ -> {
                 assetStore.setStatus(ids, AssetStatus.FINALIZING, AssetStatus.DELETED);
-                var failedAttempts = uploadRegistry.failAttemptsOfDeletedAssets(now);
-                if (failedAttempts > 0)
-                    log.info("Closed {} pending attempts of timed-out uploads.", failedAttempts);
                 return ids.size();
             });
         } catch (AssetStatusConflictException e) {

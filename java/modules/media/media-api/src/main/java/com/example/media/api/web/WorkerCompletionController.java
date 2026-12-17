@@ -1,6 +1,7 @@
 package com.example.media.api.web;
 
 import com.example.media.api.upload.CompleteMediaUpload;
+import com.example.media.api.upload.UploadOutcomeWebhookException;
 import com.example.media.contract.asset.AssetStatusConflictException;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.VideoTransformResult;
@@ -22,10 +23,10 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The endpoint a worker calls back with an async result, one path per media kind. It only maps
  * HTTP: the result becomes the finalize use case's input, so a duplicate delivery finalizes
- * idempotently on the attempt id.
+ * idempotently on the job context.
  *
  * <p>The answers stop the worker's retries: success (including a duplicate delivery) is 204, a
- * result the attempt can never accept (already failed, or a different attempt) is a 4xx, and an
+ * result the upload job can never accept (already failed, or a different attempt) is a 4xx, and an
  * unexpected failure is 500.</p>
  */
 @RestController
@@ -38,13 +39,13 @@ public class WorkerCompletionController {
 
     @Operation(
             summary = "Complete an image transform",
-            description = "Idempotent on the attempt id; a duplicate delivery finalizes the same way. "
-                    + "The answers stop the worker's retries: success is 204, a result the attempt "
+            description = "Idempotent on the job context; a duplicate delivery finalizes the same way. "
+                    + "The answers stop the worker's retries: success is 204, a result the upload job "
                     + "can never accept is a 4xx (stop retries), an unexpected failure is 500 (retry).",
             responses = {@ApiResponse(responseCode = "204", description = "Finalized (or duplicate); stop retries.")})
     @PostMapping(path = "/completion/image", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> completeImage(@RequestBody ImageTransformResult result) {
-        completeMediaUpload.complete(result.attemptId(), result);
+        completeMediaUpload.complete(result.job(), result);
         return ResponseEntity.noContent().build();
     }
 
@@ -54,18 +55,18 @@ public class WorkerCompletionController {
             responses = {@ApiResponse(responseCode = "204", description = "Finalized (or duplicate); stop retries.")})
     @PostMapping(path = "/completion/video", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> completeVideo(@RequestBody VideoTransformResult result) {
-        completeMediaUpload.complete(result.attemptId(), result);
+        completeMediaUpload.complete(result.job(), result);
         return ResponseEntity.noContent().build();
     }
 
     /**
-     * A result the attempt can never accept: stop the worker's retries. The cleanup already deleted
+     * A result the upload job can never accept: stop the worker's retries. The cleanup already deleted
      * the asset ({@link AssetStatusConflictException}), so no finalize can succeed anymore. A foreign
      * key failure ({@link DataIntegrityViolationException}) is the same case: the completion ran
      * against an asset the cleanup already removed (for example, attaching source metadata after
      * the original was deleted), so retrying cannot succeed either.
      */
-    @ExceptionHandler({IllegalStateException.class, AssetStatusConflictException.class, DataIntegrityViolationException.class})
+    @ExceptionHandler({IllegalStateException.class, AssetStatusConflictException.class, DataIntegrityViolationException.class, UploadOutcomeWebhookException.class})
     ResponseEntity<Void> cannotComplete(RuntimeException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }

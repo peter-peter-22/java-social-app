@@ -26,27 +26,20 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
-import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * The upload lifecycle rows: processes, attempts, uploads, and variants.
+ * The upload rows: uploads and variants.
  *
- * <p>Each method is one operation that joins the caller's transaction. The finalize transaction
- * boundary belongs to the application service, not to this adapter: the finalize sequence is the
- * caller's ordering of {@link #registerUpload}, {@link #registerVariants}, the asset status update,
- * and {@link #finishAttempt} inside one commit. The deletion is ordered the same way:
- * {@link #deleteVariants} before {@link #deleteUpload}, with the asset status update in the same
- * commit.</p>
+ * <p>Each method is one operation that joins the caller's transaction. The first insert under an
+ * upload key wins; a unique-key violation is reported as {@link UploadKeyTakenException}.</p>
  */
 @Repository
 @RequiredArgsConstructor
 @NullMarked
 public class JpaUploadRegistry implements UploadRegistry {
-    private final UploadProcessCrudRepository uploadProcessCrudRepository;
-    private final UploadAttemptCrudRepository uploadAttemptCrudRepository;
     private final UploadCrudRepository uploadCrudRepository;
     private final VariantCrudRepository variantCrudRepository;
     private final ImageMetadataCrudRepository imageMetadataCrudRepository;
@@ -55,108 +48,16 @@ public class JpaUploadRegistry implements UploadRegistry {
 
     @Override
     @Transactional
-    public UploadProcess openOrGetProcess(UploadKey key) {
-        uploadProcessCrudRepository.insertIfNotExists(key.value());
-        // The native insert creates the row when it is missing and never collides with a concurrent
-        // opener; the locked read then returns the row with its references under the caller's lock.
-        return uploadProcessCrudRepository.findByUploadKeyForUpdate(key.value())
-                .orElseThrow()
-                .toModel();
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<UploadProcess> findProcess(UploadKey key) {
-        return uploadProcessCrudRepository.findByUploadKey(key.value())
-                .map(UploadProcessEntity::toModel);
-    }
-
-    @Override
-    @Transactional
-    public AttemptId createAttempt(NewUploadAttempt insert) {
-        var entity = uploadAttemptCrudRepository.saveAndFlush(UploadAttemptEntity.builder()
-                .uploadProcess(entityManager.getReference(UploadProcessEntity.class, insert.key().value()))
-                .eagerTransformationNames(List.copyOf(insert.eagerTransformationNames()))
-                .incomingTransformationName(insert.incomingTransformationName())
-                .visibility(insert.visibility())
-                .uploadPermission(insert.uploadPermissionId() == null
-                        ? null
-                        : entityManager.getReference(
-                                UploadPermissionEntity.class, insert.uploadPermissionId().value()))
-                .originalAsset(entityManager.getReference(AssetEntity.class, insert.originalAssetId().value()))
-                .status(UploadAttemptStatus.PENDING)
-                .build());
-        return new AttemptId(entity.getAttemptId());
-    }
-
-    @Override
-    @Transactional
-    public void activateAttempt(UploadKey key, AttemptId attemptId) throws UploadAlreadyFinishedException {
-        var process = uploadProcessCrudRepository.findByUploadKeyForUpdate(key.value()).orElseThrow();
-        if (process.getUpload() != null) {
-            throw new UploadAlreadyFinishedException(
-                    "the upload process " + key.value() + " is already finished, its attempt cannot be replaced");
-        }
-        process.setActiveAttempt(entityManager.getReference(UploadAttemptEntity.class, attemptId.value()));
-        uploadProcessCrudRepository.saveAndFlush(process);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Optional<UploadAttempt> findAttempt(AttemptId id) {
-        return uploadAttemptCrudRepository.findWithReferencesByAttemptId(id.value())
-                .map(UploadAttemptEntity::toModel);
-    }
-
-    @Override
-    @Transactional
-    public void finishAttempt(AttemptId id, AttemptOutcome outcome) {
-        var attempt = uploadAttemptCrudRepository.findByAttemptIdForUpdate(id.value()).orElseThrow();
-        attempt.setStatus(outcome == AttemptOutcome.SUCCESS
-                ? UploadAttemptStatus.SUCCESS
-                : UploadAttemptStatus.FAILED);
-        attempt.setFinishedAt(Instant.now());
-        uploadAttemptCrudRepository.saveAndFlush(attempt);
-    }
-
-    @Override
-    @Transactional
-    public int failAttemptsOfDeletedAssets(Instant now) {
-        // One statement for every stale attempt: the cleanup runs on a schedule, so a per-row loop
-        // would add round trips that grow with the backlog. Attempts that already reached a terminal
-        // status are never touched.
-        return uploadAttemptCrudRepository.failPendingAttemptsOfDeletedAssets(
-                UploadAttemptStatus.PENDING,
-                UploadAttemptStatus.FAILED,
-                AssetStatus.DELETED,
-                now);
-    }
-
-    @Override
-    @Transactional
-    public Upload registerUpload(NewUpload insert) throws UploadKeyTakenException, AttemptNotActiveException {
-        var process = uploadProcessCrudRepository.findByUploadKeyForUpdate(insert.key().value())
-                .orElseThrow(() -> new AttemptNotActiveException(
-                        "there is no upload process with key " + insert.key().value()));
-        if (process.getUpload() != null) {
-            throw new AttemptNotActiveException(
-                    "the upload process " + insert.key().value() + " already has its upload");
-        }
-        var activeAttemptId = process.getActiveAttempt() == null
-                ? null
-                : process.getActiveAttempt().getAttemptId();
-        if (!insert.attemptId().value().equals(activeAttemptId)) {
-            throw new AttemptNotActiveException(
-                    "the attempt %s is not the active attempt of the upload process %s"
-                            .formatted(insert.attemptId().value(), insert.key().value()));
-        }
-
+    public Upload registerUpload(NewUpload insert) throws UploadKeyTakenException {
         UploadEntity upload;
         try {
             upload = uploadCrudRepository.saveAndFlush(UploadEntity.builder()
                     .uploadKey(insert.key().value())
                     .asset(entityManager.getReference(AssetEntity.class, insert.assetId().value()))
                     .visibility(insert.visibility())
+                    .uploadPermissionId(insert.uploadPermissionId() == null
+                            ? null
+                            : insert.uploadPermissionId().value())
                     .incomingTransformationVersion(insert.incomingTransformationVersionId() == null
                             ? null
                             : entityManager.getReference(
@@ -169,9 +70,6 @@ public class JpaUploadRegistry implements UploadRegistry {
             }
             throw e;
         }
-
-        process.setUpload(upload);
-        uploadProcessCrudRepository.saveAndFlush(process);
         return upload.toModel();
     }
 
@@ -203,15 +101,9 @@ public class JpaUploadRegistry implements UploadRegistry {
         if (variants.stream().anyMatch(variant -> variant.getAsset().getStatus() != AssetStatus.READY))
             return Optional.empty();
 
-        var process = uploadProcessCrudRepository.findByUploadKey(key.value()).orElse(null);
-        var permissionId = process == null || process.getActiveAttempt() == null
+        var permissionId = upload.getUploadPermissionId() == null
                 ? null
-                : uploadAttemptCrudRepository
-                        .findWithReferencesByAttemptId(process.getActiveAttempt().getAttemptId())
-                        .map(UploadAttemptEntity::getUploadPermission)
-                        .map(permission -> permission.getId().toString())
-                        .orElse(null);
-
+                : upload.getUploadPermissionId().toString();
         var sourceTransformation = upload.getIncomingTransformationVersion();
         var original = new ManifestOriginal(
                 manifestAsset(upload.getAsset()),
@@ -227,7 +119,6 @@ public class JpaUploadRegistry implements UploadRegistry {
                 upload.getUploadKey(), permissionId, upload.getVisibility(), original, manifestVariants));
     }
 
-    /** Maps the public display facts of one ready asset, rejecting a corrupt metadata state. */
     private ManifestAsset manifestAsset(AssetEntity asset) {
         var image = imageMetadataCrudRepository.findById(asset.getId()).orElse(null);
         var video = videoMetadataCrudRepository.findById(asset.getId()).orElse(null);
@@ -268,8 +159,6 @@ public class JpaUploadRegistry implements UploadRegistry {
     @Override
     @Transactional
     public void deleteUpload(UploadId uploadId) {
-        // The process's upload reference is cleared by the upload_id foreign key, so the process and
-        // its attempts keep their rows. The assets keep their rows too; the caller marks them.
         uploadCrudRepository.deleteById(uploadId.value());
         uploadCrudRepository.flush();
     }

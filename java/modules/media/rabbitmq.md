@@ -18,7 +18,7 @@ Declarations: the API declares exchange + both command queues + DLX + both faile
 ## Blocking vs async (same bytes path, different control message)
 
 - **Blocking:** API → worker HTTP `POST WorkerMedia.transformPath()` (`TransformController`), waits, then runs `CompleteMediaUpload` before responding. Retries use the shared blocking adapter policy (recoverable transport/5xx retried with fresh result asset ids per execution).
-- **Async:** API publishes the same `TransformCommand` via `RabbitTransformPublisher` and returns `202/queued` immediately. The worker's `TransformListener.onCommand` runs the same transform, then posts the result to `POST WorkerMedia.completionPath()` (`WorkerCompletionController` → same `CompleteMediaUpload`). The message is acked only after the completion call succeeds, so a failure on either step retries or dead-letters.
+- **Async:** API publishes the same `TransformCommand` via `RabbitTransformPublisher` and returns `202/queued` immediately. The worker's `TransformListener.onCommand` runs the same transform, then echoes the `UploadJobContext` and posts the result to `POST WorkerMedia.completionPath()` (`WorkerCompletionController`, admin-key guarded → same `CompleteMediaUpload`). The message is acked only after the completion call succeeds, so a failure on either step retries or dead-letters.
 
 ## Retry and failure classification (one policy, three transports)
 
@@ -30,12 +30,12 @@ Declarations: the API declares exchange + both command queues + DLX + both faile
 
 ## Completion and idempotency
 
-- `WorkerCompletionController` answers: success incl. duplicates → 204 (stop retries); `IllegalStateException`/`AssetStatusConflictException`/`DataIntegrityViolationException` → 409 (attempt can never accept, stop retries); `IllegalArgumentException` → 400 (wrong attempt); unknown attempt → 404; else 500 (retry).
-- `CompleteMediaUpload.complete` is idempotent on `attemptId`: `SUCCESS` returns the existing upload; `FAILED`/cleaned-up/guard-failed → 409 path above, never a new upload row.
-- `FailMediaUpload` is idempotent: missing/terminal attempts are no-ops; otherwise `finishAttempt(FAILED)` + `revokeForAttempt` in one transaction.
+- `WorkerCompletionController` answers: success incl. duplicates → 204 (stop retries); `IllegalStateException`/`AssetStatusConflictException`/`DataIntegrityViolationException`/`UploadOutcomeWebhookException` → 409 (the job can never accept, stop retries); `IllegalArgumentException` → 400 (wrong job context); else 500 (retry).
+- `CompleteMediaUpload.complete` is idempotent on the upload key: an existing upload is returned; a rejected success webhook fails the upload before any upload row is written.
+- `FailMediaUpload` reports the terminal failure webhook when no upload exists; duplicate/losing jobs are no-ops. There are no attempt rows to update.
 
 ## Payload
 
 Commands and results travel as `MediaJson` (`JacksonJsonMessageConverter(MediaJson.create(), "com.example.media.contract.*")`, same shape as web + registry jsonb). Per-kind records: `ImageTransformCommand/Result`, `VideoTransformCommand/Result`. Command carries source `ObjectRef`, result placement, resolved outputs in wire order (incoming first, then eager in request order); worker reports outputs in the same order with fresh asset ids. `WorkerMedia` groups one kind's queue, failed queue, routing keys, and both HTTP paths; a new kind (e.g. live-stream) adds a constant + names, never renames existing ones.
 
-Practical use case (async image upload): `StartMediaUpload(async=true)` → publish → worker downloads, transforms, uploads TEMPORARY objects, posts result → `complete()` registers FINALIZING rows, makes kept objects permanent, commits READY + upload + variants + SUCCESS. Slow/failed paths: retries use fresh prefixes (safe); exhausted/unrecoverable → DLX → `FAILED` + permission revoke → read/status endpoint reports failure; timed-out FINALIZING → `AssetCleanup` → `DELETED`, late completions 409.
+Practical use case (async image upload): `StartMediaUpload(async=true)` → publish → worker downloads, transforms, uploads TEMPORARY objects, posts result → `complete()` registers FINALIZING rows, makes kept objects permanent, calls the signed success webhook, commits READY + upload + variants. Slow/failed paths: retries use fresh prefixes (safe); exhausted/unrecoverable → DLX → failure webhook; timed-out FINALIZING → `AssetCleanup` → `DELETED`, late completions 409.

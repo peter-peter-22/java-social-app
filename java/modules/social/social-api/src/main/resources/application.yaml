@@ -39,3 +39,13 @@ social:
   media:
     base-url: ${SOCIAL_MEDIA_BASE_URL:http://localhost:8090}
     admin-key: ${MEDIA_ADMIN_KEY:dev-admin-key}
+
+  # Signed upload-outcome webhooks from the media service. Callers are allowlisted by address and
+  # must present a valid HMAC signature with a fresh timestamp.
+  media-webhook:
+    allowed-callers: ${SOCIAL_MEDIA_WEBHOOK_ALLOWED_CALLERS:127.0.0.1,::1,0:0:0:0:0:0:0:1}
+    secret: ${SOCIAL_MEDIA_WEBHOOK_SECRET:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    key-id: ${SOCIAL_MEDIA_WEBHOOK_KEY_ID:k1}
+    previous-key-id: ${SOCIAL_MEDIA_WEBHOOK_PREVIOUS_KEY_ID:}
+    previous-secret: ${SOCIAL_MEDIA_WEBHOOK_PREVIOUS_SECRET:}
+    clock-skew: ${SOCIAL_MEDIA_WEBHOOK_CLOCK_SKEW:5s}

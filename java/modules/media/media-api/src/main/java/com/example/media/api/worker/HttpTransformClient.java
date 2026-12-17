@@ -71,11 +71,11 @@ public class HttpTransformClient<C extends TransformCommand<?>, R extends Transf
                     .body(resultType);
             if (result == null)
                 throw new IllegalStateException(
-                        "the worker returned no result for attempt " + command.attemptId().value());
+                        "the worker returned no result for attempt " + command.job().originalAssetId().value());
             return result;
         } catch (ResourceAccessException | HttpServerErrorException e) {
             throw new RecoverableException(
-                    "the worker call failed transiently for attempt " + command.attemptId().value(), e);
+                    "the worker call failed transiently for attempt " + command.job().originalAssetId().value(), e);
         }
     }
 }

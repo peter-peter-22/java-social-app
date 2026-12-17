@@ -27,18 +27,23 @@ import org.springframework.web.client.RestClient;
 @NullMarked
 public class ApiCompletionClient<R extends TransformResult<?>> {
 
+    public static final String ADMIN_KEY_HEADER = "X-Admin-Key";
+
     private final RestClient restClient;
     private final RetryTemplate retryTemplate;
     private final String completionPath;
+    private final String adminKey;
 
     /**
      * @param completionPath the API endpoint of this media kind, from
      *                       {@link com.example.media.contract.worker.WorkerMedia#completionPath()}
      */
-    public ApiCompletionClient(RestClient restClient, RetryTemplate retryTemplate, String completionPath) {
+    public ApiCompletionClient(
+            RestClient restClient, RetryTemplate retryTemplate, String completionPath, String adminKey) {
         this.restClient = restClient;
         this.retryTemplate = retryTemplate;
         this.completionPath = completionPath;
+        this.adminKey = adminKey;
     }
 
     /** Reports a successful transform. Throws when the API could not accept the result. */
@@ -52,13 +57,14 @@ public class ApiCompletionClient<R extends TransformResult<?>> {
         try {
             return restClient.post()
                     .uri(completionPath)
+                    .header(ADMIN_KEY_HEADER, adminKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(result)
                     .retrieve()
                     .toBodilessEntity();
         } catch (ResourceAccessException | HttpServerErrorException e) {
             throw new RecoverableException(
-                    "the completion call failed transiently for attempt " + result.attemptId().value(), e);
+                    "the completion call failed transiently for upload job " + result.job().originalAssetId().value(), e);
         }
     }
 }

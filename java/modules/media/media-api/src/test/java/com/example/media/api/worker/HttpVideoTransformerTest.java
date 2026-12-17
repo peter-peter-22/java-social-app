@@ -6,10 +6,12 @@ import com.example.media.contract.asset.VideoMetadata;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.transformation.VideoEncoding;
 import com.example.media.contract.transformation.VideoTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.CompletedVideoOutput;
 import com.example.media.contract.worker.FailureClassifier;
 import com.example.media.contract.worker.PlannedVideoOutput;
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.VideoTransformCommand;
 import com.example.media.contract.worker.VideoTransformResult;
 import com.example.media.json.MediaJson;
@@ -51,11 +53,11 @@ class HttpVideoTransformerTest {
     private final HttpVideoTransformer adapter =
             new HttpVideoTransformer(restClientBuilder.build(), retryTemplate);
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
     private static final AssetId OUTPUT_ID = AssetId.generate();
     private static final VideoTransformCommand COMMAND = new VideoTransformCommand(
-            ATTEMPT_ID,
+            JOB,
             new ObjectRef("eu-west", "uploads", "3f2b/original_mp4"),
             List.of(new PlannedVideoOutput(
                     null,
@@ -68,7 +70,7 @@ class HttpVideoTransformerTest {
     @Test
     void postsTheCommandAndReadsTheResult() {
         var result = new VideoTransformResult(
-                ATTEMPT_ID,
+                JOB,
                 List.of(new CompletedVideoOutput(
                         OUTPUT_ID,
                         PLACEMENT.prefixOf(OUTPUT_ID),

@@ -6,10 +6,8 @@ import com.example.media.contract.object.ObjectLifetime;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
-import com.example.media.contract.port.UploadRegistry;
-import com.example.media.contract.upload.AttemptId;
-import com.example.media.contract.upload.NewUploadAttempt;
 import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadPermissionId;
 import com.example.media.contract.upload.UploadVisibility;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -20,20 +18,17 @@ import java.io.InputStream;
 import java.util.List;
 
 /**
- * Shared validation, transactional reservation, and original-object storage for every upload.
+ * Shared validation, permission consumption, and original-object storage for every upload.
  */
 @Service
 @RequiredArgsConstructor
 public class UploadPreparation {
-    private final UploadRegistry uploadRegistry;
     private final AssetStore assetStore;
     private final ObjectStore objectStore;
     private final UploadPermissionValidator uploadPermissionValidator;
     private final TransactionTemplate transactions;
 
-    /**
-     * Pure validation, before transformation resolution or any reservation and storage calls.
-     */
+    /** Pure validation, before transformation resolution or any reservation and storage calls. */
     ValidatedFile validate(StartMediaUpload.Request request, long bytes, @Nullable String contentType) {
         var key = request.uploadKey() == null ? null : new UploadKey(request.uploadKey());
         var extension = request.extension();
@@ -50,7 +45,9 @@ public class UploadPreparation {
     }
 
     /**
-     * Call only after the media-specific transformation checks have succeeded.
+     * Consumes one use of the presented permission, registers the original finalizing asset, and
+     * stores the temporary original object. The returned plan carries the permission identity and
+     * the visibility for the finalize or worker context.
      */
     PreparedUpload prepare(
             StartMediaUpload.Request request,
@@ -63,23 +60,24 @@ public class UploadPreparation {
         var placement = objectStore.homePlacement();
         var originalId = AssetId.generate();
         var entryPoint = "original." + file.extension();
+        var permission = uploadPermissionValidator.consume(
+                request.permission(),
+                new UploadPermissionValidator.Constraints(
+                        request.uploadKey(), file.extension(), file.contentType(), file.bytes(), eagerNames, incomingName));
+        var key = permission == null ? file.key() : permission.uploadKey();
+        if (key == null)
+            throw new IllegalArgumentException("the upload key is required");
+        var visibility = permission == null ? UploadVisibility.PUBLIC : permission.visibility();
+        var permissionId = permission == null ? null : permission.id();
+        var webhookEnabled = permission != null && permission.webhookEnabled();
         var reservation = transactions.execute(_ -> {
-            var permission = uploadPermissionValidator.consume(
-                    request.permission(),
-                    new UploadPermissionValidator.Constraints(
-                            request.uploadKey(), file.extension(), file.contentType(), file.bytes(), eagerNames, incomingName));
-            var key = permission == null ? file.key() : permission.uploadKey();
-            if (key == null)
-                throw new IllegalArgumentException("the upload key is required");
-            var visibility = permission == null ? UploadVisibility.PUBLIC : permission.visibility();
-            uploadRegistry.openOrGetProcess(key);
             assetStore.registerAsset(new NewAsset(
                     originalId, placement, protocol, file.contentType(), entryPoint, file.extension(),
                     false, file.bytes(), List.of(entryPoint)));
-            var attemptId = uploadRegistry.createAttempt(new NewUploadAttempt(
-                    key, originalId, eagerNames, incomingName, visibility, permission == null ? null : permission.id()));
-            uploadRegistry.activateAttempt(key, attemptId);
-            return new PreparedUpload(key, attemptId, placement, placement.prefixOf(originalId).resolve(entryPoint));
+            return new PreparedUpload(
+                    key, originalId, placement,
+                    placement.prefixOf(originalId).resolve(entryPoint),
+                    visibility, permissionId, webhookEnabled);
         });
         // Remote storage stays outside the transaction; unfinished uploads retain the cleanup policy.
         objectStore.put(reservation.source(), content, file.bytes(), file.contentType(), ObjectLifetime.TEMPORARY);
@@ -89,6 +87,14 @@ public class UploadPreparation {
     record ValidatedFile(@Nullable UploadKey key, String extension, long bytes, String contentType) {
     }
 
-    record PreparedUpload(UploadKey key, AttemptId attemptId, AssetPlacement placement, ObjectRef source) {
+    record PreparedUpload(
+            UploadKey key,
+            AssetId originalAssetId,
+            AssetPlacement placement,
+            ObjectRef source,
+            UploadVisibility visibility,
+            @Nullable UploadPermissionId uploadPermissionId,
+            boolean webhookEnabled
+    ) {
     }
 }

@@ -47,6 +47,15 @@ public final class SocialClient {
             UploadRequirements upload) {
     }
 
+    /** The client-visible status of one upload receipt. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record UploadReceiptStatusResponse(
+            String receiptId,
+            String uploadKey,
+            String status,
+            String expiresAt) {
+    }
+
     /** The reusable display view of one attached upload. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record MediaAttachmentResponse(
@@ -174,6 +183,15 @@ public final class SocialClient {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                 .retrieve()
                 .body(PostResponse.class);
+    }
+
+    /** Reads the authenticated user's upload receipt status from the social API. */
+    public UploadReceiptStatusResponse uploadReceiptStatus(String accessToken, String receiptId) {
+        return restClient.get()
+                .uri("/api/upload-permissions/{receiptId}", receiptId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                .retrieve()
+                .body(UploadReceiptStatusResponse.class);
     }
 
     /** Reads a public profile by handle; an unknown user throws a 404 response exception. */

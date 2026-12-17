@@ -20,7 +20,6 @@ import {
   readVariantFile as readImageVariantFile,
   readVariantFile1 as readVideoVariantFile,
 } from './generated/client/read.js';
-import { status } from './generated/client/status.js';
 import type {
   ReadOriginalParams,
   UploadResponse,
@@ -51,14 +50,6 @@ export const uploadResultSchema = z.object({
 });
 
 export type UploadResult = z.infer<typeof uploadResultSchema>;
-
-export const uploadStatusSchema = z.object({
-  uploadKey: z.string(),
-  status: z.enum(['PENDING', 'SUCCESS', 'FAILED']),
-  version: z.string().nullable().optional(),
-});
-
-export type UploadStatus = z.infer<typeof uploadStatusSchema>;
 
 /** The download credential: the `e`, `s`, `k` query parameters of a private read URL. */
 export interface DownloadCredential {
@@ -219,13 +210,5 @@ export class MediaRestClient {
       readVideoVariantFile(uploadKey, transformation, version, relativePath, credentialParams(credential)),
       'application/octet-stream',
     );
-  }
-
-  async uploadStatus(uploadKey: string): Promise<UploadStatus> {
-    try {
-      return uploadStatusSchema.parse(await status(uploadKey));
-    } catch (error) {
-      throw toMediaRestError(error);
-    }
   }
 }

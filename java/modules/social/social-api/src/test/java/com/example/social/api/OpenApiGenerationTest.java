@@ -74,6 +74,9 @@ class OpenApiGenerationTest {
     @MockitoBean
     RequestUploadPermission requestUploadPermission;
 
+    @MockitoBean
+    com.example.social.contract.port.UploadReceiptRegistry uploadReceiptRegistry;
+
     @Test
     void generatesTheCheckedInContract() throws Exception {
         var outputDir = Path.of(System.getProperty("openapi.outputDir", "build/generated/openapi"));

@@ -188,6 +188,20 @@ export const issuedPermissionSchema: z.ZodType<IssuedUploadPermission> = z.objec
   upload: requirementsSchema,
 });
 
+export interface UploadReceiptStatus {
+  receiptId: string;
+  uploadKey: string;
+  status: 'ISSUED' | 'READY' | 'CONFIRMED' | 'FAILED';
+  expiresAt: string;
+}
+
+export const uploadReceiptStatusSchema: z.ZodType<UploadReceiptStatus> = z.object({
+  receiptId: z.uuid(),
+  uploadKey: z.string(),
+  status: z.enum(['ISSUED', 'READY', 'CONFIRMED', 'FAILED']),
+  expiresAt: z.string(),
+});
+
 /** A social API failure. Only the status is retained; tokens and response bodies are never logged. */
 export class SocialRestError extends Error {
   readonly status: number;
@@ -237,6 +251,18 @@ export class SocialRestClient {
     return invoke(
       () => issueUploadPermission(request, this.options()),
       issuedPermissionSchema,
+    );
+  }
+
+  /** Reads the authenticated user's upload receipt status from the social API. */
+  uploadReceiptStatus(accessToken: string, receiptId: string): Promise<UploadReceiptStatus> {
+    return invoke(
+      () => axiosClient({
+        url: `/api/upload-permissions/${receiptId}`,
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }),
+      uploadReceiptStatusSchema,
     );
   }
 

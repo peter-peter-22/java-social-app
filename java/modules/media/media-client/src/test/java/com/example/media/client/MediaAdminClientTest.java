@@ -93,14 +93,15 @@ class MediaAdminClientTest {
                           "incomingTransformation": "optimize",
                           "visibility": "PRIVATE",
                           "expiresInSeconds": 600,
-                          "maxUses": 1
+                          "maxUses": 1,
+                          "webhookEnabled": false
                         }
                         """, JsonCompareMode.STRICT))
                 .andRespond(withSuccess("""
                         {
                           "permissionId": "6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
                           "uploadKey": "cover_123",
-                          "permission": "up1_token",
+                          "permission": "up2_token",
                           "expiresAt": "2026-11-25T12:10:00Z",
                           "maxUses": 1
                         }
@@ -113,7 +114,7 @@ class MediaAdminClientTest {
         var expected = new MediaAdminClient.IssuedUploadPermission(
                 "6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
                 "cover_123",
-                "up1_token",
+                "up2_token",
                 Instant.parse("2026-11-25T12:10:00Z"),
                 1);
         assertThat(issued).usingRecursiveComparison().isEqualTo(expected);

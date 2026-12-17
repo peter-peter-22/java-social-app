@@ -1,12 +1,16 @@
 package com.example.media.imageworker.transform;
 
+import com.example.media.contract.asset.AssetId;
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
+
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.ImageMetadata;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.PlannedImageOutput;
 import com.example.media.worker.MediaProcessing;
@@ -32,7 +36,7 @@ import static org.mockito.Mockito.mock;
  */
 class TransformImageTest {
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final ObjectRef SOURCE = new ObjectRef("eu-west", "uploads", "3f2b/original_jpg");
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
     private static final ImageTransformationSpec WEBP_50 =
@@ -45,11 +49,11 @@ class TransformImageTest {
     @Test
     void mapsTheSharedOutcomeToTheImageResult() {
         var command = new ImageTransformCommand(
-                ATTEMPT_ID, SOURCE, List.of(new PlannedImageOutput(null, PLACEMENT, WEBP_50)));
+                JOB, SOURCE, List.of(new PlannedImageOutput(null, PLACEMENT, WEBP_50)));
 
         var result = useCase.transform(command);
 
-        assertThat(result.attemptId()).isEqualTo(ATTEMPT_ID);
+        assertThat(result.job()).isEqualTo(JOB);
         assertThat(result.sourceMetadata()).isEqualTo(new ImageMetadata(400, 300));
         assertThat(result.outputs()).hasSize(1);
 

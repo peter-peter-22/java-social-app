@@ -8,7 +8,6 @@ import com.example.media.contract.asset.AssetStatus;
 import com.example.media.contract.asset.AssetStatusConflictException;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
-import com.example.media.contract.port.UploadRegistry;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -37,17 +36,16 @@ class AssetCleanupTest {
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
 
     private final AssetStore assetStore = mock();
-    private final UploadRegistry uploadRegistry = mock();
     private final ObjectStore objectStore = mock();
     /** Two assets per page and two pages per cycle keep the loop assertions readable. */
     private final AssetCleanupProperties properties = new AssetCleanupProperties(Duration.ofHours(1), 2, 2);
     private final AssetCleanup useCase = new AssetCleanup(
-            assetStore, uploadRegistry, objectStore, properties,
+            assetStore, objectStore, properties,
             new TransactionTemplate(mock(PlatformTransactionManager.class)),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
-    void expiresTheTimedOutFinalizingAssetsAndClosesTheirAttempts() {
+    void expiresTheTimedOutFinalizingAssets() {
         var stale = asset(AssetStatus.FINALIZING, NOW.minus(Duration.ofHours(2)), "original.jpg");
         var fresh = asset(AssetStatus.FINALIZING, NOW.minus(Duration.ofMinutes(5)), "original.jpg");
         when(assetStore.findAssetsInStatus(AssetStatus.FINALIZING, Instant.EPOCH, properties.batchSize()))
@@ -57,7 +55,6 @@ class AssetCleanupTest {
 
         assertThat(result.expired()).isEqualTo(1);
         verify(assetStore).setStatus(List.of(stale.id()), AssetStatus.FINALIZING, AssetStatus.DELETED);
-        verify(uploadRegistry).failAttemptsOfDeletedAssets(NOW);
         // The fresh asset of the page never becomes a cleanup target.
         verify(assetStore, never()).setStatus(List.of(fresh.id()), AssetStatus.FINALIZING, AssetStatus.DELETED);
     }
@@ -147,7 +144,6 @@ class AssetCleanupTest {
         var result = useCase.cleanup();
 
         assertThat(result.expired()).isZero();
-        verify(uploadRegistry, never()).failAttemptsOfDeletedAssets(any());
     }
 
     @Test

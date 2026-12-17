@@ -1,16 +1,15 @@
 package com.example.media.api.web;
 
-import com.example.media.contract.upload.UploadAttemptStatus;
+import com.example.media.contract.upload.UploadStatus;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The status of the key's active upload attempt. {@code version} is the read cache version of the
- * finalized upload; it is set only when {@code status} is {@code SUCCESS}, because the upload and
- * its version do not exist until the attempt finalizes.
+ * The administrative status of an upload key. {@code version} is the original file version when
+ * the status is {@code SUCCESS}.
  */
 public record UploadStatusResponse(
         String uploadKey,
-        UploadAttemptStatus status,
+        UploadStatus status,
         @Nullable String version
 ) {
 }

@@ -3,9 +3,8 @@ package com.example.media.api.web;
 import com.example.media.api.read.VariantNotFoundException;
 import com.example.media.api.security.DownloadDeniedException;
 import com.example.media.api.upload.UploadNotFoundException;
+import com.example.media.api.upload.UploadOutcomeWebhookException;
 import com.example.media.contract.transformation.TransformationNotFoundException;
-import com.example.media.contract.upload.AttemptNotActiveException;
-import com.example.media.contract.upload.UploadAlreadyFinishedException;
 import com.example.media.contract.upload.UploadKeyTakenException;
 import com.example.media.contract.upload.UploadPermissionDeniedException;
 import lombok.extern.slf4j.Slf4j;
@@ -46,14 +45,17 @@ public class ApiExceptionHandler {
     @ExceptionHandler({
             IllegalArgumentException.class,
             TransformationNotFoundException.class,
-            UploadAlreadyFinishedException.class,
             UploadKeyTakenException.class,
-            AttemptNotActiveException.class,
             MissingServletRequestPartException.class,
             HttpMessageConversionException.class
     })
     ResponseEntity<Void> badRequest(RuntimeException exception) {
         return ResponseEntity.badRequest().build();
+    }
+
+    @ExceptionHandler(UploadOutcomeWebhookException.class)
+    ResponseEntity<Void> webhookRejected(RuntimeException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
 
     @ExceptionHandler(Exception.class)

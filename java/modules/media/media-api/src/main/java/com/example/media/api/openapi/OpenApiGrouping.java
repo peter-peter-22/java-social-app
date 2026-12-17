@@ -35,7 +35,7 @@ public class OpenApiGrouping {
     GroupedOpenApi mediaPublicApi() {
         return GroupedOpenApi.builder()
                 .group(PUBLIC_GROUP)
-                .pathsToMatch("/api/upload/**", "/api/get/**", "/api/upload/status/**")
+                .pathsToMatch("/api/upload/**", "/api/get/**")
                 .addOpenApiCustomizer(problemResponses())
                 .build();
     }

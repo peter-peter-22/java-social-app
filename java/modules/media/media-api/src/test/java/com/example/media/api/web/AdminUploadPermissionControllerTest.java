@@ -4,7 +4,6 @@ import com.example.media.api.security.UploadPermissionService;
 import com.example.media.contract.upload.UploadKey;
 import com.example.media.contract.upload.UploadPermission;
 import com.example.media.contract.upload.UploadPermissionId;
-import com.example.media.contract.upload.UploadPermissionStatus;
 import com.example.media.contract.upload.UploadVisibility;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,10 +40,9 @@ class AdminUploadPermissionControllerTest {
 
     private static final UUID PERMISSION_ID = UUID.fromString("6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11");
     private static final UploadPermission PERMISSION = new UploadPermission(
-            new UploadPermissionId(PERMISSION_ID), "hash", new UploadKey("cover_123"), "jpg",
+            new UploadPermissionId(PERMISSION_ID), new UploadKey("cover_123"), "jpg",
             "image/jpeg", 10485760L, List.of("profile", "thumb"), "optimize",
-            UploadVisibility.PRIVATE, Instant.parse("2026-11-25T12:10:00Z"), 1, 0,
-            UploadPermissionStatus.ACTIVE, Instant.parse("2026-11-25T12:00:00Z"));
+            UploadVisibility.PRIVATE, Instant.parse("2026-11-25T12:10:00Z"), 1, true);
 
     @Autowired
     MockMvc mockMvc;
@@ -58,10 +56,10 @@ class AdminUploadPermissionControllerTest {
     @Test
     void issuesAPermission() throws Exception {
         when(uploadPermissionService.issue(any()))
-                .thenReturn(new UploadPermissionService.IssuedPermission(PERMISSION, "up1_token"));
+                .thenReturn(new UploadPermissionService.IssuedPermission(PERMISSION, "up2_token"));
 
         var request = new AdminUploadPermissionRequest("cover_123", "jpg", "image/jpeg", 10485760L,
-                List.of("profile", "thumb"), "optimize", UploadVisibility.PRIVATE, 600L, 1);
+                List.of("profile", "thumb"), "optimize", UploadVisibility.PRIVATE, 600L, 1, true);
 
         mockMvc.perform(post("/api/admin/upload-permission")
                         .header(AdminKeyFilter.HEADER, "test-key")
@@ -72,7 +70,7 @@ class AdminUploadPermissionControllerTest {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.permissionId").value(PERMISSION_ID.toString()))
                 .andExpect(jsonPath("$.uploadKey").value("cover_123"))
-                .andExpect(jsonPath("$.permission").value("up1_token"))
+                .andExpect(jsonPath("$.permission").value("up2_token"))
                 .andExpect(jsonPath("$.expiresAt").value("2026-11-25T12:10:00Z"))
                 .andExpect(jsonPath("$.maxUses").value(1));
 
@@ -82,7 +80,8 @@ class AdminUploadPermissionControllerTest {
                         && mapped.eagerTransformations().equals(List.of("profile", "thumb"))
                         && mapped.visibility() == UploadVisibility.PRIVATE
                         && mapped.expiresInSeconds().equals(600L)
-                        && mapped.maxUses().equals(1)));
+                        && mapped.maxUses().equals(1)
+                        && Boolean.TRUE.equals(mapped.webhookEnabled())));
     }
 
     @Test

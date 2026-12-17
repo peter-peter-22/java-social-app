@@ -15,11 +15,11 @@ import java.util.ArrayList;
 /**
  * The admin's delete-upload use case: forget one finalized upload.
  *
- * <p>The registry rows go away in one transaction: the variant rows first, then the upload row. The
- * process and its attempts keep their rows; the {@code upload_process.upload_id} foreign key clears
- * the process's upload reference when the upload is deleted. Assets are not deleted either: the
- * upload's asset and the assets of its variants move to {@link AssetStatus#DELETED}, so a separate
- * cleanup can delete the objects and only then the registrations.</p>
+ * <p>The registry rows go away in one transaction: the variant rows first, then the upload row.
+ * There are no process or attempt rows, so the key is immediately free for a new upload. Assets are
+ * not deleted either: the upload's asset and the assets of its variants move to
+ * {@link AssetStatus#DELETED}, so a separate cleanup can delete the objects and only then the
+ * registrations.</p>
  *
  * <p>Deleting the objects is deliberately not part of this use case: the transaction must not span
  * remote storage calls, and the object cleanup retries against the object store on its own.</p>
@@ -34,6 +34,7 @@ public class DeleteUpload {
 
     /**
      * Deletes the upload of the key with its variants and marks their assets deleted.
+     * The upload row goes away immediately, freeing the key for a new upload; objects follow via cleanup.
      *
      * @throws UploadNotFoundException when no upload is finalized under the key (404)
      */

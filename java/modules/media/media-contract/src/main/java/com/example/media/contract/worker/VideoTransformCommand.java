@@ -1,24 +1,23 @@
 package com.example.media.contract.worker;
 
 import com.example.media.contract.object.ObjectRef;
-import com.example.media.contract.upload.AttemptId;
 
 import java.util.List;
 import java.util.Objects;
 
 /**
- * What the video worker must do for one attempt.
- * Carries a source object location, the placement of the results, and the resolved operations.
+ * What a video worker must do for one upload execution.
+ * Carries the upload job context, a source object location, and the resolved operations.
  * The worker allocates a fresh asset id and prefix for every output on every execution.
  * It deliberately carries no registry entities: the worker does not know the database.
  */
 public record VideoTransformCommand(
-        AttemptId attemptId,
+        UploadJobContext job,
         ObjectRef source,
         List<PlannedVideoOutput> outputs
 ) implements TransformCommand<PlannedVideoOutput> {
     public VideoTransformCommand {
-        Objects.requireNonNull(attemptId, "attemptId");
+        Objects.requireNonNull(job, "job");
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(outputs, "outputs");
         outputs = List.copyOf(outputs);

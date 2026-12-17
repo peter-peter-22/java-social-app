@@ -5,6 +5,7 @@ import com.example.social.api.media.MediaAttachmentRejectedException;
 import com.example.social.api.media.MediaReceiptNotFoundException;
 import com.example.social.api.media.MediaServiceUnavailableException;
 import com.example.social.api.media.MediaUploadConflictException;
+import com.example.social.api.media.MediaWebhookAuthenticationException;
 import com.example.social.api.post.PostNotFoundException;
 import com.example.social.api.user.UserNotFoundException;
 import com.example.social.contract.media.UploadReceiptNotUsableException;
@@ -72,6 +73,11 @@ public class ApiExceptionHandler {
     }
 
     /** A valid upload receipt that was already used or whose media is not finalized and ready: 409. */
+    @ExceptionHandler({MediaWebhookAuthenticationException.class})
+    ResponseEntity<Void> webhookForbidden(RuntimeException exception) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    }
+
     @ExceptionHandler({MediaUploadConflictException.class, UploadReceiptNotUsableException.class})
     ResponseEntity<Void> conflict(RuntimeException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT).build();

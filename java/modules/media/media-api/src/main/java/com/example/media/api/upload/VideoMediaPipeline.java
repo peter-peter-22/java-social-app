@@ -7,8 +7,8 @@ import com.example.media.contract.port.AsyncVideoTransformer;
 import com.example.media.contract.port.VideoTransformer;
 import com.example.media.contract.transformation.NamedTransformation;
 import com.example.media.contract.transformation.VideoTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.upload.Upload;
+import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.PlannedVideoOutput;
 import com.example.media.contract.worker.VideoTransformCommand;
 import com.example.media.contract.worker.VideoTransformResult;
@@ -68,8 +68,8 @@ final class VideoMediaPipeline implements MediaPipeline<
 
     @Override
     public VideoTransformCommand command(
-            AttemptId attemptId, ObjectRef source, List<PlannedVideoOutput> outputs) {
-        return new VideoTransformCommand(attemptId, source, outputs);
+            UploadJobContext job, ObjectRef source, List<PlannedVideoOutput> outputs) {
+        return new VideoTransformCommand(job, source, outputs);
     }
 
     @Override
@@ -83,7 +83,7 @@ final class VideoMediaPipeline implements MediaPipeline<
     }
 
     @Override
-    public Upload complete(AttemptId attemptId, VideoTransformResult result) {
-        return completeMediaUpload.complete(attemptId, result);
+    public Upload complete(UploadJobContext job, VideoTransformResult result) {
+        return completeMediaUpload.complete(job, result);
     }
 }

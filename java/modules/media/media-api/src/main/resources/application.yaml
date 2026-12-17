@@ -51,7 +51,29 @@ media:
     default-ttl: 10m
     max-ttl: 1h
     default-max-uses: 1
-    max-uses: 10
+    max-uses: 3
+    secret: ${MEDIA_UPLOAD_PERMISSION_SECRET:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    key-id: ${MEDIA_UPLOAD_PERMISSION_KEY_ID:k1}
+    previous-key-id: ${MEDIA_UPLOAD_PERMISSION_PREVIOUS_KEY_ID:}
+    previous-secret: ${MEDIA_UPLOAD_PERMISSION_PREVIOUS_SECRET:}
+    clock-skew: ${MEDIA_UPLOAD_PERMISSION_CLOCK_SKEW:5s}
+  # The optional social outcome webhook; a blank URL disables delivery.
+  social-webhook:
+    url: ${MEDIA_SOCIAL_WEBHOOK_URL:}
+    secret: ${MEDIA_SOCIAL_WEBHOOK_SECRET:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    key-id: ${MEDIA_SOCIAL_WEBHOOK_KEY_ID:k1}
+    previous-key-id: ${MEDIA_SOCIAL_WEBHOOK_PREVIOUS_KEY_ID:}
+    previous-secret: ${MEDIA_SOCIAL_WEBHOOK_PREVIOUS_SECRET:}
+    clock-skew: ${MEDIA_SOCIAL_WEBHOOK_CLOCK_SKEW:5s}
+    max-retries: 3
+    retry-delay-ms: 200
+    connect-timeout-ms: 2000
+    read-timeout-ms: 30000
+  # The embedded regional Hazelcast instance for upload-permission use counters.
+  hazelcast:
+    cluster-name: ${MEDIA_HAZELCAST_CLUSTER_NAME:media-api}
+    tcp-ip-members: ${MEDIA_HAZELCAST_TCP_IP_MEMBERS:}
+    backup-count: 1
   # Download tokens grant read access to one private file (POST
   # /api/admin/download-permission). The secret is base64 and its decoded bytes are the HMAC-SHA256
   # signing key (at least 32 bytes); the deployment overrides it through MEDIA_DOWNLOAD_TOKEN_SECRET

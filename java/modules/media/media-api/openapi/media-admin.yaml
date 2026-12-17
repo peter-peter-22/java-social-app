@@ -15,6 +15,8 @@ tags:
   description: Upload deletion (admin backend only).
 - name: admin-download-permission
   description: Download token issuance (admin backend only).
+- name: admin-upload-status
+  description: Administrative upload status lookup.
 - name: admin-transformation
   description: Named transformation registry (admin backend only).
 - name: admin-upload-manifest
@@ -27,10 +29,10 @@ paths:
       tags:
       - admin-upload-permission
       summary: Issue an upload permission
-      description: "Mints one raw up1_ bearer token; only its hash is stored, so the\
-        \ caller must keep the returned token. The stored constraints become authoritative\
-        \ for the upload that consumes it. The answer is Cache-Control: no-store;\
-        \ never log the token."
+      description: "Mints one stateless HMAC-signed up2_ bearer token carrying the\
+        \ constraints, expiry, permission id, and use budget; no database row is stored,\
+        \ so the caller must keep the returned token and permission id. The answer\
+        \ is Cache-Control: no-store; never log the token."
       operationId: issue
       requestBody:
         content:
@@ -160,6 +162,40 @@ paths:
           description: Unexpected failure.
       security:
       - adminKey: []
+  /api/admin/upload/status/{uploadKey}:
+    get:
+      tags:
+      - admin-upload-status
+      summary: Read an upload status
+      description: Returns SUCCESS and the original file version when the upload is
+        finalized; a key without a finalized upload is 404.
+      operationId: status
+      parameters:
+      - name: uploadKey
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The finalized upload status; version only on SUCCESS.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadStatusResponse"
+        "404":
+          description: No finalized upload for the key.
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UploadStatusResponse"
+        "400":
+          description: "Bad input: the request can never succeed as sent."
+        "409":
+          description: "The attempt can never accept this result (failed, cleaned\
+            \ up, or another attempt)."
+        "500":
+          description: Unexpected failure.
   /api/admin/upload/{uploadKey}:
     delete:
       tags:
@@ -220,6 +256,8 @@ components:
         maxUses:
           type: integer
           format: int32
+        webhookEnabled:
+          type: boolean
     AdminUploadPermissionResponse:
       type: object
       properties:
@@ -536,6 +574,19 @@ components:
         durationMs:
           type: integer
           format: int64
+    UploadStatusResponse:
+      type: object
+      properties:
+        uploadKey:
+          type: string
+        status:
+          type: string
+          enum:
+          - PENDING
+          - SUCCESS
+          - FAILED
+        version:
+          type: string
   securitySchemes:
     adminKey:
       type: apiKey

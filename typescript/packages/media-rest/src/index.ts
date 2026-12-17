@@ -10,10 +10,8 @@ export {
   MediaRestError,
   uploadRequestSchema,
   uploadResultSchema,
-  uploadStatusSchema,
   type UploadRequest,
   type UploadResult,
-  type UploadStatus,
   type DownloadCredential,
   type DownloadedFile,
 } from './client.js';

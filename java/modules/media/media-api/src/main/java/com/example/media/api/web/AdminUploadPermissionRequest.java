@@ -23,6 +23,7 @@ public record AdminUploadPermissionRequest(
         @Nullable String incomingTransformation,
         @Nullable UploadVisibility visibility,
         @Nullable Long expiresInSeconds,
-        @Nullable Integer maxUses
+        @Nullable Integer maxUses,
+        @Nullable Boolean webhookEnabled
 ) {
 }

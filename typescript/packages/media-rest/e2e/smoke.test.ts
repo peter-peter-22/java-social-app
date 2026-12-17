@@ -1,7 +1,7 @@
 /**
  * The smoke journey of the generated client against the real stack: register a
  * transformation, mint a permission, upload the fixture, read the original and the variant
- * back, fetch one HLS segment by its path relative to the variant, and poll the status.
+ * back, fetch one HLS segment by its path relative to the variant.
  * It runs against the compose stack started by the Java end-to-end test's one command
  * (`./gradlew :media-api:integrationTest` in `../../../java`, with the stack left running)
  * or by `modules/media/deployment/run.bash`. Without a reachable API the test is skipped,
@@ -82,8 +82,6 @@ test('upload and read through the generated client', { skip: !reachable }, async
   );
   assert.ok(file.content.size > 0);
 
-  const status = await client.uploadStatus(uploadKey);
-  assert.equal(status.status, 'SUCCESS');
 });
 
 test('private upload and read through the generated client', { skip: !reachable }, async () => {

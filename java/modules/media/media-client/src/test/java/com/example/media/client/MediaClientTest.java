@@ -1,6 +1,5 @@
 package com.example.media.client;
 
-import com.example.media.contract.upload.UploadAttemptStatus;
 import com.example.media.json.MediaJson;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -219,25 +218,6 @@ class MediaClientTest {
                 .isEqualTo(new byte[]{8});
         assertThat(client.readVideoVariantFile("clip", "hls", "123", "var-1080p/index.m3u8").content())
                 .isEqualTo(new byte[]{9});
-        server.verify();
-    }
-
-    @Test
-    void readsTheUploadStatus() {
-        server.expect(requestTo("http://api.test/api/upload/status/cover"))
-                .andExpect(method(HttpMethod.GET))
-                .andRespond(withSuccess("""
-                        {
-                          "uploadKey": "cover",
-                          "status": "SUCCESS",
-                          "version": "123"
-                        }
-                        """, MediaType.APPLICATION_JSON));
-
-        var status = client.uploadStatus("cover");
-
-        var expected = new MediaClient.UploadStatus("cover", UploadAttemptStatus.SUCCESS, "123");
-        assertThat(status).usingRecursiveComparison().isEqualTo(expected);
         server.verify();
     }
 

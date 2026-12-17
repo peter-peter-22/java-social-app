@@ -79,9 +79,10 @@ public class MediaConfirmation {
         if (!allowedPurposes.contains(receipt.purpose()))
             throw new MediaAttachmentRejectedException(
                     "the upload receipt purpose cannot be attached here: " + receipt.purpose());
-        if (receipt.status() != UploadReceiptStatus.ISSUED)
+        if (receipt.status() != UploadReceiptStatus.ISSUED
+                && receipt.status() != UploadReceiptStatus.READY)
             throw new MediaUploadConflictException(
-                    "the upload receipt is already confirmed: " + receipt.id());
+                    "the upload receipt cannot be confirmed in status " + receipt.status() + ": " + receipt.id());
 
         var manifest = readManifest(receipt.uploadKey());
         validateManifest(receipt, manifest);

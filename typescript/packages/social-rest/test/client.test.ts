@@ -167,3 +167,19 @@ test('normalizes failures to the status only', async () => {
     delete (AXIOS_INSTANCE.defaults as Record<string, unknown>).adapter;
   }
 });
+
+test('reads the upload receipt status with bearer auth', async () => {
+  const receiptId = '11111111-1111-4111-8111-111111111111';
+  const seen = await capture(
+    () => new SocialRestClient('access-token').uploadReceiptStatus('access-token', receiptId),
+    { receiptId, uploadKey: 'gif_1', status: 'READY', expiresAt: '2026-12-10T12:15:00Z' },
+  );
+
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, `/api/upload-permissions/${receiptId}`);
+  assert.equal(seen[0].method, 'get');
+  assert.equal(
+    (seen[0].headers as { get(name: string): unknown }).get('Authorization'),
+    'Bearer access-token',
+  );
+});

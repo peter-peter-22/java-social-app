@@ -38,7 +38,10 @@ public class JpaMediaAttachmentRegistry implements MediaAttachmentRegistry {
     @Transactional
     public void confirmAndCreate(UUID receiptId, MediaAttachment attachment, Instant confirmedAt) {
         var confirmed = receipts.confirm(
-                receiptId, UploadReceiptStatus.ISSUED, UploadReceiptStatus.CONFIRMED, confirmedAt);
+                receiptId,
+                java.util.List.of(UploadReceiptStatus.ISSUED, UploadReceiptStatus.READY),
+                UploadReceiptStatus.CONFIRMED,
+                confirmedAt);
         if (confirmed != 1)
             throw new UploadReceiptNotUsableException(
                     "the upload receipt is missing or already confirmed: " + receiptId);

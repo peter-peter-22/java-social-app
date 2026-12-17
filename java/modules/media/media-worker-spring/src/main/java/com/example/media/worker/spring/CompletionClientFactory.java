@@ -39,7 +39,8 @@ public final class CompletionClientFactory {
             long maxRetries,
             long retryDelayMs,
             long connectTimeoutMs,
-            long readTimeoutMs
+            long readTimeoutMs,
+            String adminKey
     ) {
         var httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectTimeoutMs))
@@ -62,6 +63,6 @@ public final class CompletionClientFactory {
                 .configureMessageConverters(converters ->
                         converters.withJsonConverter(new JacksonJsonHttpMessageConverter(MediaJson.create())))
                 .build();
-        return new ApiCompletionClient<>(restClient, new RetryTemplate(retryPolicy), media.completionPath());
+        return new ApiCompletionClient<>(restClient, new RetryTemplate(retryPolicy), media.completionPath(), adminKey);
     }
 }

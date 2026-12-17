@@ -7,10 +7,10 @@ import com.example.media.contract.port.AsyncImageTransformer;
 import com.example.media.contract.port.ImageTransformer;
 import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.transformation.NamedTransformation;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.upload.Upload;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
+import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.PlannedImageOutput;
 import com.example.media.contract.worker.WorkerMedia;
 import org.jspecify.annotations.Nullable;
@@ -64,8 +64,8 @@ final class ImageMediaPipeline implements MediaPipeline<
 
     @Override
     public ImageTransformCommand command(
-            AttemptId attemptId, ObjectRef source, List<PlannedImageOutput> outputs) {
-        return new ImageTransformCommand(attemptId, source, outputs);
+            UploadJobContext job, ObjectRef source, List<PlannedImageOutput> outputs) {
+        return new ImageTransformCommand(job, source, outputs);
     }
 
     @Override
@@ -79,7 +79,7 @@ final class ImageMediaPipeline implements MediaPipeline<
     }
 
     @Override
-    public Upload complete(AttemptId attemptId, ImageTransformResult result) {
-        return completeMediaUpload.complete(attemptId, result);
+    public Upload complete(UploadJobContext job, ImageTransformResult result) {
+        return completeMediaUpload.complete(job, result);
     }
 }

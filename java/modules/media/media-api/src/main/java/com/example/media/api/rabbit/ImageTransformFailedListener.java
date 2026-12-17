@@ -9,7 +9,7 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Consumes the dead-lettered commands: a worker gave up on the attempt, so the API marks it failed.
+ * Consumes the dead-lettered commands: a worker gave up on the upload job, so the API marks it failed.
  * The API owns the lifecycle; the worker has no database. Unparseable payloads are fatal and are
  * dropped by the container; a database failure requeues the message by default.
  */
@@ -21,6 +21,6 @@ public class ImageTransformFailedListener {
 
     @RabbitListener(queues = MediaQueue.IMAGE_FAILED)
     public void onFailed(ImageTransformCommand command) {
-        failMediaUpload.fail(command.attemptId());
+        failMediaUpload.fail(command.job());
     }
 }

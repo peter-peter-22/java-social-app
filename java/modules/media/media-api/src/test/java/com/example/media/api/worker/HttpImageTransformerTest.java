@@ -6,9 +6,11 @@ import com.example.media.contract.asset.ImageMetadata;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
-import com.example.media.contract.upload.AttemptId;
 import com.example.media.contract.worker.CompletedImageOutput;
 import com.example.media.contract.worker.FailureClassifier;
+import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.PlannedImageOutput;
@@ -60,11 +62,11 @@ class HttpImageTransformerTest {
     private final HttpImageTransformer adapter =
             new HttpImageTransformer(restClientBuilder.build(), retryTemplate);
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
     private static final AssetId OUTPUT_ID = AssetId.generate();
     private static final ImageTransformCommand COMMAND = new ImageTransformCommand(
-            ATTEMPT_ID,
+            JOB,
             new ObjectRef("eu-west", "uploads", "3f2b/original_jpg"),
             List.of(new PlannedImageOutput(
                     null,
@@ -74,7 +76,7 @@ class HttpImageTransformerTest {
     @Test
     void postsTheCommandAndReadsTheResult() {
         var result = new ImageTransformResult(
-                ATTEMPT_ID,
+                JOB,
                 List.of(new CompletedImageOutput(
                         OUTPUT_ID,
                         PLACEMENT.prefixOf(OUTPUT_ID),
@@ -102,7 +104,7 @@ class HttpImageTransformerTest {
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withServerError());
         var result = new ImageTransformResult(
-                ATTEMPT_ID,
+                JOB,
                 List.of(new CompletedImageOutput(
                         OUTPUT_ID,
                         PLACEMENT.prefixOf(OUTPUT_ID),
@@ -126,7 +128,7 @@ class HttpImageTransformerTest {
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withException(new IOException("connection reset")));
         var result = new ImageTransformResult(
-                ATTEMPT_ID,
+                JOB,
                 List.of(new CompletedImageOutput(
                         OUTPUT_ID,
                         PLACEMENT.prefixOf(OUTPUT_ID),

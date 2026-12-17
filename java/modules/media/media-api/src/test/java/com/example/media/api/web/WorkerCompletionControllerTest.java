@@ -4,7 +4,8 @@ import com.example.media.api.MediaJsonConfiguration;
 import com.example.media.api.upload.CompleteMediaUpload;
 import com.example.media.api.upload.UploadNotFoundException;
 import com.example.media.contract.asset.AssetId;
-import com.example.media.contract.upload.AttemptId;
+import com.example.media.contract.upload.UploadPermissionId;
+import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.upload.Upload;
 import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadKey;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
@@ -36,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * so the worker stops retrying; an unexpected failure is 500.
  */
 @WebMvcTest(WorkerCompletionController.class)
+@TestPropertySource(properties = "media.admin-key=test-key")
 // The slice does not scan the application's configuration; the JSON customizer must be imported
 // so the mapper speaks the shared media shape.
 @Import(MediaJsonConfiguration.class)
@@ -50,70 +53,75 @@ class WorkerCompletionControllerTest {
     @MockitoBean
     CompleteMediaUpload completeMediaUpload;
 
-    private static final AttemptId ATTEMPT_ID = new AttemptId(UUID.randomUUID());
+    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
 
     @Test
     void completesAnAttempt() throws Exception {
-        var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+        var result = new ImageTransformResult(JOB, List.of(), null);
         var upload = new Upload(new UploadId(UUID.randomUUID()), new UploadKey("cover"),
                 AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
-        when(completeMediaUpload.complete(ATTEMPT_ID, result)).thenReturn(upload);
+        when(completeMediaUpload.complete(JOB, result)).thenReturn(upload);
 
         mockMvc.perform(post("/api/completion/image")
+                        .header("X-Admin-Key", "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(result)))
                 .andExpect(status().isNoContent());
 
-        verify(completeMediaUpload).complete(ATTEMPT_ID, result);
+        verify(completeMediaUpload).complete(JOB, result);
     }
 
     /** The video path completes the same way; the worker result of the kind is the input. */
     @Test
-    void completesAVideoAttempt() throws Exception {
-        var result = new VideoTransformResult(ATTEMPT_ID, List.of(), null);
+    void completesAVideoJob() throws Exception {
+        var result = new VideoTransformResult(JOB, List.of(), null);
         var upload = new Upload(new UploadId(UUID.randomUUID()), new UploadKey("cover"),
                 AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
-        when(completeMediaUpload.complete(ATTEMPT_ID, result)).thenReturn(upload);
+        when(completeMediaUpload.complete(JOB, result)).thenReturn(upload);
 
         mockMvc.perform(post("/api/completion/video")
+                        .header("X-Admin-Key", "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(result)))
                 .andExpect(status().isNoContent());
 
-        verify(completeMediaUpload).complete(ATTEMPT_ID, result);
+        verify(completeMediaUpload).complete(JOB, result);
     }
 
     @Test
-    void anUnacceptableAttemptIsConflict() throws Exception {
-        var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+    void anUnacceptableJobIsConflict() throws Exception {
+        var result = new ImageTransformResult(JOB, List.of(), null);
         when(completeMediaUpload.complete(any(), any()))
                 .thenThrow(new IllegalStateException("the attempt failed and cannot be completed"));
 
         mockMvc.perform(post("/api/completion/image")
+                        .header("X-Admin-Key", "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(result)))
                 .andExpect(status().isConflict());
     }
 
     @Test
-    void aResultForADifferentAttemptIsBadRequest() throws Exception {
-        var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+    void aResultForADifferentJobIsBadRequest() throws Exception {
+        var result = new ImageTransformResult(JOB, List.of(), null);
         when(completeMediaUpload.complete(any(), any()))
                 .thenThrow(new IllegalArgumentException("the worker result is for a different attempt"));
 
         mockMvc.perform(post("/api/completion/image")
+                        .header("X-Admin-Key", "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(result)))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
-    void anUnknownAttemptIsNotFound() throws Exception {
-        var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+    void anUnknownJobIsNotFound() throws Exception {
+        var result = new ImageTransformResult(JOB, List.of(), null);
         when(completeMediaUpload.complete(any(), any()))
                 .thenThrow(new UploadNotFoundException("could not find upload attempt"));
 
         mockMvc.perform(post("/api/completion/image")
+                        .header("X-Admin-Key", "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(result)))
                 .andExpect(status().isNotFound());
@@ -121,11 +129,12 @@ class WorkerCompletionControllerTest {
 
     @Test
     void aForeignKeyFailureOnCompletionIsConflict() throws Exception {
-        var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+        var result = new ImageTransformResult(JOB, List.of(), null);
         when(completeMediaUpload.complete(any(), any()))
                 .thenThrow(new org.springframework.dao.DataIntegrityViolationException("FK media FK"));
 
         mockMvc.perform(post("/api/completion/image")
+                        .header("X-Admin-Key", "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(result)))
                 .andExpect(status().isConflict());
@@ -133,10 +142,11 @@ class WorkerCompletionControllerTest {
 
     @Test
     void anUnexpectedFailureIsServerError() throws Exception {
-        var result = new ImageTransformResult(ATTEMPT_ID, List.of(), null);
+        var result = new ImageTransformResult(JOB, List.of(), null);
         when(completeMediaUpload.complete(any(), any())).thenThrow(new RuntimeException("boom"));
 
         mockMvc.perform(post("/api/completion/image")
+                        .header("X-Admin-Key", "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(result)))
                 .andExpect(status().isInternalServerError());

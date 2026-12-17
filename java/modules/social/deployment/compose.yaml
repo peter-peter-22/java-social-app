@@ -29,12 +29,15 @@ services:
       MINIO_REGIONS_0_SECRET_KEY: "minioadmin"
       MINIO_REGIONS_0_NAME: "test"
       MEDIA_ADMIN_KEY: "e2e-admin-key"
+      MEDIA_SOCIAL_WEBHOOK_URL: "http://host.docker.internal:8100/api/internal/media-webhooks/upload-outcome"
       MEDIA_WORKER_BASE_URL: "http://image-worker:8092"
       MEDIA_VIDEO_WORKER_BASE_URL: "http://video-worker:8093"
     volumes:
       - ../../media/media-api/build/libs/media-api-0.0.1-SNAPSHOT.jar:/workspace/jar.jar
       - ../../media/deployment/entrypoint.bash:/entrypoint.bash:ro
       - gradle-cache:/gradle-home
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - db
       - minio

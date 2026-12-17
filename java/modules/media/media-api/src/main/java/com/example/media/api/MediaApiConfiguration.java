@@ -3,6 +3,7 @@ package com.example.media.api;
 import com.example.media.api.cleanup.AssetCleanupProperties;
 import com.example.media.api.read.ReadCacheProperties;
 import com.example.media.api.security.DownloadTokenProperties;
+import com.example.media.api.security.SocialWebhookProperties;
 import com.example.media.api.security.UploadPermissionProperties;
 import com.example.media.api.worker.HttpImageTransformer;
 import com.example.media.api.worker.HttpVideoTransformer;
@@ -50,6 +51,7 @@ import java.time.Duration;
 @Configuration
 @EnableConfigurationProperties({
         UploadPermissionProperties.class,
+        SocialWebhookProperties.class,
         DownloadTokenProperties.class,
         ReadCacheProperties.class,
         AssetCleanupProperties.class})
