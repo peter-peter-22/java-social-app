@@ -52,6 +52,10 @@ public class CompleteMediaUpload {
 
     /** Finishes the job and returns the finalized upload. */
     public Upload complete(UploadJobContext job, TransformResult<?> result) {
+        // The given job context is compared with the job context the worker result.
+        // In the case of a blocking transformation, this verifies if the returned job context matches what was forwarded to the worker previously.
+        // The async transformation does not know the original job context and this comparison is useless.
+        // TODO The job context is not excepted to ever change, this comparison might be needless complexity.
         if (!job.equals(result.job()))
             throw new IllegalArgumentException("the worker result is for a different upload job");
         return complete(job, result.outputs(), result.sourceMetadata());
