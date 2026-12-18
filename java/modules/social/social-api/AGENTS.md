@@ -10,7 +10,7 @@ The application scans `com.example.social.api`. Keep the scans narrow; do not bl
 
 ## Tests
 
-`PostLifecycleTest` and `UserLifecycleTest` lock the current HTTP paths against the real database; profile/lookup constraints are locked by `UserRegistryIT` in `social-registry`.
+`PostLifecycleTest` and `UserLifecycleTest` lock the current HTTP paths against the real database; profile/lookup constraints are locked by `UserRegistryIT` in `social-registry`. `AuthLifecycleTest` and `AuthPendingRegistrationExpiryTest` lock the two-stage registration/verification flow with the outbound `EmailVerificationSender` mocked; the verification token is captured at that email boundary, never read from registry internals.
 
 The behavior lock is `PostUploadEndToEndTest` in the `integrationTest` suite: one command (`./gradlew :social-api:integrationTest`) boots the joint compose stack of `deployment` (the included media stack plus the media API) with Testcontainers, runs the social API in-process, and drives both APIs through `social-client` and `media-client` over HTTP only. Do not fold the compose-backed test into the normal unit-test run. `MediaLifecycleTest` and `MediaConfirmationTest` cover the social workflow with the media client boundary mocked.
 

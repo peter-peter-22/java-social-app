@@ -1,7 +1,10 @@
 package com.example.social.api;
 
 import com.example.cockroach_db.CockroachIntegrationTest;
-import com.example.social.api.auth.AuthService;
+import com.example.social.api.auth.EmailVerificationSender;
+import com.example.social.contract.port.UserRegistry;
+import com.example.social.contract.user.UserHandle;
+import com.example.social.registry.SocialUserStore;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,10 +14,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -44,14 +51,23 @@ class AuthLifecycleTest extends CockroachIntegrationTest {
 
     @Autowired
     MockMvc mockMvc;
+    @Autowired
+    SocialUserStore users;
+    @Autowired
+    UserRegistry profiles;
+
+    @MockitoBean
+    EmailVerificationSender emailVerificationSender;
 
     @Test
     void registerVerifyLoginUseRotateDetectReuseLogout() throws Exception {
-        // register a new user
+        // register a new user: only a pending registration is stored and the verification email is sent
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registerBody(EMAIL, HANDLE)))
                 .andExpect(status().isCreated());
+        String verificationToken = TestAuthFixture.captureVerificationToken(emailVerificationSender, EMAIL);
+        org.assertj.core.api.Assertions.assertThat(verificationToken).startsWith("ev1_");
         // registering again with the same email should fail
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -62,33 +78,51 @@ class AuthLifecycleTest extends CockroachIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registerBody("other@example.com", HANDLE)))
                 .andExpect(status().isBadRequest());
-        // login before verifying the email should fail
+        // login before verifying the email should fail as unknown credentials (no account exists yet)
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + EMAIL + "\",\"password\":\"" + PASSWORD + "\"}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
         // login with wrong password should fail
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + EMAIL + "\",\"password\":\"wrong-password-12\"}"))
                 .andExpect(status().isUnauthorized());
-        // verifying the email with the wrong verification token should fail
+        // verifying the email with the wrong verification token should fail and still create no account
         mockMvc.perform(post("/api/auth/verify-email")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":\"ev1_bogus\"}"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + EMAIL + "\",\"password\":\"" + PASSWORD + "\"}"))
+                .andExpect(status().isUnauthorized());
+        org.assertj.core.api.Assertions.assertThat(users.findByEmail(EMAIL)).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(profiles.findUserByHandle(new UserHandle(HANDLE)))
+                .isEmpty();
         // verifying with the right verification token should be successful
-        String verificationToken = AuthService.lastVerificationTokenForTests();
-        org.assertj.core.api.Assertions.assertThat(verificationToken).startsWith("ev1_");
         mockMvc.perform(post("/api/auth/verify-email")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":\"" + verificationToken + "\"}"))
                 .andExpect(status().isNoContent());
+        var verifiedUser = users.findByEmail(EMAIL).orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(verifiedUser.getEmailVerifiedAt()).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(profiles.findUserByHandle(new UserHandle(HANDLE)))
+                .isPresent();
         // verifying the email again should fail
         mockMvc.perform(post("/api/auth/verify-email")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\":\"" + verificationToken + "\"}"))
                 .andExpect(status().isUnauthorized());
+        // registering again against the verified account should still fail for email or handle
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerBody(EMAIL, "another_handle")))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerBody("another@example.com", HANDLE)))
+                .andExpect(status().isBadRequest());
         // login with verified email should work
         MvcResult login = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -147,6 +181,32 @@ class AuthLifecycleTest extends CockroachIntegrationTest {
                 .andExpect(status().isUnauthorized());
         // the placeholder google auth endpoint should return 501 not implemented
         mockMvc.perform(get("/api/oauth/google/start")).andExpect(status().isNotImplemented());
+    }
+
+    @Test
+    void senderFailureRollsBackThePendingRegistration() throws Exception {
+        String email = "sender-failure@example.com";
+        String handle = "sender_failure";
+        doThrow(new IllegalStateException("email delivery failed"))
+                .when(emailVerificationSender).sendVerification(any(), any());
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerBody(email, handle)))
+                .andExpect(status().isInternalServerError());
+
+        // the failed transaction left no pending row: the same email/handle can register again
+        clearInvocations(emailVerificationSender);
+        doNothing().when(emailVerificationSender).sendVerification(any(), any());
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerBody(email, handle)))
+                .andExpect(status().isCreated());
+        String verificationToken = TestAuthFixture.captureVerificationToken(emailVerificationSender, email);
+        mockMvc.perform(post("/api/auth/verify-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + verificationToken + "\"}"))
+                .andExpect(status().isNoContent());
     }
 
     private static String registerBody(String email, String handle) {

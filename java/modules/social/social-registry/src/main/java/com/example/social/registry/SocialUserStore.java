@@ -24,6 +24,16 @@ public class SocialUserStore {
                 .build());
     }
 
+    /** Creates an already-verified account (the email-verification step creates the row). */
+    @Transactional
+    public SocialUserEntity createVerified(String email, String passwordHash, Instant verifiedAt) {
+        return users.saveAndFlush(SocialUserEntity.builder()
+                .email(email)
+                .passwordHash(passwordHash)
+                .emailVerifiedAt(verifiedAt)
+                .build());
+    }
+
     @Transactional(readOnly = true)
     public Optional<SocialUserEntity> findByEmail(String email) {
         return users.findByEmail(email);

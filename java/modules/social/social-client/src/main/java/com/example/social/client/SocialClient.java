@@ -10,9 +10,9 @@ import org.springframework.web.client.RestClient;
 import java.util.List;
 
 /**
- * The client facade of the social service web API: issue upload permissions, create and read posts,
- * read users, and update the caller's profile over HTTP, authenticated with the access JWT. The wire
- * format is the social API's JSON; no server internals are touched.
+ * The client facade of the social service web API: register/verify/login, issue upload permissions,
+ * create and read posts, read users, and update the caller's profile over HTTP, authenticated with
+ * the access JWT. The wire format is the social API's JSON; no server internals are touched.
  */
 @NullMarked
 public final class SocialClient {
@@ -131,10 +131,62 @@ public final class SocialClient {
             @Nullable ProfileMediaChange profileBanner) {
     }
 
+    /** The registration request body. */
+    public record RegisterRequest(
+            String email,
+            String password,
+            String username,
+            String handle,
+            @Nullable String bio) {
+    }
+
+    /** The verify-email request body. */
+    public record VerifyEmailRequest(String token) {
+    }
+
+    /** The login request body. */
+    public record LoginRequest(String email, String password) {
+    }
+
+    /** The login answer: the access token and its ISO-8601 expiry (the refresh token is a cookie). */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record LoginResponse(String accessToken, String expiresAt) {
+    }
+
     private final RestClient restClient;
 
     public SocialClient(RestClient.Builder builder, String baseUrl) {
         this.restClient = builder.baseUrl(baseUrl).build();
+    }
+
+    /** Registers a pending account; the verification email carries the token to verify next. */
+    public void register(String email, String password, String username, String handle, @Nullable String bio) {
+        restClient.post()
+                .uri("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new RegisterRequest(email, password, username, handle, bio))
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    /** Consumes a verification token and creates the verified account and public profile. */
+    public void verifyEmail(String token) {
+        restClient.post()
+                .uri("/api/auth/verify-email")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new VerifyEmailRequest(token))
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    /** Logs in and returns the access token; the refresh token is delivered as a cookie. */
+    public LoginResponse login(String email, String password) {
+        return restClient.post()
+                .uri("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new LoginRequest(email, password))
+                .retrieve()
+                .body(LoginResponse.class);
     }
 
     /** Creates a post authored by the access token's subject. */

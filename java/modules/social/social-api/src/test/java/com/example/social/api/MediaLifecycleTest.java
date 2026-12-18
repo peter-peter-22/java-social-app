@@ -9,6 +9,7 @@ import com.example.media.contract.manifest.ManifestOriginal;
 import com.example.media.contract.manifest.UploadManifest;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.social.api.auth.AuthService;
+import com.example.social.api.auth.EmailVerificationSender;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,11 +58,13 @@ class MediaLifecycleTest extends CockroachIntegrationTest {
     @MockitoBean
     MediaAdminClient media;
 
+    @MockitoBean
+    EmailVerificationSender emailVerificationSender;
+
     @Test
     void attachesAConfirmedUploadToAPostAndProfile() throws Exception {
-        authService.register(EMAIL, PASSWORD, "Media User", HANDLE, null);
-        authService.verifyEmail(AuthService.lastVerificationTokenForTests());
-        var accessToken = authService.login(EMAIL, PASSWORD).accessToken();
+        var accessToken = TestAuthFixture.registerVerifyAndLogin(
+                authService, emailVerificationSender, EMAIL, PASSWORD, "Media User", HANDLE, null);
 
         var postPermission = issued("upload_1");
         var profilePermission = issued("avatar_1");

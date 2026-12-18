@@ -44,9 +44,8 @@ public class SessionController {
     private final AuthService authService;
 
     @Operation(summary = "Log in",
-            description = "Checks the password and the email verification, then answers the access JWT "
-                    + "in the body and the refresh token in the cookie. Wrong credentials are 401, "
-                    + "unverified email is 403.",
+            description = "Checks the password, then answers the access JWT in the body and the refresh "
+                    + "token in the cookie. Unknown email or wrong password is 401.",
             responses = @ApiResponse(responseCode = "200", description = "Logged in."))
     @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

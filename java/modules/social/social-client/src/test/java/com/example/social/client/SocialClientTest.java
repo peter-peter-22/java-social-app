@@ -25,6 +25,66 @@ class SocialClientTest {
     private final SocialClient client = new SocialClient(builder, "http://localhost:8100");
 
     @Test
+    void registerSendsThePendingRegistrationBody() {
+        server.expect(requestTo("http://localhost:8100/api/auth/register"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "email": "ada@example.com",
+                          "password": "correct-horse-12",
+                          "username": "Ada Lovelace",
+                          "handle": "ada",
+                          "bio": "Pioneer"
+                        }
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withStatus(HttpStatus.CREATED));
+
+        client.register("ada@example.com", "correct-horse-12", "Ada Lovelace", "ada", "Pioneer");
+
+        server.verify();
+    }
+
+    @Test
+    void verifyEmailSendsTheToken() {
+        server.expect(requestTo("http://localhost:8100/api/auth/verify-email"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "token": "ev1_token"
+                        }
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        client.verifyEmail("ev1_token");
+
+        server.verify();
+    }
+
+    @Test
+    void loginSendsCredentialsAndReadsTheTokens() {
+        server.expect(requestTo("http://localhost:8100/api/auth/login"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("""
+                        {
+                          "email": "ada@example.com",
+                          "password": "correct-horse-12"
+                        }
+                        """, JsonCompareMode.STRICT))
+                .andRespond(withSuccess("""
+                        {
+                          "accessToken": "jwt",
+                          "expiresAt": "2026-01-01T00:10:00Z"
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        var login = client.login("ada@example.com", "correct-horse-12");
+
+        assertThat(login).usingRecursiveComparison()
+                .isEqualTo(new SocialClient.LoginResponse("jwt", "2026-01-01T00:10:00Z"));
+        server.verify();
+    }
+
+    @Test
     void createPostSendsTheBearerTokenAndBody() {
         server.expect(requestTo("http://localhost:8100/api/posts"))
                 .andExpect(method(HttpMethod.POST))

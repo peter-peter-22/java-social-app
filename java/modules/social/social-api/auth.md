@@ -48,11 +48,24 @@ key path unchanged.
 `SocialUserDetails(userId, email, passwordHash)` at login (discarded afterwards) and
 `AuthenticatedUser(userId, email)` per request (from the verified JWT, no DB lookup).
 
+## Registration and verification
+
+Registration is two-stage. `POST /api/auth/register` validates and normalizes the input, writes a
+`pending_registration` row holding the profile data, password hash, and SHA-256 verification-token
+hash, then hands the raw token to `EmailVerificationSender` (the development
+`LoggingEmailVerificationSender` logs it; an SMTP adapter can replace it without touching the use
+case). No `social_user` or `user_profile` row exists yet, so login before verification is 401
+unknown/bad credentials. `POST /api/auth/verify-email` locks the pending row by token hash, rejects
+unknown or expired tokens with 401, rechecks live email/handle conflicts, creates the verified
+`social_user` plus its `user_profile`, and consumes the pending row in one transaction. Duplicate
+email or handle against an existing account/profile or an active pending registration is 400; an
+expired pending row is replaced by a fresh registration.
+
 ## Endpoints
 
-- `POST /api/auth/register` -> 201 (email+password+handle+username+bio; duplicate email or handle 400; mints verification token, SMTP deferred: logged)
-- `POST /api/auth/verify-email` -> 204 (unknown/expired/consumed 401)
-- `POST /api/auth/login` -> 200 `{accessToken, expiresAt}` + refresh cookie (wrong 401, unverified 403)
+- `POST /api/auth/register` -> 201 (email+password+handle+username+bio; creates the pending registration and sends the verification email; duplicate email or handle 400; no account/profile yet)
+- `POST /api/auth/verify-email` -> 204 (consumes the pending registration, creates the verified account and public profile; unknown/expired/consumed 401)
+- `POST /api/auth/login` -> 200 `{accessToken, expiresAt}` + refresh cookie (unknown email or wrong password 401)
 - `POST /api/auth/refresh` -> 200 new pair (reused/consumed chain 401, missing cookie 401)
 - `POST /api/auth/logout` -> 204 + cleared cookie
 - `GET /api/auth/me` -> 200 `{id, email}` (Bearer; the protected-resource proof)
@@ -60,5 +73,6 @@ key path unchanged.
 
 ## Deferred (explicitly out)
 
-media-api wiring, gateway, Google round-trip, SMTP, rate limiting, session/JWKS stores,
-Caffeine user cache. None change the token contract above.
+media-api wiring, gateway, Google round-trip, SMTP (the `EmailVerificationSender` placeholder logs
+the token), rate limiting, session/JWKS stores, Caffeine user cache. None change the token contract
+above.

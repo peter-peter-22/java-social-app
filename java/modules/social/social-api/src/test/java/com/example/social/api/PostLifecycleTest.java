@@ -2,6 +2,7 @@ package com.example.social.api;
 
 import com.example.cockroach_db.CockroachIntegrationTest;
 import com.example.social.api.auth.AuthService;
+import com.example.social.api.auth.EmailVerificationSender;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
@@ -22,8 +24,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * The minimal post path over real HTTP and the real database: create a post with the access JWT,
- * read it back, and the missing/deleted/blank cases. Auth setup goes through {@link AuthService} to
- * get a real token; the post requests still run through the full security filter chain.
+ * read it back, and the missing/deleted/blank cases. Auth setup goes through the real auth use cases
+ * and captures the verification token at the mocked email boundary; the post requests still run
+ * through the full security filter chain.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -45,11 +48,13 @@ class PostLifecycleTest extends CockroachIntegrationTest {
     @Autowired
     AuthService authService;
 
+    @MockitoBean
+    EmailVerificationSender emailVerificationSender;
+
     @Test
     void createAndReadAPost() throws Exception {
-        authService.register(EMAIL, PASSWORD, USERNAME, HANDLE, BIO);
-        authService.verifyEmail(AuthService.lastVerificationTokenForTests());
-        String accessToken = authService.login(EMAIL, PASSWORD).accessToken();
+        String accessToken = TestAuthFixture.registerVerifyAndLogin(
+                authService, emailVerificationSender, EMAIL, PASSWORD, USERNAME, HANDLE, BIO);
 
         // an unauthenticated create is rejected
         mockMvc.perform(post("/api/posts")

@@ -10,12 +10,11 @@ import com.example.social.contract.user.User;
 import com.example.social.contract.user.UserHandle;
 import com.example.social.contract.user.UserId;
 import com.example.social.registry.AuthRefreshSessionStore;
-import com.example.social.registry.EmailVerificationStore;
-import com.example.social.registry.EmailVerificationTokenEntity;
+import com.example.social.registry.PendingRegistrationEntity;
+import com.example.social.registry.PendingRegistrationStore;
 import com.example.social.registry.SocialUserEntity;
 import com.example.social.registry.SocialUserStore;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -37,14 +36,12 @@ import java.util.Locale;
  * {@link UserDetailsService}.
  *
  * <p>Email normalization is one rule ({@code normalizeEmail}): lowercase + trim before every
- * lookup and before insert. A login with an unverified email is rejected: verification is
- * mandatory, not advisory.</p>
- *
- * <p>Email delivery is deferred: {@link #register} logs the verification token and exposes it
- * through the test-only {@link #lastVerificationTokenForTests} seam. SMTP sends through the same
- * seam later without changing the use case.</p>
+ * lookup and before insert. Registration is two-stage: {@link #register} stores a pending
+ * registration and hands the raw verification token to {@link EmailVerificationSender}; no account
+ * or public profile exists yet. {@link #verifyEmail} locks and consumes the pending registration,
+ * then creates the verified user and its public profile in one transaction. Login before
+ * verification is therefore unknown/bad credentials (401).</p>
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 @NullMarked
@@ -56,19 +53,13 @@ public class AuthService implements UserDetailsService {
     private final SocialUserStore users;
     private final UserRegistry profiles;
     private final AuthRefreshSessionStore sessions;
-    private final EmailVerificationStore verifications;
+    private final PendingRegistrationStore pendingRegistrations;
+    private final EmailVerificationSender verificationSender;
     private final PasswordEncoder passwordEncoder;
     private final AccessTokenService accessTokens;
     private final RefreshTokenService refreshTokens;
     private final AuthProperties properties;
     private final Clock clock;
-
-    private static String lastVerificationTokenForTests;
-
-    /** Test-only seam: the raw verification token is otherwise write-only. */
-    public static String lastVerificationTokenForTests() {
-        return lastVerificationTokenForTests;
-    }
 
     @Override
     @Transactional(readOnly = true)
@@ -79,9 +70,11 @@ public class AuthService implements UserDetailsService {
     }
 
     /**
-     * Registers a user and mints their verification token; duplicate email or handle is 400. The
-     * credential row, public profile, and verification token share one transaction, so a partial
-     * account can never be committed.
+     * Starts a registration: validates the input, stores a pending registration with the hashed
+     * verification token, and sends the raw token through the email boundary. Duplicate email or
+     * handle against an existing account/profile or an active pending registration is 400; an
+     * expired pending row with the same email or handle is replaced. The transaction also covers
+     * the email send, so a sender failure rolls the pending row back.
      */
     @Transactional
     public void register(String email, String password, String username, String handle, @Nullable String bio) {
@@ -91,33 +84,52 @@ public class AuthService implements UserDetailsService {
         var normalizedUsername = User.requireValidUsername(username);
         var normalizedHandle = new UserHandle(handle);
         var normalizedBio = User.normalizeBio(bio);
+        var now = clock.instant();
         if (users.findByEmail(normalized).isPresent())
             throw new IllegalArgumentException("email is already registered: " + normalized);
         if (profiles.findUserByHandle(normalizedHandle).isPresent())
             throw new IllegalArgumentException("handle is already registered: " + normalizedHandle.value());
-        // TODO investigate if it's safe to persist users before their email is verified
-        SocialUserEntity user = users.create(normalized, passwordEncoder.encode(password));
-        profiles.createUser(new User(new UserId(user.getId()), normalizedUsername, normalizedHandle, normalizedBio));
+        pendingRegistrations.findByEmail(normalized).ifPresent(pending -> {
+            if (!pending.isExpired(now))
+                throw new IllegalArgumentException("email is already registered: " + normalized);
+            pendingRegistrations.delete(pending);
+        });
+        pendingRegistrations.findByHandle(normalizedHandle.value()).ifPresent(pending -> {
+            if (!pending.isExpired(now))
+                throw new IllegalArgumentException("handle is already registered: " + normalizedHandle.value());
+            pendingRegistrations.delete(pending);
+        });
         String raw = "ev1_" + base64Url(randomBytes(VERIFICATION_TOKEN_BYTES));
-        verifications.create(user, TokenHash.of(raw), clock.instant().plus(VERIFICATION_TOKEN_TTL));
-        // TODO leaking the test logic here is questionable. investigate late.
-        lastVerificationTokenForTests = raw;
-        log.info("verification token for {}: {}", normalized, raw);
+        pendingRegistrations.create(
+                normalized, passwordEncoder.encode(password), normalizedUsername,
+                normalizedHandle.value(), normalizedBio, TokenHash.of(raw),
+                now.plus(VERIFICATION_TOKEN_TTL));
+        verificationSender.sendVerification(normalized, raw);
     }
 
-    /** Consumes a verification token: marks the user verified. Unknown/expired/used is 401. */
+    /**
+     * Consumes a pending registration: creates the verified account and public profile in one
+     * transaction. Unknown or expired token is 401; live email/handle conflicts are rechecked and
+     * the database uniqueness constraints remain the final concurrency guard.
+     */
     @Transactional
     public void verifyEmail(String rawToken) {
         var now = clock.instant();
-        EmailVerificationTokenEntity token = verifications.lockByTokenHash(TokenHash.of(rawToken))
+        PendingRegistrationEntity pending = pendingRegistrations.lockByTokenHash(TokenHash.of(rawToken))
                 .orElseThrow(() -> new BadCredentialsException("unknown verification token"));
-        if (token.getConsumedAt() != null || !token.getExpiresAt().isAfter(now))
+        if (pending.isExpired(now))
             throw new BadCredentialsException("verification token is not usable");
-        token.markConsumed(now);
-        token.getUser().markEmailVerified(now);
+        if (users.findByEmail(pending.getEmail()).isPresent())
+            throw new IllegalArgumentException("email is already registered: " + pending.getEmail());
+        if (profiles.findUserByHandle(new UserHandle(pending.getHandle())).isPresent())
+            throw new IllegalArgumentException("handle is already registered: " + pending.getHandle());
+        SocialUserEntity user = users.createVerified(pending.getEmail(), pending.getPasswordHash(), now);
+        profiles.createUser(new User(new UserId(user.getId()), pending.getUsername(),
+                new UserHandle(pending.getHandle()), pending.getBio()));
+        pendingRegistrations.delete(pending);
     }
 
-    /** Logs in: checks password and verification, then mints the JWT + refresh pair. */
+    /** Logs in: checks the password, then mints the JWT + refresh pair. */
     @Transactional
     public Login login(String email, String password) {
         SocialUserEntity user = users.findByEmail(normalizeEmail(email))
@@ -125,7 +137,7 @@ public class AuthService implements UserDetailsService {
         if (user.getPasswordHash() == null || !passwordEncoder.matches(password, user.getPasswordHash()))
             throw new BadCredentialsException("bad credentials");
         if (user.getEmailVerifiedAt() == null)
-            throw new EmailNotVerifiedException();
+            throw new BadCredentialsException("bad credentials");
         AccessTokenService.IssuedAccessToken access = accessTokens.issue(user.getId(), user.getEmail());
         String refresh = refreshTokens.mint(user);
         return new Login(access.token(), access.expiresAt().toString(), refresh);

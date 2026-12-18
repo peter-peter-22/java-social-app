@@ -1,6 +1,6 @@
 # Social registry
 
-JPA and Liquibase adapter for the social service. It owns the auth persistence, the public `user_profile` table (including current picture/banner upload references), the `post` table, and the media receipt/snapshot tables: `upload_receipt`, `media_attachment`, `media_attachment_variant`, and `post_attachment` (all changelogs under `src/main/resources/db/`).
+JPA and Liquibase adapter for the social service. It owns the auth persistence (including `pending_registration`), the public `user_profile` table (including current picture/banner upload references), the `post` table, and the media receipt/snapshot tables: `upload_receipt`, `media_attachment`, `media_attachment_variant`, and `post_attachment` (all changelogs under `src/main/resources/db/`).
 
 The media snapshot adapters accept only an authoritative `MediaAttachment` prepared by the application service. Receipt confirmation is a conditional `ISSUED` -> `CONFIRMED` update, so a concurrent publish/update cannot consume the same receipt twice. Attachment rows are immutable; historical variant rows preserve each pinned transformation-version id.
 
@@ -12,7 +12,7 @@ Every adapter method is one operation that joins the caller's transaction. Trans
 
 The auth slice remains **entity-only**: the `*Store` adapters return JPA entities and `social-api` uses them directly. This is deliberate — auth state is security-internal with a single consumer, and putting `passwordHash`/session models in `social-contract` would expose them to `social-client`.
 
-The public user slice is separate: `JpaUserRegistry` maps `UserProfileEntity` to the contract `User`, which contains only id, username, handle, and bio. `user_profile` is one-to-one with `social_user`; registration writes both rows in one application transaction. This is the identity-vs-credentials split, so secrets stay out of `social-contract` and public-profile reads do not load credential columns.
+The public user slice is separate: `JpaUserRegistry` maps `UserProfileEntity` to the contract `User`, which contains only id, username, handle, and bio. `user_profile` is one-to-one with `social_user`. Registration is two-stage: the application service first stores only a `pending_registration` row (profile fields, password hash, and verification-token hash, with no reference to `social_user`) and sends the verification email; verification locks and consumes that pending row, then creates the verified `social_user` (with `email_verified_at` already set) and its `user_profile` in one application transaction. The legacy `email_verification_token` table was superseded; its migration removed legacy unverified users and tokens while leaving verified accounts untouched. This is the identity-vs-credentials split, so secrets stay out of `social-contract` and public-profile reads do not load credential columns.
 
 The post slice is implemented through the `PostRegistry` port: `JpaPostRegistry` maps `PostEntity` to the contract `Post` record, and the handler hides `DELETED` rows from reads. The public author is composed in `social-api`, not in the post registry.
 

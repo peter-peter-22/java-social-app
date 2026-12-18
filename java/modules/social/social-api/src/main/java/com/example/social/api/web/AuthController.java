@@ -24,6 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * The registration and verification endpoints: {@code POST /api/auth/register} (public, 201) and
  * {@code POST /api/auth/verify-email} (public, 204; unknown/expired/consumed token is 401).
+ * Registration creates a pending registration and sends the verification email; the account and
+ * public profile are created only when the token is verified.
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -35,9 +37,10 @@ public class AuthController {
     private final AuthProperties properties;
 
     @Operation(summary = "Register a user",
-            description = "Creates the credential and public profile (unverified) and mints a verification "
-                    + "token (SMTP deferred: logged in dev). Duplicate email or handle is 400.",
-            responses = @ApiResponse(responseCode = "201", description = "Registered; verify the email next."))
+            description = "Creates a pending registration and sends the verification email; no account "
+                    + "or public profile exists until the email is verified. Duplicate email or handle "
+                    + "against an existing account or active pending registration is 400.",
+            responses = @ApiResponse(responseCode = "201", description = "Pending registration created; verify the email next."))
     @PostMapping(path = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest body) {
         authService.register(body.email(), body.password(), body.username(), body.handle(), body.bio());
@@ -45,8 +48,9 @@ public class AuthController {
     }
 
     @Operation(summary = "Verify an email",
-            description = "Consumes the verification token. Unknown, expired, or consumed is 401.",
-            responses = @ApiResponse(responseCode = "204", description = "Email verified."))
+            description = "Consumes the pending registration's verification token and creates the verified "
+                    + "account and public profile. Unknown, expired, or consumed is 401.",
+            responses = @ApiResponse(responseCode = "204", description = "Email verified; the account is created."))
     @PostMapping(path = "/verify-email", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> verifyEmail(@Valid @RequestBody VerifyEmailRequest body) {
         authService.verifyEmail(body.token());

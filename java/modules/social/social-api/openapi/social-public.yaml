@@ -50,8 +50,6 @@ paths:
                 $ref: "#/components/schemas/IssuedUploadPermissionResponse"
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
       security:
@@ -82,8 +80,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
       security:
@@ -93,8 +89,9 @@ paths:
       tags:
       - auth
       summary: Verify an email
-      description: "Consumes the verification token. Unknown, expired, or consumed\
-        \ is 401."
+      description: "Consumes the pending registration's verification token and creates\
+        \ the verified account and public profile. Unknown, expired, or consumed is\
+        \ 401."
       operationId: verifyEmail
       requestBody:
         content:
@@ -104,13 +101,11 @@ paths:
         required: true
       responses:
         "204":
-          description: Email verified.
+          description: Email verified; the account is created.
         "400":
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
   /api/auth/register:
@@ -118,9 +113,10 @@ paths:
       tags:
       - auth
       summary: Register a user
-      description: "Creates the credential and public profile (unverified) and mints\
-        \ a verification token (SMTP deferred: logged in dev). Duplicate email or\
-        \ handle is 400."
+      description: Creates a pending registration and sends the verification email;
+        no account or public profile exists until the email is verified. Duplicate
+        email or handle against an existing account or active pending registration
+        is 400.
       operationId: register
       requestBody:
         content:
@@ -130,13 +126,11 @@ paths:
         required: true
       responses:
         "201":
-          description: Registered; verify the email next.
+          description: Pending registration created; verify the email next.
         "400":
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
   /api/auth/refresh:
@@ -164,8 +158,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
   /api/auth/logout:
@@ -188,8 +180,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
   /api/auth/login:
@@ -197,9 +187,8 @@ paths:
       tags:
       - session-controller
       summary: Log in
-      description: "Checks the password and the email verification, then answers the\
-        \ access JWT in the body and the refresh token in the cookie. Wrong credentials\
-        \ are 401, unverified email is 403."
+      description: "Checks the password, then answers the access JWT in the body and\
+        \ the refresh token in the cookie. Unknown email or wrong password is 401."
       operationId: login
       requestBody:
         content:
@@ -218,8 +207,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
   /api/users/me/profile:
@@ -249,8 +236,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
       security:
@@ -281,8 +266,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
       security:
@@ -320,8 +303,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
       security:
@@ -352,8 +333,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
       security:
@@ -371,8 +350,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
   /api/oauth/google/callback:
@@ -394,8 +371,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
   /api/auth/me:
@@ -416,8 +391,6 @@ paths:
           description: "Bad input: the request can never succeed as sent."
         "401":
           description: Missing or unusable credential.
-        "403":
-          description: Unverified email on login; well formed but not yet authorized.
         "500":
           description: Unexpected failure.
       security:

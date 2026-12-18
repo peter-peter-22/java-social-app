@@ -22,6 +22,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 
@@ -61,8 +62,11 @@ public class SocialOutcomeWebhook {
         factory.setReadTimeout(Duration.ofMillis(properties.readTimeoutMs()));
         restClient = RestClient.builder()
                 .requestFactory(factory)
-                .configureMessageConverters(converters ->
-                        converters.withJsonConverter(new JacksonJsonHttpMessageConverter(jsonMapper)))
+                // The signed body is sent as raw bytes: the defaults add the byte-array/string
+                // converters, and the shared JSON converter keeps the wire shape consistent.
+                .configureMessageConverters(converters -> converters
+                        .registerDefaults()
+                        .withJsonConverter(new JacksonJsonHttpMessageConverter(jsonMapper)))
                 .build();
         var policy = RetryPolicy.builder()
                 .predicate(FailureClassifier::isRecoverable)
@@ -126,7 +130,9 @@ public class SocialOutcomeWebhook {
                     .header(HEADER_KEY_ID, properties.keyId())
                     .header(HEADER_TIMESTAMP, timestamp)
                     .header(HEADER_SIGNATURE, signature)
-                    .body(body)
+                    // The body is already serialized JSON and signed as-is: send the exact bytes,
+                    // never through the JSON converter (which would re-quote the String).
+                    .body(body.getBytes(StandardCharsets.UTF_8))
                     .retrieve()
                     .toBodilessEntity();
         } catch (ResourceAccessException | HttpServerErrorException e) {

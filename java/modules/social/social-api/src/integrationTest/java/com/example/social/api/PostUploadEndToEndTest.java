@@ -1,16 +1,17 @@
 package com.example.social.api;
 
 import com.example.media.client.MediaClient;
-import com.example.social.api.auth.AuthService;
+import com.example.social.api.auth.EmailVerificationSender;
 import com.example.social.client.SocialClient;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.mockito.ArgumentCaptor;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -22,6 +23,7 @@ import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
 
 /**
  * The behavior lock of the joint upload -> permission -> publish/update path. The social API runs
@@ -45,17 +47,19 @@ class PostUploadEndToEndTest {
         TestJwtKeys.register(registry);
     }
 
-    @Autowired
-    AuthService authService;
+    @MockitoBean
+    EmailVerificationSender emailVerificationSender;
 
     private final SocialClient social = new SocialClient(RestClient.builder(), "http://localhost:8100");
     private final MediaClient media = new MediaClient(RestClient.builder(), "http://localhost:8090");
 
     @Test
     void postAndProfileMediaWorkflow() throws Exception {
-        authService.register("e2e-media@example.com", "correct-horse-12", "E2E User", "e2e_media", null);
-        authService.verifyEmail(AuthService.lastVerificationTokenForTests());
-        var accessToken = authService.login("e2e-media@example.com", "correct-horse-12").accessToken();
+        String email = "e2e-media@example.com";
+        String password = "correct-horse-12";
+        social.register(email, password, "E2E User", "e2e_media", null);
+        social.verifyEmail(captureVerificationToken(email));
+        var accessToken = social.login(email, password).accessToken();
 
         var postPermission = social.createUploadPermission(
                 accessToken, "POST_IMAGE", "jpg", "image/jpeg");
@@ -96,6 +100,14 @@ class PostUploadEndToEndTest {
         assertThat(read.profilePicture().displayFormat()).isEqualTo("IMAGE");
         assertThat(picture.uploadKey()).isEqualTo(picturePermission.uploadKey());
         assertThat(postAttachment.uploadKey()).isEqualTo(postPermission.uploadKey());
+    }
+
+    private String captureVerificationToken(String expectedEmail) {
+        var recipient = ArgumentCaptor.forClass(String.class);
+        var token = ArgumentCaptor.forClass(String.class);
+        verify(emailVerificationSender).sendVerification(recipient.capture(), token.capture());
+        assertThat(recipient.getValue()).isEqualTo(expectedEmail);
+        return token.getValue();
     }
 
     private MediaClient.UploadResult uploadImage(String accessToken, SocialClient.IssuedUploadPermission permission) throws IOException {

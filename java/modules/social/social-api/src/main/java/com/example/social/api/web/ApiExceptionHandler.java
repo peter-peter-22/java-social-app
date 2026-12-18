@@ -1,6 +1,5 @@
 package com.example.social.api.web;
 
-import com.example.social.api.auth.EmailNotVerifiedException;
 import com.example.social.api.media.MediaAttachmentRejectedException;
 import com.example.social.api.media.MediaReceiptNotFoundException;
 import com.example.social.api.media.MediaServiceUnavailableException;
@@ -55,16 +54,6 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
     }
 
-    /**
-     * A login with an unverified email: the credential is well formed but not yet authorized.
-     * 403, so it is distinguishable from bad credentials (401) without leaking which half of
-     * the credential failed.
-     */
-    @ExceptionHandler(EmailNotVerifiedException.class)
-    ResponseEntity<Void> forbidden(RuntimeException exception) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-    }
-
     /** A post or public user that does not exist: 404. */
     @ExceptionHandler({PostNotFoundException.class, UserNotFoundException.class,
             MediaReceiptNotFoundException.class})
@@ -75,6 +64,7 @@ public class ApiExceptionHandler {
     /** A valid upload receipt that was already used or whose media is not finalized and ready: 409. */
     @ExceptionHandler({MediaWebhookAuthenticationException.class})
     ResponseEntity<Void> webhookForbidden(RuntimeException exception) {
+        log.warn("Rejected a media outcome webhook: {}", exception.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     }
 

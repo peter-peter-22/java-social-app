@@ -46,9 +46,6 @@ public class OpenApiGrouping {
                     responses.computeIfAbsent("401",
                             key -> new ApiResponse().description(
                                     "Missing or unusable credential."));
-                    responses.computeIfAbsent("403",
-                            key -> new ApiResponse().description(
-                                    "Unverified email on login; well formed but not yet authorized."));
                     responses.computeIfAbsent("500",
                             key -> new ApiResponse().description("Unexpected failure."));
                 }
