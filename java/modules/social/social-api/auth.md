@@ -1,8 +1,6 @@
 # social-api authentication
 
-Auth-only slice of the social service. Full token design: the plan in the chat history
-(JWT-access + rotating refresh); this file records the traveled path for the implemented part.
-TODO this is a reference to the plan that is in progress, remove after the key rotation is implemented.
+The sequence and traveled path of the JWT access token and refresh tokens.
 
 ## Token life-cycle and traveled path
 
