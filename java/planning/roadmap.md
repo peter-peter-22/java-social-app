@@ -62,3 +62,4 @@ Excepted:
 - Post feed with ranking and fanout.
 - Direct messages.
 - Gmail authentication.
+- Real email verification, whitelist email domains.
