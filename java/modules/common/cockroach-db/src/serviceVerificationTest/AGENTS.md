@@ -67,7 +67,7 @@ the way they do:
 | Question | Result |
 | --- | --- |
 | Can a single-region table be pinned? | `ALTER DATABASE ... PLACEMENT RESTRICTED` works (requires the `enable_multiregion_placement_policy` session setting); super regions also work |
-| Is a unique index on an RBR table per-region? | No. Adding `crdb_region` to a unique index is rejected with `0A000`; every unique index is globally enforced |
+| Is a unique index on an RBR table per-region? | Only when the region column is part of the constraint declared in `CREATE TABLE`: the media-registry suite certifies composite `(region, ...)` PK/unique/FK constraints are local (zero `EXPLAIN INSERT` uniqueness checks). Adding `crdb_region` to an index later with `ALTER TABLE` is rejected with `0A000`; a unique index without the region column is globally enforced |
 | Can a globally unique insert run while a region is down? | Yes, it succeeded with region-b unreachable |
 | Can the social database use a secondary region? | Not with `REGIONAL BY ROW` tables; only an RBR-free database accepts it |
 | Are cross-database foreign keys available? | Rejected with `42830` by default; accepted after `sql.cross_db_fks.enabled = true` |
@@ -78,6 +78,10 @@ the way they do:
 Latency, throughput, `EXPLAIN`/locality-optimised search, the real `social-*` migrations (a future
 `social-registry` verification suite owns those), a specific post locality layout (still undecided),
 real network partitions, cloud networking, backups/restores, CDC and upgrades.
+
+The media-specific schema (composite region keys, the real media-registry migrations, Hibernate
+validate and region-column CRUD) is certified by
+`modules/media/media-registry/src/serviceVerificationTest/AGENTS.md`.
 
 ## Layout
 

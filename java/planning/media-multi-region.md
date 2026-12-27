@@ -46,6 +46,21 @@ Out of scope: surviving a whole region loss, CDN/edge routing, direct browser→
   as a deliberate wire-format change; queue and DLQ names stay identical.
 - **Single-region mode uses the same schema and code** with one configured region (primary region only, no
   peers, no replication).
+- **Region column is a visible custom column named `region`.** RBR tables declare
+  `region crdb_internal_region NOT NULL DEFAULT gateway_region()::crdb_internal_region` and
+  `LOCALITY REGIONAL BY ROW AS region`, with composite `(region, ...)` PK/unique/FK constraints in
+  `CREATE TABLE` (adding the region column to a constraint via `ALTER TABLE` is rejected `0A000`).
+  Hibernate 7.2.19 (`PostgreSQLDialect`) validates a plain `String` mapping and composite
+  `(region, id)` ids; repository CRUD with region-scoped queries works. The hidden `crdb_region` variant
+  also validates with a read-only mapping but is invisible in `SELECT *`; the visible column is chosen.
+  Measured by `:media-registry:serviceVerificationTest`
+  (`modules/media/media-registry/src/serviceVerificationTest/AGENTS.md`).
+- **Composite region constraints are local; the upload PK is the one global check.** On the multi-region
+  database `EXPLAIN INSERT` shows zero uniqueness checks for asset/metadata/variant inserts and exactly one
+  for the upload primary key. Composite FKs reject cross-region references (`23503`), metadata cascades on
+  asset delete, and an asset referenced by an upload cannot be deleted (`23503`). `upload` also needs a
+  local `UNIQUE (region, id)` for the variant's composite FK (it adds no global check). In the one-region
+  setup every index is local: zero uniqueness checks on every insert, including the upload PK.
 - **Conditional staging writes; no copy no-replace guard.** Staging objects are created with
   `PutObject`/`UploadObject` `If-None-Match: *` (verified on the pinned image, single-part and multipart).
   Permanent media keys are fresh asset-id keys and never reused, so the pinned Silo ignoring `CopyObject`
@@ -55,17 +70,24 @@ Out of scope: surviving a whole region loss, CDN/edge routing, direct browser→
 
 ## Verification gates (step 1)
 
-1. CockroachDB v25.3.2 DDL shape: `CREATE TABLE ... LOCALITY REGIONAL BY ROW` with composite local
-   PK/FK/unique constraints; visible custom `region crdb_internal_region` column vs hidden `crdb_region`;
-   Hibernate `ddl-auto: validate` and repository queries with the region column; upload PK implicit unique
-   check behavior. Fallback: visible custom region column with read-only mapping or native queries in the
-   registry adapter.
+1. CockroachDB v25.3.2 DDL shape: certified by `:media-registry:serviceVerificationTest`
+   (`modules/media/media-registry/src/serviceVerificationTest/AGENTS.md`). Chosen: a visible custom
+   `region crdb_internal_region NOT NULL DEFAULT gateway_region()::crdb_internal_region` column
+   (`LOCALITY REGIONAL BY ROW AS region`) with composite `(region, ...)` PK/FK/unique constraints in
+   `CREATE TABLE`; Hibernate `ddl-auto: validate` accepts a `String` mapping and composite
+   `(region, id)` CRUD; `EXPLAIN INSERT` shows zero uniqueness checks on asset/metadata/variant and one
+   on the upload PK. The hidden `crdb_region` variant also works with a read-only mapping but is not
+   chosen.
 2. MinIO: conditional staging `PutObject`/`UploadObject` no-replacement guard (single and multipart),
    server-side copy overwrite and missing-source failure; versioning, async per-bucket replication,
    delete-marker replication, lifecycle configuration; replication target configuration with pinned `mc`/
    admin API.
 3. Ed25519 token codec, key rotation (`kid` + previous public key), test signing in media end-to-end tests.
-4. Single-node/dev CockroachDB with `--locality=region=test` and a one-region multi-region database.
+4. Single-node/dev CockroachDB with `--locality=region=test` and a one-region multi-region database:
+   certified by `:media-registry:serviceVerificationTest` on
+   `start-single-node --insecure --locality=region=test` + `SET PRIMARY REGION 'test'`
+   (`num_replicas = 1`, ranges/leaseholders in `region=test`, migrations/validate/CRUD and the RBR shape
+   work, zero `EXPLAIN INSERT` uniqueness checks).
 
 ## Target architecture
 
@@ -78,7 +100,8 @@ Out of scope: surviving a whole region loss, CDN/edge routing, direct browser→
   - `stored_asset` PK `(region, id)` (local unique).
   - metadata PK `(region, asset_id)` + composite FK to `stored_asset(region, id)`.
   - `upload` PK `(id)` — the **only global uniqueness check** (one cross-region coordination per finalized
-    upload); `(region, asset_id)` local unique + composite FK; no `upload_key`, no `upload_permission_id`.
+    upload); `(region, asset_id)` local unique + composite FK, plus a local `(region, id)` unique for the
+    variant FK; no `upload_key`, no `upload_permission_id`.
   - `variant` PK `(region, upload_id, named_transformation_id)`, local unique `(region, asset_id)`,
     composite FKs to `upload`/`stored_asset`.
   - All child queries filter on region; cleanup runs per region.
@@ -207,23 +230,28 @@ Work:
 
 - Final squashed media migrations: database regions bootstrap (`SET PRIMARY REGION`/`ADD REGION`/`SURVIVE
   ZONE FAILURE`, single-region compatible) run before Liquibase; `GLOBAL` transformations; `RBR`
-  assets/metadata/upload/variant with the key/FK layout from the target architecture; region column choice
-  from step 1; `region` included in every local PK/unique/FK; upload PK remains the single global unique;
-  cleanup index per region; optional metadata flattening is not required.
+  assets/metadata/upload/variant with the key/FK layout from the target architecture and the step 1
+  region column (`region crdb_internal_region NOT NULL DEFAULT
+  gateway_region()::crdb_internal_region`, `LOCALITY REGIONAL BY ROW AS region`); composite
+  `(region, ...)` PK/unique/FK declared in `CREATE TABLE` (not `ALTER TABLE`); upload keeps its PK as the
+  single global unique and gets a local `UNIQUE (region, id)` for the variant FK; cleanup index per
+  region; optional metadata flattening is not required.
 - Startup: `media.region` config, DB URL to local region nodes, `gateway_region()` assertion, region
-  list/primary configuration; dedicated media database (or documented shared-dev arrangement); dev compose and
-  `CockroachIntegrationTest`/fixtures updated with locality; social test fixture compatibility.
+  list/primary configuration; dedicated media database (or documented shared-dev arrangement); dev compose
+  (`start-single-node --insecure --locality=region=test`) and `CockroachIntegrationTest`/fixtures updated
+  with locality; social test fixture compatibility.
 - Registry/ports: region-qualified `AssetStore`/`UploadRegistry` operations (asset key includes region;
   variant/metadata queries include region; upload lookup by id is the one global lookup); per-region cleanup
-  query; batch finalize inserts; Hibernate mapping/native queries as chosen in step 1; update exporters/tests.
+  query; batch finalize inserts; Hibernate mapping of the visible `region` column as a composite
+  `(region, id)` id (chosen in step 1); update exporters/tests.
 
 Independent verification:
 
 - `:cockroach-db:serviceVerificationTest` unchanged green.
-- New media multi-region verification suite on 3 regions with the real migrations: localities, `EXPLAIN
-  INSERT` shows 0 global constraint checks for asset/metadata/variant inserts and 1 for upload; cross-region
-  duplicate upload rejected; region homing via gateway; composite FK/CASCADE; zone failure behavior;
-  one-region bootstrap; Hibernate validate.
+- New media multi-region verification suite on 3 regions with the real migrations (extend the existing
+  `:media-registry:serviceVerificationTest`): localities, `EXPLAIN INSERT` shows 0 global constraint checks
+  for asset/metadata/variant inserts and 1 for upload; cross-region duplicate upload rejected; region
+  homing via gateway; composite FK/CASCADE; zone failure behavior; one-region bootstrap; Hibernate validate.
 - `:media-registry:test`/integration and `:media-api:test`; single-region `:media-api:integrationTest` remains
   green.
 - Query-plan assertions: child lookups with region seek the local partition; cleanup scans only local status
