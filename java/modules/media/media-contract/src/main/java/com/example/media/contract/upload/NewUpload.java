@@ -10,18 +10,21 @@ import java.util.Objects;
  * The data needed to register the final upload of a job.
  * Registration is atomic and cannot overwrite: the job's upload id is the primary key of the
  * upload row, so the first insert wins and a competing insert fails with
- * {@link UploadIdTakenException}.
+ * {@link UploadIdTakenException}. The row is home in the accepting region; the asset key is the
+ * composite {@code (region, assetId)}.
  *
  * <p>The incoming transformation version is null when the uploaded original is the main asset.</p>
  */
 public record NewUpload(
         UploadId uploadId,
+        String region,
         AssetId assetId,
         UploadVisibility visibility,
         @Nullable TransformationVersionId incomingTransformationVersionId
 ) {
     public NewUpload {
         Objects.requireNonNull(uploadId, "uploadId");
+        Objects.requireNonNull(region, "region");
         Objects.requireNonNull(assetId, "assetId");
         Objects.requireNonNull(visibility, "visibility");
     }
@@ -29,9 +32,10 @@ public record NewUpload(
     /** A final upload whose main asset is the untransformed original. */
     public NewUpload(
             UploadId uploadId,
+            String region,
             AssetId assetId,
             UploadVisibility visibility
     ) {
-        this(uploadId, assetId, visibility, null);
+        this(uploadId, region, assetId, visibility, null);
     }
 }

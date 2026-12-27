@@ -66,7 +66,7 @@ class StartImageUploadTest {
         when(objectStore.stagingPlacement()).thenReturn(STAGING);
         when(transformationCatalog.resolve("optimize")).thenReturn(OPTIMIZE);
         when(transformationCatalog.resolve("profile")).thenReturn(PROFILE);
-        var upload = new Upload(UPLOAD_ID, AssetId.generate(), UploadVisibility.PUBLIC, NOW);
+        var upload = new Upload(UPLOAD_ID, "eu-west", AssetId.generate(), UploadVisibility.PUBLIC, NOW);
         var result = new ImageTransformResult(
                 new UploadJobContext(UploadId.generate(), AssetId.generate(), ORIGINAL_FILE,
                         List.of(), null, UploadVisibility.PUBLIC, false),
@@ -136,7 +136,7 @@ class StartImageUploadTest {
     @Test
     void withoutTransformationsSkipsTheWorker() {
         when(objectStore.stagingPlacement()).thenReturn(STAGING);
-        var upload = new Upload(UPLOAD_ID, AssetId.generate(), UploadVisibility.PUBLIC, NOW);
+        var upload = new Upload(UPLOAD_ID, "eu-west", AssetId.generate(), UploadVisibility.PUBLIC, NOW);
         when(completeMediaUpload.completeOriginal(any())).thenReturn(upload);
 
         var started = useCase.start(
@@ -154,7 +154,7 @@ class StartImageUploadTest {
         var permission = new UploadPermission(UPLOAD_ID, "jpg", "image/jpeg", 1024L,
                 List.of(), null, UploadVisibility.PRIVATE, NOW.plusSeconds(600), 1, true);
         when(uploadPermissionValidator.consume(eq("up3_token"), any())).thenReturn(permission);
-        var upload = new Upload(UPLOAD_ID, AssetId.generate(), UploadVisibility.PRIVATE, NOW);
+        var upload = new Upload(UPLOAD_ID, "eu-west", AssetId.generate(), UploadVisibility.PRIVATE, NOW);
         when(completeMediaUpload.completeOriginal(any())).thenReturn(upload);
 
         useCase.start(new StartMediaUpload.Request("up3_token", "jpg", null, null, null, null, null),
@@ -173,7 +173,7 @@ class StartImageUploadTest {
         doThrow(new ObjectAlreadyExistsException("staging key exists"))
                 .doNothing()
                 .when(objectStore).put(any(ObjectRef.class), any(InputStream.class), anyLong(), anyString());
-        var upload = new Upload(UPLOAD_ID, AssetId.generate(), UploadVisibility.PUBLIC, NOW);
+        var upload = new Upload(UPLOAD_ID, "eu-west", AssetId.generate(), UploadVisibility.PUBLIC, NOW);
         when(completeMediaUpload.completeOriginal(any())).thenReturn(upload);
 
         useCase.start(new StartMediaUpload.Request(null, "jpg", null, null, null, null, null),

@@ -60,7 +60,7 @@ class UploadPermissionTest {
 
     @Test
     void requiresAVisibility() {
-        assertThatThrownBy(() -> new NewUpload(UPLOAD_ID, AssetId.generate(), null))
+        assertThatThrownBy(() -> new NewUpload(UPLOAD_ID, "eu-west", AssetId.generate(), null))
                 .isInstanceOf(NullPointerException.class);
     }
 

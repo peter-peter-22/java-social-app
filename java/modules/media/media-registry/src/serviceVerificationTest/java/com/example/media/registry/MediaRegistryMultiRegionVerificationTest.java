@@ -33,15 +33,26 @@ import static com.example.media.registry.MediaRegistryVerificationCluster.probe;
 import static com.example.media.registry.MediaRegistryVerificationCluster.rows;
 import static com.example.media.registry.MediaRegistryVerificationCluster.singleLong;
 import static com.example.media.registry.MediaRegistryVerificationCluster.singleString;
+import static com.example.media.registry.RealSchemaSql.cleanupScan;
+import static com.example.media.registry.RealSchemaSql.insertAsset;
+import static com.example.media.registry.RealSchemaSql.insertAssetWithoutRegion;
+import static com.example.media.registry.RealSchemaSql.insertImageMetadata;
+import static com.example.media.registry.RealSchemaSql.insertNamedTransformation;
+import static com.example.media.registry.RealSchemaSql.insertTransformationVersion;
+import static com.example.media.registry.RealSchemaSql.insertUpload;
+import static com.example.media.registry.RealSchemaSql.insertVariant;
+import static com.example.media.registry.RealSchemaSql.planText;
 import static com.example.media.registry.VerificationSql.column;
 import static com.example.media.registry.VerificationSql.columnNames;
 import static com.example.media.registry.VerificationSql.expectSqlState;
+import static com.example.media.registry.VerificationSql.explain;
 import static com.example.media.registry.VerificationSql.explainInsert;
 import static com.example.media.registry.VerificationSql.fkChecks;
 import static com.example.media.registry.VerificationSql.selectedColumnLabels;
 import static com.example.media.registry.VerificationSql.showCreate;
 import static com.example.media.registry.VerificationSql.uniquenessChecks;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Certificate suite for the media registry's CockroachDB multi-region mechanics on the pinned image
@@ -96,11 +107,8 @@ class MediaRegistryMultiRegionVerificationTest {
     void startClusterAndCreateDatabase() {
         cluster = MediaRegistryVerificationCluster.startThreeRegions();
         try (Connection connection = cluster.connect(NODE_A, "defaultdb")) {
+            // The database starts without a region; the startup bootstrap configures it.
             execute(connection, "CREATE DATABASE " + MEDIA_DB);
-            execute(connection, "ALTER DATABASE " + MEDIA_DB + " SET PRIMARY REGION '" + REGION_A + "'");
-            execute(connection, "ALTER DATABASE " + MEDIA_DB + " ADD REGION '" + REGION_B + "'");
-            execute(connection, "ALTER DATABASE " + MEDIA_DB + " ADD REGION '" + REGION_C + "'");
-            execute(connection, "ALTER DATABASE " + MEDIA_DB + " SURVIVE ZONE FAILURE");
         } catch (SQLException e) {
             System.out.println(cluster.diagnostics("setup"));
             cluster.close();
@@ -124,12 +132,13 @@ class MediaRegistryMultiRegionVerificationTest {
     }
 
 
-    private ConfigurableApplicationContext bootRealRegistryContext(String database) {
+    private ConfigurableApplicationContext bootRealRegistryContext(
+            String node, String region, String primaryRegion, List<String> regions) {
         return new SpringApplicationBuilder(VerificationApplication.class)
                 .web(WebApplicationType.NONE)
                 .logStartupInfo(false)
                 .properties(
-                        "spring.datasource.url=" + cluster.jdbcUrl(NODE_A, database),
+                        "spring.datasource.url=" + cluster.jdbcUrl(node, MEDIA_DB),
                         "spring.datasource.username=root",
                         "spring.datasource.password=",
                         "spring.datasource.hikari.connection-test-query=SELECT 1",
@@ -137,6 +146,9 @@ class MediaRegistryMultiRegionVerificationTest {
                         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect",
                         "spring.liquibase.change-log=classpath:db/db.changelog-master.yaml",
                         "spring.liquibase.enabled=true",
+                        "media.region=" + region,
+                        "media.database.primary-region=" + primaryRegion,
+                        "media.database.regions=" + String.join(",", regions),
                         "spring.main.banner-mode=off",
                         "logging.level.root=WARN")
                 .run();
@@ -161,43 +173,68 @@ class MediaRegistryMultiRegionVerificationTest {
 
     @Test
     @Order(1)
-    void realMigrationsValidateAndRepositoriesWorkOnThreeRegions() throws Exception {
-        try (Connection connection = cluster.connect(NODE_A, "defaultdb")) {
-            assertThat(singleString(connection, "SELECT version()"))
-                    .startsWith("CockroachDB CCL v25.3.2");
-            List<Map<String, String>> regions = rows(connection,
-                    "SHOW REGIONS FROM DATABASE " + MEDIA_DB);
-            assertThat(regions).hasSize(3);
-            assertThat(regions).extracting(row -> row.get("region"))
-                    .containsExactlyInAnyOrder(REGION_A, REGION_B, REGION_C);
-            Map<String, String> primary = regions.stream()
-                    .filter(row -> "t".equals(row.get("primary")))
-                    .findFirst()
-                    .orElseThrow();
-            assertThat(primary.get("region")).isEqualTo(REGION_A);
-            probe("three_region_database", "regions=" + REGION_A + "," + REGION_B + "," + REGION_C
-                    + " primary=" + REGION_A + " survival=SURVIVE ZONE FAILURE");
-        }
-
-        // The real registry context runs the production Liquibase changelog and Hibernate
-        // ddl-auto: validate against the three-region database.
-        try (ConfigurableApplicationContext context = bootRealRegistryContext(MEDIA_DB)) {
+    void bootstrapConfiguresThreeRegionsAndRealMigrationsValidate() throws Exception {
+        try (ConfigurableApplicationContext context = bootRealRegistryContext(
+                NODE_A, REGION_A, REGION_A, List.of(REGION_A, REGION_B, REGION_C))) {
+            try (Connection connection = cluster.connect(NODE_A, "defaultdb")) {
+                assertThat(singleString(connection, "SELECT version()"))
+                        .startsWith("CockroachDB CCL v25.3.2");
+                List<Map<String, String>> regions = rows(connection,
+                        "SHOW REGIONS FROM DATABASE " + MEDIA_DB);
+                assertThat(regions).hasSize(3);
+                assertThat(regions).extracting(row -> row.get("region"))
+                        .containsExactlyInAnyOrder(REGION_A, REGION_B, REGION_C);
+                assertThat(regions.stream()
+                        .filter(row -> "t".equals(row.get("primary")))
+                        .findFirst().orElseThrow().get("region"))
+                        .isEqualTo(REGION_A);
+                assertThat(showCreateDatabase(connection, MEDIA_DB))
+                        .contains("PRIMARY REGION \"" + REGION_A + "\"")
+                        .contains("REGIONS = \"" + REGION_A + "\", \"" + REGION_B + "\", \""
+                                + REGION_C + "\"")
+                        .contains("SURVIVE ZONE FAILURE");
+            }
             try (Connection connection = mediaDatabase()) {
-                for (String table : List.of("stored_asset", "image_metadata", "video_metadata",
-                        "upload", "variant", "named_transformations", "transformation_versions")) {
+                for (String table : List.of("named_transformations", "transformation_versions")) {
                     assertThat(showCreate(connection, table))
                             .as("SHOW CREATE TABLE %s", table)
-                            .contains("LOCALITY REGIONAL BY TABLE IN PRIMARY REGION");
+                            .contains("LOCALITY GLOBAL");
                 }
+                for (String table : List.of("stored_asset", "image_metadata", "video_metadata",
+                        "upload", "variant")) {
+                    assertThat(showCreate(connection, table))
+                            .as("SHOW CREATE TABLE %s", table)
+                            .contains("LOCALITY REGIONAL BY ROW AS region");
+                }
+                String assetTable = showCreate(connection, "stored_asset");
+                assertThat(assetTable)
+                        .contains("PRIMARY KEY (region ASC, id ASC)")
+                        .contains("stored_asset_status_created_at")
+                        .contains("(region ASC, status ASC, created_at ASC)");
+                assertThat(showCreate(connection, "image_metadata"))
+                        .contains("PRIMARY KEY (region ASC, asset_id ASC)")
+                        .contains("FOREIGN KEY (region, asset_id) REFERENCES public.stored_asset(region, id) ON DELETE CASCADE");
+                assertThat(showCreate(connection, "video_metadata"))
+                        .contains("PRIMARY KEY (region ASC, asset_id ASC)");
+                assertThat(showCreate(connection, "upload"))
+                        .contains("PRIMARY KEY (id ASC)")
+                        .contains("UNIQUE INDEX upload_region_asset_id_key (region ASC, asset_id ASC)")
+                        .contains("UNIQUE INDEX upload_region_id_key (region ASC, id ASC)")
+                        .contains("FOREIGN KEY (region, asset_id) REFERENCES public.stored_asset(region, id)");
+                assertThat(showCreate(connection, "variant"))
+                        .contains("PRIMARY KEY (region ASC, upload_id ASC, named_transformation_id ASC)")
+                        .contains("UNIQUE INDEX variant_region_asset_id_key (region ASC, asset_id ASC)")
+                        .contains("FOREIGN KEY (region, upload_id) REFERENCES public.upload(region, id)")
+                        .contains("FOREIGN KEY (region, asset_id) REFERENCES public.stored_asset(region, id)");
                 probe("real_migrations_three_region",
-                        "applied; tables default to REGIONAL BY TABLE IN PRIMARY REGION");
+                        "bootstrap applied regions a,b,c primary a SURVIVE ZONE FAILURE; "
+                                + "GLOBAL transformations; RBR media tables with composite local keys");
             }
             RegistryCrudProbe.assertCrud(context, REGION_A);
             probe("real_registry_crud_three_region",
                     "transformation/asset/metadata/upload/variant CRUD ok");
         }
     }
-
 
     @Test
     @Order(2)
@@ -235,13 +272,13 @@ class MediaRegistryMultiRegionVerificationTest {
                     + "_region_asset_id_key (region ASC, asset_id ASC)");
 
             // Row homing by gateway: the default region is the gateway node's region.
-            UUID viaB = insertAssetWithoutRegion(NODE_B, shape, "home-b");
+            UUID viaB = spikeInsertAssetWithoutRegion(NODE_B, shape, "home-b");
             assertThat(regionOf(connection, shape, viaB)).isEqualTo(REGION_B);
-            UUID viaC = insertAssetWithoutRegion(NODE_C, shape, "home-c");
+            UUID viaC = spikeInsertAssetWithoutRegion(NODE_C, shape, "home-c");
             assertThat(regionOf(connection, shape, viaC)).isEqualTo(REGION_C);
             // An explicit region wins over the gateway.
             UUID explicit = UUID.randomUUID();
-            execute(connection, insertAsset(shape, REGION_C, explicit));
+            execute(connection, spikeInsertAsset(shape, REGION_C, explicit));
             assertThat(regionOf(connection, shape, explicit)).isEqualTo(REGION_C);
 
             probe("visible_region_column", "composite PK/unique/FK in CREATE TABLE; gateway homing "
@@ -276,7 +313,7 @@ class MediaRegistryMultiRegionVerificationTest {
             assertThat(uploadTable).contains("UNIQUE INDEX " + shape.uploadRegionIdKey
                     + " (crdb_region ASC, id ASC)");
 
-            UUID viaB = insertAssetWithoutRegion(NODE_B, shape, "home-b");
+            UUID viaB = spikeInsertAssetWithoutRegion(NODE_B, shape, "home-b");
             assertThat(regionOf(connection, shape, viaB)).isEqualTo(REGION_B);
             assertThat(selectedColumnLabels(connection, "SELECT * FROM " + shape.asset + " LIMIT 1"))
                     .doesNotContain("crdb_region");
@@ -305,11 +342,11 @@ class MediaRegistryMultiRegionVerificationTest {
         UUID variantAsset = UUID.randomUUID();
         UUID transformation = UUID.randomUUID();
 
-        List<String> assetPlan = explainInsert(connection, insertAsset(shape, REGION_A, asset));
-        List<String> metadataPlan = explainInsert(connection, insertMetadata(shape, REGION_A, asset));
-        List<String> uploadPlan = explainInsert(connection, insertUpload(shape, REGION_A, upload, asset));
+        List<String> assetPlan = explainInsert(connection, spikeInsertAsset(shape, REGION_A, asset));
+        List<String> metadataPlan = explainInsert(connection, spikeInsertMetadata(shape, REGION_A, asset));
+        List<String> uploadPlan = explainInsert(connection, spikeInsertUpload(shape, REGION_A, upload, asset));
         List<String> variantPlan = explainInsert(connection,
-                insertVariant(shape, REGION_A, upload, transformation, variantAsset));
+                spikeInsertVariant(shape, REGION_A, upload, transformation, variantAsset));
 
         assertThat(uniquenessChecks(assetPlan)).as("asset insert: %s", assetPlan).isEmpty();
         assertThat(uniquenessChecks(metadataPlan)).as("metadata insert: %s", metadataPlan).isEmpty();
@@ -344,12 +381,12 @@ class MediaRegistryMultiRegionVerificationTest {
     private void assertDuplicateAndForeignKeyBehavior(Connection connection, Shape shape)
             throws SQLException {
         UUID assetId = UUID.randomUUID();
-        execute(connection, insertAsset(shape, REGION_A, assetId));
+        execute(connection, spikeInsertAsset(shape, REGION_A, assetId));
 
-        expectSqlState(connection, insertAsset(shape, REGION_A, assetId), "23505", shape.assetKey);
+        expectSqlState(connection, spikeInsertAsset(shape, REGION_A, assetId), "23505", shape.assetKey);
 
         // The same asset id homed in another region is a different asset.
-        execute(connection, insertAsset(shape, REGION_B, assetId));
+        execute(connection, spikeInsertAsset(shape, REGION_B, assetId));
         assertThat(singleLong(connection, "SELECT count(*) FROM " + shape.asset
                 + " WHERE id = '" + assetId + "'")).isEqualTo(2);
         assertThat(singleLong(connection, "SELECT count(*) FROM " + shape.asset + " WHERE "
@@ -357,23 +394,23 @@ class MediaRegistryMultiRegionVerificationTest {
 
         // The upload primary key is the single global unique check.
         UUID uploadId = UUID.randomUUID();
-        execute(connection, insertUpload(shape, REGION_A, uploadId, assetId));
+        execute(connection, spikeInsertUpload(shape, REGION_A, uploadId, assetId));
         UUID assetInB = UUID.randomUUID();
-        execute(connection, insertAsset(shape, REGION_B, assetInB));
-        expectSqlState(connection, insertUpload(shape, REGION_B, uploadId, assetInB),
+        execute(connection, spikeInsertAsset(shape, REGION_B, assetInB));
+        expectSqlState(connection, spikeInsertUpload(shape, REGION_B, uploadId, assetInB),
                 "23505", shape.uploadKey);
         assertThat(singleLong(connection, "SELECT count(*) FROM " + shape.upload
                 + " WHERE id = '" + uploadId + "'")).isEqualTo(1);
 
         // The local upload (region, asset_id) unique rejects a second upload of the same local asset.
         UUID secondUpload = UUID.randomUUID();
-        expectSqlState(connection, insertUpload(shape, REGION_A, secondUpload, assetId),
+        expectSqlState(connection, spikeInsertUpload(shape, REGION_A, secondUpload, assetId),
                 "23505", "asset_id_key");
 
         // ON DELETE CASCADE on the metadata row.
         UUID cascadingAsset = UUID.randomUUID();
-        execute(connection, insertAsset(shape, REGION_A, cascadingAsset));
-        execute(connection, insertMetadata(shape, REGION_A, cascadingAsset));
+        execute(connection, spikeInsertAsset(shape, REGION_A, cascadingAsset));
+        execute(connection, spikeInsertMetadata(shape, REGION_A, cascadingAsset));
         assertThat(metadataCount(connection, shape, REGION_A, cascadingAsset)).isEqualTo(1);
         execute(connection, "DELETE FROM " + shape.asset + " WHERE " + shape.regionColumn
                 + " = '" + REGION_A + "' AND id = '" + cascadingAsset + "'");
@@ -381,8 +418,8 @@ class MediaRegistryMultiRegionVerificationTest {
 
         // A composite foreign key rejects a reference across regions.
         UUID regionOnlyAsset = UUID.randomUUID();
-        execute(connection, insertAsset(shape, REGION_A, regionOnlyAsset));
-        expectSqlState(connection, insertMetadata(shape, REGION_B, regionOnlyAsset), "23503", null);
+        execute(connection, spikeInsertAsset(shape, REGION_A, regionOnlyAsset));
+        expectSqlState(connection, spikeInsertMetadata(shape, REGION_B, regionOnlyAsset), "23503", null);
         // An asset referenced by an upload cannot be deleted (no cascade on the upload FK).
         expectSqlState(connection, "DELETE FROM " + shape.asset + " WHERE " + shape.regionColumn
                 + " = '" + REGION_A + "' AND id = '" + assetId + "'", "23503", null);
@@ -442,6 +479,169 @@ class MediaRegistryMultiRegionVerificationTest {
         }
     }
 
+    @Test
+    @Order(7)
+    void realSchemaHomingExplainChecksDuplicatesForeignKeysAndQueryPlans() throws Exception {
+        try (Connection connection = mediaDatabase()) {
+            // Row homing by gateway on the real RBR table: the node's region is the default.
+            UUID assetViaB = insertAssetWithoutRegionOn(NODE_B, "home-b");
+            assertThat(regionOfAsset(connection, assetViaB)).isEqualTo(REGION_B);
+            UUID assetViaC = insertAssetWithoutRegionOn(NODE_C, "home-c");
+            assertThat(regionOfAsset(connection, assetViaC)).isEqualTo(REGION_C);
+
+            UUID transformationId = UUID.randomUUID();
+            UUID versionId = UUID.randomUUID();
+            execute(connection, insertNamedTransformation(
+                    transformationId, "verify-real-" + UUID.randomUUID()));
+            execute(connection, insertTransformationVersion(versionId, transformationId));
+            UUID assetA = UUID.randomUUID();
+            execute(connection, insertAsset(REGION_A, assetA));
+            execute(connection, insertImageMetadata(REGION_A, assetA));
+            UUID uploadA = UUID.randomUUID();
+            execute(connection, insertUpload(REGION_A, uploadA, assetA));
+            UUID variantAsset = UUID.randomUUID();
+            execute(connection, insertAsset(REGION_A, variantAsset));
+            execute(connection, insertVariant(
+                    REGION_A, uploadA, transformationId, versionId, variantAsset));
+
+            UUID plannedAsset = UUID.randomUUID();
+            UUID plannedUpload = UUID.randomUUID();
+            List<String> assetPlan = explainInsert(connection, insertAsset(REGION_A, plannedAsset));
+            List<String> metadataPlan = explainInsert(connection,
+                    insertImageMetadata(REGION_A, plannedAsset));
+            List<String> uploadPlan = explainInsert(connection,
+                    insertUpload(REGION_A, plannedUpload, plannedAsset));
+            List<String> variantPlan = explainInsert(connection, insertVariant(
+                    REGION_A, plannedUpload, transformationId, versionId, UUID.randomUUID()));
+            assertThat(uniquenessChecks(assetPlan)).as("asset insert: %s", assetPlan).isEmpty();
+            assertThat(uniquenessChecks(metadataPlan)).as("metadata insert: %s", metadataPlan).isEmpty();
+            assertThat(uniquenessChecks(variantPlan)).as("variant insert: %s", variantPlan).isEmpty();
+            assertThat(uniquenessChecks(uploadPlan))
+                    .as("upload insert: %s", uploadPlan)
+                    .containsExactly("uniqueness check: upload@upload_pkey");
+            assertThat(fkChecks(metadataPlan)).contains("FK check: stored_asset@stored_asset_pkey");
+            assertThat(fkChecks(uploadPlan)).contains("FK check: stored_asset@stored_asset_pkey");
+            assertThat(fkChecks(variantPlan)).contains(
+                    "FK check: upload@upload_region_id_key",
+                    "FK check: stored_asset@stored_asset_pkey");
+
+            // Duplicate and FK behavior on the real schema.
+            expectSqlState(connection, insertAsset(REGION_A, assetA), "23505", "stored_asset_pkey");
+            execute(connection, insertAsset(REGION_B, assetA));
+            assertThat(singleLong(connection,
+                    "SELECT count(*) FROM stored_asset WHERE id = '" + assetA + "'")).isEqualTo(2);
+            UUID assetInB = UUID.randomUUID();
+            execute(connection, insertAsset(REGION_B, assetInB));
+            expectSqlState(connection, insertUpload(REGION_B, uploadA, assetInB), "23505", "upload_pkey");
+            UUID secondUpload = UUID.randomUUID();
+            expectSqlState(connection, insertUpload(REGION_A, secondUpload, assetA), "23505", "asset_id_key");
+
+            UUID cascadingAsset = UUID.randomUUID();
+            execute(connection, insertAsset(REGION_A, cascadingAsset));
+            execute(connection, insertImageMetadata(REGION_A, cascadingAsset));
+            assertThat(metadataCount(connection, REGION_A, cascadingAsset)).isEqualTo(1);
+            execute(connection, "DELETE FROM stored_asset WHERE region = '" + REGION_A
+                    + "' AND id = '" + cascadingAsset + "'");
+            assertThat(metadataCount(connection, REGION_A, cascadingAsset)).isZero();
+            UUID regionOnlyAsset = UUID.randomUUID();
+            execute(connection, insertAsset(REGION_A, regionOnlyAsset));
+            expectSqlState(connection, insertImageMetadata(REGION_B, regionOnlyAsset), "23503", null);
+            expectSqlState(connection, "DELETE FROM stored_asset WHERE region = '" + REGION_A
+                    + "' AND id = '" + assetA + "'", "23503", null);
+            UUID variantAssetInB = UUID.randomUUID();
+            execute(connection, insertAsset(REGION_B, variantAssetInB));
+            expectSqlState(connection, insertVariant(
+                    REGION_B, uploadA, transformationId, versionId, variantAssetInB), "23503", null);
+
+            // Child lookups carry the region and seek the local partition; cleanup scans the local
+            // status range through the region-prefixed index.
+            String assetLookup = planText(explain(connection,
+                    "SELECT * FROM stored_asset WHERE region = '" + REGION_A
+                            + "' AND id = '" + assetA + "'"));
+            assertThat(assetLookup).contains("stored_asset@stored_asset_pkey")
+                    .contains("distribution: local").contains("'" + REGION_A + "'");
+            String metadataLookup = planText(explain(connection,
+                    "SELECT * FROM image_metadata WHERE region = '" + REGION_A
+                            + "' AND asset_id = '" + assetA + "'"));
+            assertThat(metadataLookup).contains("image_metadata@image_metadata_pkey")
+                    .contains("distribution: local").contains("'" + REGION_A + "'");
+            String variantLookup = planText(explain(connection,
+                    "SELECT * FROM variant WHERE region = '" + REGION_A
+                            + "' AND upload_id = '" + uploadA
+                            + "' AND named_transformation_id = '" + transformationId + "'"));
+            assertThat(variantLookup).contains("variant@variant_pkey")
+                    .contains("distribution: local").contains("'" + REGION_A + "'");
+            String cleanupPlan = planText(explain(connection, cleanupScan(REGION_A)));
+            assertThat(cleanupPlan).contains("stored_asset@stored_asset_status_created_at")
+                    .contains("distribution: local")
+                    .contains("'" + REGION_A + "'/'DELETED'");
+
+            String database = showCreateDatabase(connection, MEDIA_DB);
+            assertThat(database).contains("SURVIVE ZONE FAILURE");
+            String databaseZone = rows(connection, "SHOW ZONE CONFIGURATION FOR DATABASE " + MEDIA_DB)
+                    .getFirst().get("raw_config_sql").replace("\n", " ");
+            assertThat(databaseZone)
+                    .contains("+region=" + REGION_A + ": 1")
+                    .contains("+region=" + REGION_B + ": 1")
+                    .contains("+region=" + REGION_C + ": 1");
+            probe("real_schema_zone_survival",
+                    "database survival=SURVIVE ZONE FAILURE; zone=" + databaseZone);
+            probe("real_schema_explain_keys_plans",
+                    "EXPLAIN insert asset=0 metadata=0 variant=0 upload=1 (upload_pkey); "
+                            + "local region lookups and cleanup index scan");
+        }
+    }
+
+    @Test
+    @Order(8)
+    void gatewayRegionAssertionAndOtherRegionStartup() throws Exception {
+        try (ConfigurableApplicationContext context = bootRealRegistryContext(
+                NODE_B, REGION_B, REGION_A, List.of(REGION_A, REGION_B, REGION_C))) {
+            probe("other_region_startup", "region-b context started idempotently against the shared database");
+        }
+        assertThatThrownBy(() -> bootRealRegistryContext(
+                NODE_B, REGION_A, REGION_A, List.of(REGION_A, REGION_B, REGION_C)).close())
+                .satisfies(error -> assertThat(causeMessages(error)).contains("gateway_region"));
+        assertThatThrownBy(() -> bootRealRegistryContext(
+                NODE_A, REGION_A, REGION_B, List.of(REGION_A, REGION_B, REGION_C)).close())
+                .satisfies(error -> assertThat(causeMessages(error)).contains("primary region"));
+        probe("gateway_region_assertion",
+                "mismatched media.region and non-primary region configuration are rejected at startup");
+    }
+
+    private UUID insertAssetWithoutRegionOn(String node, String homeRegion) throws SQLException {
+        UUID id = UUID.randomUUID();
+        try (Connection connection = cluster.connect(node, MEDIA_DB)) {
+            execute(connection, insertAssetWithoutRegion(id, homeRegion));
+        }
+        return id;
+    }
+
+    private static String regionOfAsset(Connection connection, UUID id) throws SQLException {
+        return singleString(connection,
+                "SELECT region FROM stored_asset WHERE id = '" + id + "'");
+    }
+
+    private static long metadataCount(Connection connection, String region, UUID assetId)
+            throws SQLException {
+        return singleLong(connection,
+                "SELECT count(*) FROM image_metadata WHERE region = '" + region
+                        + "' AND asset_id = '" + assetId + "'");
+    }
+
+    private static String showCreateDatabase(Connection connection, String database)
+            throws SQLException {
+        return rows(connection, "SHOW CREATE DATABASE " + database)
+                .getFirst().get("create_statement");
+    }
+
+    private static String causeMessages(Throwable error) {
+        StringBuilder messages = new StringBuilder();
+        for (Throwable cause = error; cause != null; cause = cause.getCause())
+            messages.append(cause.getMessage()).append(" | ");
+        return messages.toString();
+    }
+
     private record Shape(
             String label,
             String regionColumn,
@@ -481,30 +681,30 @@ class MediaRegistryMultiRegionVerificationTest {
     }
 
 
-    private static String insertAsset(Shape shape, String region, UUID id) {
+    private static String spikeInsertAsset(Shape shape, String region, UUID id) {
         return "INSERT INTO " + shape.asset + " (" + shape.regionColumn
                 + ", id, home_region) VALUES ('" + region + "', '" + id + "', 'home-" + region + "')";
     }
 
-    private static String insertMetadata(Shape shape, String region, UUID assetId) {
+    private static String spikeInsertMetadata(Shape shape, String region, UUID assetId) {
         return "INSERT INTO " + shape.metadata + " (" + shape.regionColumn
                 + ", asset_id, resolution_x, resolution_y) VALUES ('" + region + "', '"
                 + assetId + "', 10, 20)";
     }
 
-    private static String insertUpload(Shape shape, String region, UUID uploadId, UUID assetId) {
+    private static String spikeInsertUpload(Shape shape, String region, UUID uploadId, UUID assetId) {
         return "INSERT INTO " + shape.upload + " (id, " + shape.regionColumn
                 + ", asset_id) VALUES ('" + uploadId + "', '" + region + "', '" + assetId + "')";
     }
 
-    private static String insertVariant(Shape shape, String region, UUID uploadId,
+    private static String spikeInsertVariant(Shape shape, String region, UUID uploadId,
                                         UUID transformationId, UUID assetId) {
         return "INSERT INTO " + shape.variant + " (" + shape.regionColumn
                 + ", upload_id, named_transformation_id, asset_id) VALUES ('" + region + "', '"
                 + uploadId + "', '" + transformationId + "', '" + assetId + "')";
     }
 
-    private UUID insertAssetWithoutRegion(String node, Shape shape, String homeRegion)
+    private UUID spikeInsertAssetWithoutRegion(String node, Shape shape, String homeRegion)
             throws SQLException {
         UUID id = UUID.randomUUID();
         try (Connection connection = cluster.connect(node, MEDIA_DB)) {

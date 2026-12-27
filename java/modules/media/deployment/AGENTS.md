@@ -13,6 +13,19 @@ Starting the media API in addition makes the whole network work together, making
 - `video-worker` runs on the fixed host port `8084` (container `8093`) and consumes `media.worker.video-transform`. It mounts its own jar into the same dev image, because that image already installs ffmpeg next to libvips.
 - Both call the API's completion endpoint through the host gateway (`host.docker.internal`) after an async transform.
 
+## Database
+
+- The `db` service starts `cockroachdb/cockroach:v25.3.2` as a single node with
+  `start-single-node --insecure --locality=region=test`. The API deployment sets `MEDIA_REGION=test`;
+  on startup the registry bootstrap configures the shared `defaultdb` as a one-region multi-region
+  database (`PRIMARY REGION test`, `SURVIVE ZONE FAILURE`) before Liquibase runs. `media.database.primary-region`
+  and `media.database.regions` default to the deployment region.
+- The dev/test database is shared with the social API (both use `defaultdb`): the media bootstrap
+  makes the whole database multi-region, and social's normal tables remain readable/writable there
+  as regional-by-table-in-primary-region tables. Production deployments use a dedicated media
+  database, set `MEDIA_REGION`, `MEDIA_DATABASE_PRIMARY_REGION` and a comma-separated
+  `MEDIA_DATABASE_REGIONS`, and connect each regional deployment to its own locality node.
+
 ## Object storage buckets
 - `minio-defaults.yaml` names the regional `staging` bucket (temporary upload/worker objects, expire-all lifecycle, unversioned) and the versioned `media` bucket (permanent objects of finalized assets). The workers receive the same names through `MINIO_STAGING_BUCKET_NAME`, `MINIO_STAGING_EXPIRATION_DAYS`, and `MINIO_MEDIA_BUCKET_NAME`.
 - Reconciliation runs only against the local region's site; the compose `minio` service sets the server-global `MINIO_API_STALE_UPLOADS_EXPIRY`/`MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL` settings because the pinned image drops `AbortIncompleteMultipartUpload` from bucket lifecycle rules.

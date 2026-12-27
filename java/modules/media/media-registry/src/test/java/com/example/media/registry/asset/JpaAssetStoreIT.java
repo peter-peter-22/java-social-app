@@ -31,7 +31,7 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
 
         assertThat(asset.id()).isEqualTo(id);
         assertThat(asset.status()).isEqualTo(AssetStatus.FINALIZING);
-        assertThat(asset.placement()).isEqualTo(new AssetPlacement("eu-central-1", "uploads"));
+        assertThat(asset.placement()).isEqualTo(new AssetPlacement("test", "media"));
         assertThat(asset.deliveryProtocol()).isEqualTo(AssetDeliveryProtocol.IMAGE);
         assertThat(asset.contentType()).isEqualTo("image/jpeg");
         assertThat(asset.entryPoint()).isEqualTo("original.jpg");
@@ -42,7 +42,7 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
         assertThat(asset.image()).isNull();
         assertThat(asset.video()).isNull();
         assertThat(asset.createdAt()).isNotNull();
-        assertThat(assetStore.findAsset(id)).isPresent();
+        assertThat(assetStore.findAsset("test", id)).isPresent();
     }
 
     @Test
@@ -51,17 +51,17 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
         assetStore.registerAsset(newAsset(id));
         var metadata = new ImageMetadata(1920, 1080);
 
-        assetStore.setImageMetadata(id, metadata);
+        assetStore.setImageMetadata("test", id, metadata);
 
-        var inserted = imageMetadataCrudRepository.findById(id.value());
+        var inserted = imageMetadataCrudRepository.findById(new ImageMetadataEntityId("test", id.value()));
         assertThat(inserted).isPresent();
         assertThat(inserted.orElseThrow().toModel()).isEqualTo(metadata);
-        assertThat(assetStore.findAsset(id).orElseThrow().image()).isEqualTo(metadata);
+        assertThat(assetStore.findAsset("test", id).orElseThrow().image()).isEqualTo(metadata);
 
-        assetStore.deleteAssets(List.of(id));
+        assetStore.deleteAssets("test", List.of(id));
 
-        assertThat(assetStore.findAsset(id)).isEmpty();
-        assertThat(imageMetadataCrudRepository.findById(id.value())).isEmpty();
+        assertThat(assetStore.findAsset("test", id)).isEmpty();
+        assertThat(imageMetadataCrudRepository.findById(new ImageMetadataEntityId("test", id.value()))).isEmpty();
     }
 
     @Test
@@ -70,9 +70,9 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
         assetStore.registerAsset(newAsset(id));
         var metadata = new VideoMetadata(1280, 720, 1_000);
 
-        assetStore.setVideoMetadata(id, metadata);
+        assetStore.setVideoMetadata("test", id, metadata);
 
-        assertThat(assetStore.findAsset(id).orElseThrow().video()).isEqualTo(metadata);
+        assertThat(assetStore.findAsset("test", id).orElseThrow().video()).isEqualTo(metadata);
     }
 
     @Test
@@ -80,10 +80,10 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
         var id = AssetId.generate();
 
         var imageMetadata = new ImageMetadata(1280, 720);
-        assertThatThrownBy(() -> assetStore.setImageMetadata(id, imageMetadata)).hasCauseInstanceOf(ConstraintViolationException.class);
+        assertThatThrownBy(() -> assetStore.setImageMetadata("test", id, imageMetadata)).hasCauseInstanceOf(ConstraintViolationException.class);
 
         var videoMetadata = new VideoMetadata(1280, 720, 1_000);
-        assertThatThrownBy(() -> assetStore.setVideoMetadata(id, videoMetadata)).hasCauseInstanceOf(ConstraintViolationException.class);
+        assertThatThrownBy(() -> assetStore.setVideoMetadata("test", id, videoMetadata)).hasCauseInstanceOf(ConstraintViolationException.class);
     }
 
     @Test
@@ -93,10 +93,10 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
         assetStore.registerAsset(newAsset(first));
         assetStore.registerAsset(newAsset(second));
 
-        assetStore.setStatus(List.of(first, second), AssetStatus.FINALIZING, AssetStatus.READY);
+        assetStore.setStatus("test", List.of(first, second), AssetStatus.FINALIZING, AssetStatus.READY);
 
-        assertThat(assetStore.findAsset(first).orElseThrow().status()).isEqualTo(AssetStatus.READY);
-        assertThat(assetStore.findAsset(second).orElseThrow().status()).isEqualTo(AssetStatus.READY);
+        assertThat(assetStore.findAsset("test", first).orElseThrow().status()).isEqualTo(AssetStatus.READY);
+        assertThat(assetStore.findAsset("test", second).orElseThrow().status()).isEqualTo(AssetStatus.READY);
     }
 
     @Test
@@ -105,15 +105,15 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
         var ready = AssetId.generate();
         assetStore.registerAsset(newAsset(finalizing));
         assetStore.registerAsset(newAsset(ready));
-        assetStore.setStatus(List.of(ready), AssetStatus.FINALIZING, AssetStatus.READY);
+        assetStore.setStatus("test", List.of(ready), AssetStatus.FINALIZING, AssetStatus.READY);
 
         // One asset of the batch is not finalizing: nothing is written, not even its status.
         assertThatThrownBy(() -> assetStore.setStatus(
-                List.of(finalizing, ready), AssetStatus.FINALIZING, AssetStatus.DELETED))
+                "test", List.of(finalizing, ready), AssetStatus.FINALIZING, AssetStatus.DELETED))
                 .isInstanceOf(AssetStatusConflictException.class);
 
-        assertThat(assetStore.findAsset(finalizing).orElseThrow().status()).isEqualTo(AssetStatus.FINALIZING);
-        assertThat(assetStore.findAsset(ready).orElseThrow().status()).isEqualTo(AssetStatus.READY);
+        assertThat(assetStore.findAsset("test", finalizing).orElseThrow().status()).isEqualTo(AssetStatus.FINALIZING);
+        assertThat(assetStore.findAsset("test", ready).orElseThrow().status()).isEqualTo(AssetStatus.READY);
     }
 
     @Test
@@ -124,28 +124,28 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
         var firstAsset = assetStore.registerAsset(newAsset(first));
         var secondAsset = assetStore.registerAsset(newAsset(second));
         assetStore.registerAsset(newAsset(finalizing));
-        assetStore.setStatus(List.of(first, second), AssetStatus.FINALIZING, AssetStatus.DELETED);
+        assetStore.setStatus("test", List.of(first, second), AssetStatus.FINALIZING, AssetStatus.DELETED);
 
         // The integration tests share one database, so the assertions stay relative to this test's
         // rows: the scan is ordered by registration and a page is the prefix of the whole scan.
-        var all = assetStore.findAssetsInStatus(AssetStatus.DELETED, Instant.EPOCH, 10_000);
+        var all = assetStore.findAssetsInStatus("test", AssetStatus.DELETED, Instant.EPOCH, 10_000);
         assertThat(all).isSortedAccordingTo(Comparator.comparing(Asset::createdAt));
         assertThat(all).extracting(Asset::id).containsSubsequence(first, second);
-        var firstPage = assetStore.findAssetsInStatus(AssetStatus.DELETED, Instant.EPOCH, 1);
+        var firstPage = assetStore.findAssetsInStatus("test", AssetStatus.DELETED, Instant.EPOCH, 1);
         assertThat(firstPage).hasSize(1);
         assertThat(firstPage.getFirst().id()).isEqualTo(all.getFirst().id());
 
         // The cursor of an asset's registration skips that asset and everything registered before it.
-        assertThat(assetStore.findAssetsInStatus(AssetStatus.DELETED, firstAsset.createdAt(), 10_000))
+        assertThat(assetStore.findAssetsInStatus("test", AssetStatus.DELETED, firstAsset.createdAt(), 10_000))
                 .extracting(Asset::id)
                 .doesNotContain(first)
                 .contains(second);
-        assertThat(assetStore.findAssetsInStatus(AssetStatus.DELETED, secondAsset.createdAt(), 10_000))
+        assertThat(assetStore.findAssetsInStatus("test", AssetStatus.DELETED, secondAsset.createdAt(), 10_000))
                 .extracting(Asset::id)
                 .doesNotContain(first, second);
 
         // The scan filters by status.
-        assertThat(assetStore.findAssetsInStatus(AssetStatus.READY, Instant.EPOCH, 10_000))
+        assertThat(assetStore.findAssetsInStatus("test", AssetStatus.READY, Instant.EPOCH, 10_000))
                 .extracting(Asset::id)
                 .doesNotContain(finalizing);
     }
@@ -153,7 +153,7 @@ class JpaAssetStoreIT extends CockroachIntegrationTest {
     private NewAsset newAsset(AssetId id) {
         return new NewAsset(
                 id,
-                new AssetPlacement("eu-central-1", "uploads"),
+                new AssetPlacement("test", "media"),
                 AssetDeliveryProtocol.IMAGE,
                 "image/jpeg",
                 "original.jpg",

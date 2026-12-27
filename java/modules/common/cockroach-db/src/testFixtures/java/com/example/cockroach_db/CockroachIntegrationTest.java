@@ -12,6 +12,10 @@ public abstract class CockroachIntegrationTest {
 
     private static CockroachContainer startContainer() {
         var container = new CockroachContainer("cockroachdb/cockroach:v25.3.2");
+        // The media registry bootstraps a one-region multi-region database; the node must carry a
+        // matching region locality. Social tests share this fixture and run normal tables on the
+        // same single node without needing the media bootstrap.
+        container.withCommand("start-single-node", "--insecure", "--locality=region=test");
         container.start();
         return container;
     }

@@ -62,7 +62,7 @@ class WorkerCompletionControllerTest {
     @Test
     void completesAnAttempt() throws Exception {
         var result = new ImageTransformResult(JOB, List.of(), null);
-        var upload = new Upload(JOB.uploadId(), AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
+        var upload = new Upload(JOB.uploadId(), "eu-west", AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
         when(completeMediaUpload.complete(JOB, result)).thenReturn(upload);
 
         mockMvc.perform(post("/api/completion/image")
@@ -78,7 +78,7 @@ class WorkerCompletionControllerTest {
     @Test
     void completesAVideoJob() throws Exception {
         var result = new VideoTransformResult(JOB, List.of(), null);
-        var upload = new Upload(JOB.uploadId(), AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
+        var upload = new Upload(JOB.uploadId(), "eu-west", AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
         when(completeMediaUpload.complete(JOB, result)).thenReturn(upload);
 
         mockMvc.perform(post("/api/completion/video")

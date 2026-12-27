@@ -101,7 +101,7 @@ services:
     # SHOW TABLES;
     # SHOW TABLES FROM database;
     image: cockroachdb/cockroach:v25.3.2
-    command: start-single-node --insecure
+    command: start-single-node --insecure --locality=region=test
     ports:
       - "26257:26257" #db
       - "8081:8080" #ui

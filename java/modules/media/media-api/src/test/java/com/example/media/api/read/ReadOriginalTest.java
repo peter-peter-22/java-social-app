@@ -46,13 +46,13 @@ class ReadOriginalTest {
             AssetStatus.READY, AssetDeliveryProtocol.IMAGE, "image/webp", "original.webp", "webp",
             false, 3, List.of("original.webp"), null, null, Instant.now());
 
-    private final Upload upload = new Upload(UPLOAD_ID, ASSET_ID,
+    private final Upload upload = new Upload(UPLOAD_ID, "eu-west", ASSET_ID,
             UploadVisibility.PUBLIC, Instant.now());
 
     @Test
     void deliversTheMainFileOfTheUpload() {
         when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
-        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
+        when(assetStore.findAsset("eu-west", ASSET_ID)).thenReturn(Optional.of(asset));
         var content = new ByteArrayInputStream(new byte[3]);
         when(objectStore.get(any())).thenReturn(content);
 
@@ -77,7 +77,7 @@ class ReadOriginalTest {
     @Test
     void missingAssetIsAnInvariantBreak() {
         when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
-        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.empty());
+        when(assetStore.findAsset("eu-west", ASSET_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> useCase.read(UPLOAD_ID, "123", null)).isInstanceOf(IllegalStateException.class);
     }
@@ -85,8 +85,8 @@ class ReadOriginalTest {
     @Test
     void aDeniedReadPropagates() {
         when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(
-                new Upload(upload.id(), ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
-        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
+                new Upload(upload.id(), upload.region(), ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
+        when(assetStore.findAsset("eu-west", ASSET_ID)).thenReturn(Optional.of(asset));
         doThrow(new DownloadDeniedException("denied"))
                 .when(downloadTokenService).authorizeRead(any(), any(), any(), any());
 

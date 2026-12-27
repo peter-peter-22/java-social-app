@@ -27,7 +27,7 @@ public class ReadUploadStatus {
     public Result read(UploadId uploadId) {
         var upload = uploadRegistry.findUpload(uploadId)
                 .orElseThrow(() -> new UploadNotFoundException("no finalized upload: " + uploadId.value()));
-        var version = assetStore.findAsset(upload.assetId())
+        var version = assetStore.findAsset(upload.region(), upload.assetId())
                 .map(Asset::version)
                 .orElse(null);
         return new Result(uploadId, UploadStatus.SUCCESS, version);

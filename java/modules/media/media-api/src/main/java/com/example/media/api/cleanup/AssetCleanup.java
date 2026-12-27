@@ -6,6 +6,7 @@ import com.example.media.contract.asset.AssetStatus;
 import com.example.media.contract.asset.AssetStatusConflictException;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
+import com.example.media.registry.database.MediaRegionProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -53,6 +54,7 @@ public class AssetCleanup {
     private final AssetStore assetStore;
     private final ObjectStore objectStore;
     private final AssetCleanupProperties properties;
+    private final MediaRegionProperties regionProperties;
     private final TransactionTemplate transactions;
     private final Clock clock;
 
@@ -84,7 +86,8 @@ public class AssetCleanup {
         var expired = 0;
         var cursor = Instant.EPOCH;
         for (int batch = 0; batch < properties.maxBatchesPerRun(); batch++) {
-            var page = assetStore.findAssetsInStatus(AssetStatus.FINALIZING, cursor, properties.batchSize());
+            var page = assetStore.findAssetsInStatus(
+                    regionProperties.region(), AssetStatus.FINALIZING, cursor, properties.batchSize());
             if (page.isEmpty())
                 break;
             var stale = page.stream()
@@ -108,7 +111,7 @@ public class AssetCleanup {
     private int expire(List<AssetId> ids, Instant now) {
         try {
             return transactions.execute(_ -> {
-                assetStore.setStatus(ids, AssetStatus.FINALIZING, AssetStatus.DELETED);
+                assetStore.setStatus(regionProperties.region(), ids, AssetStatus.FINALIZING, AssetStatus.DELETED);
                 return ids.size();
             });
         } catch (AssetStatusConflictException e) {
@@ -132,7 +135,8 @@ public class AssetCleanup {
         for (int batch = 0; batch < properties.maxBatchesPerRun(); batch++) {
             // The cursor moves past the page even when an asset fails, so one failing asset is
             // retried by the next cycle instead of holding up the assets registered after it.
-            var page = assetStore.findAssetsInStatus(AssetStatus.DELETED, cursor, properties.batchSize());
+            var page = assetStore.findAssetsInStatus(
+                    regionProperties.region(), AssetStatus.DELETED, cursor, properties.batchSize());
             if (page.isEmpty())
                 break;
             for (var asset : page) {
@@ -164,7 +168,7 @@ public class AssetCleanup {
             return false;
         }
         try {
-            assetStore.deleteAssets(List.of(asset.id()));
+            assetStore.deleteAssets(regionProperties.region(), List.of(asset.id()));
             return true;
         } catch (RuntimeException e) {
             log.warn("Could not delete the registration of asset {}; the next cycle retries.",

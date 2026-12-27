@@ -82,12 +82,12 @@ class CompleteMediaUploadTest {
         assertThat(assets.getValue()).isEqualTo(new NewAsset(
                 ORIGINAL_ID, HOME, AssetDeliveryProtocol.IMAGE, "image/jpeg", "original.jpg", "jpg",
                 false, 3, List.of("original.jpg")));
-        verify(assetStore, never()).findAsset(any());
+        verify(assetStore, never()).findAsset(any(), any());
         verify(objectStore).promote(List.of(new ObjectMove(
                 STAGING.prefixOf(ORIGINAL_ID).resolve("original.jpg"),
                 HOME.prefixOf(ORIGINAL_ID).resolve("original.jpg"))));
-        verify(assetStore).setStatus(List.of(ORIGINAL_ID), AssetStatus.FINALIZING, AssetStatus.READY);
-        verify(uploadRegistry).registerUpload(new NewUpload(UPLOAD_ID, ORIGINAL_ID, UploadVisibility.PUBLIC));
+        verify(assetStore).setStatus("eu-west", List.of(ORIGINAL_ID), AssetStatus.FINALIZING, AssetStatus.READY);
+        verify(uploadRegistry).registerUpload(new NewUpload(UPLOAD_ID, "eu-west", ORIGINAL_ID, UploadVisibility.PUBLIC));
         verify(webhook).success(job, null);
     }
 
@@ -112,8 +112,8 @@ class CompleteMediaUploadTest {
         order.verify(objectStore).promote(anyList());
         order.verify(txManager).getTransaction(any(TransactionDefinition.class));
         order.verify(uploadRegistry).registerUpload(any());
-        order.verify(assetStore).setStatus(any(), eq(AssetStatus.FINALIZING), eq(AssetStatus.READY));
-        order.verify(uploadRegistry).registerVariants(anyList());
+        order.verify(assetStore).setStatus(eq("eu-west"), any(), eq(AssetStatus.FINALIZING), eq(AssetStatus.READY));
+        order.verify(uploadRegistry).registerVariants(eq("eu-west"), anyList());
         order.verify(txManager).commit(status);
         order.verify(webhook).success(job, null);
     }
@@ -137,14 +137,14 @@ class CompleteMediaUploadTest {
                         "original.jpg", "jpg", false, 3, List.of("original.jpg")),
                 new NewAsset(EAGER_ID, HOME, AssetDeliveryProtocol.IMAGE, "image/webp",
                         "profile.webp", "webp", false, 20, List.of("profile.webp")));
-        verify(assetStore).setImageMetadata(EAGER_ID, new ImageMetadata(50, 50));
+        verify(assetStore).setImageMetadata("eu-west", EAGER_ID, new ImageMetadata(50, 50));
         verify(objectStore).promote(List.of(
                 new ObjectMove(STAGING.prefixOf(ORIGINAL_ID).resolve("original.jpg"),
                         HOME.prefixOf(ORIGINAL_ID).resolve("original.jpg")),
                 new ObjectMove(STAGING.prefixOf(EAGER_ID).resolve("profile.webp"),
                         HOME.prefixOf(EAGER_ID).resolve("profile.webp"))));
-        verify(assetStore).setStatus(List.of(ORIGINAL_ID, EAGER_ID), AssetStatus.FINALIZING, AssetStatus.READY);
-        verify(uploadRegistry).registerVariants(List.of(new NewVariant(
+        verify(assetStore).setStatus("eu-west", List.of(ORIGINAL_ID, EAGER_ID), AssetStatus.FINALIZING, AssetStatus.READY);
+        verify(uploadRegistry).registerVariants("eu-west", List.of(new NewVariant(
                 new VariantId(upload.id(), PROFILE.id()), PROFILE.currentVersionId(), EAGER_ID)));
         verify(webhook, never()).success(any(), any());
     }
@@ -160,7 +160,7 @@ class CompleteMediaUploadTest {
         var eager = new CompletedImageOutput(
                 EAGER_ID, STAGING.prefixOf(EAGER_ID), "profile.webp", List.of("profile.webp"),
                 20, "image/webp", new ImageMetadata(50, 50));
-        var upload = new Upload(UPLOAD_ID, INCOMING_ID, UploadVisibility.PUBLIC,
+        var upload = new Upload(UPLOAD_ID, "eu-west", INCOMING_ID, UploadVisibility.PUBLIC,
                 OPTIMIZE.currentVersionId(), Instant.now());
         when(uploadRegistry.registerUpload(any())).thenReturn(upload);
 
@@ -171,18 +171,18 @@ class CompleteMediaUploadTest {
         assertThat(assets.getAllValues()).extracting(NewAsset::id).containsExactly(INCOMING_ID, EAGER_ID);
         assertThat(assets.getAllValues()).allSatisfy(asset -> assertThat(asset.placement()).isEqualTo(HOME));
         verify(assetStore, never()).registerAsset(argThat(asset -> asset.id().equals(ORIGINAL_ID)));
-        verify(assetStore).setImageMetadata(INCOMING_ID, new ImageMetadata(100, 100));
-        verify(assetStore).setImageMetadata(EAGER_ID, new ImageMetadata(50, 50));
-        verify(assetStore, never()).setImageMetadata(eq(ORIGINAL_ID), any());
+        verify(assetStore).setImageMetadata("eu-west", INCOMING_ID, new ImageMetadata(100, 100));
+        verify(assetStore).setImageMetadata("eu-west", EAGER_ID, new ImageMetadata(50, 50));
+        verify(assetStore, never()).setImageMetadata(eq("eu-west"), eq(ORIGINAL_ID), any());
         verify(objectStore).promote(List.of(
                 new ObjectMove(STAGING.prefixOf(INCOMING_ID).resolve("original.webp"),
                         HOME.prefixOf(INCOMING_ID).resolve("original.webp")),
                 new ObjectMove(STAGING.prefixOf(EAGER_ID).resolve("profile.webp"),
                         HOME.prefixOf(EAGER_ID).resolve("profile.webp"))));
         verify(uploadRegistry).registerUpload(new NewUpload(
-                UPLOAD_ID, INCOMING_ID, UploadVisibility.PUBLIC, OPTIMIZE.currentVersionId()));
-        verify(assetStore).setStatus(List.of(INCOMING_ID, EAGER_ID), AssetStatus.FINALIZING, AssetStatus.READY);
-        verify(uploadRegistry).registerVariants(List.of(new NewVariant(
+                UPLOAD_ID, "eu-west", INCOMING_ID, UploadVisibility.PUBLIC, OPTIMIZE.currentVersionId()));
+        verify(assetStore).setStatus("eu-west", List.of(INCOMING_ID, EAGER_ID), AssetStatus.FINALIZING, AssetStatus.READY);
+        verify(uploadRegistry).registerVariants("eu-west", List.of(new NewVariant(
                 new VariantId(upload.id(), PROFILE.id()), PROFILE.currentVersionId(), EAGER_ID)));
     }
 
@@ -193,7 +193,7 @@ class CompleteMediaUploadTest {
 
         useCase.complete(job, new ImageTransformResult(job, List.of(), new ImageMetadata(400, 300)));
 
-        verify(assetStore).setImageMetadata(ORIGINAL_ID, new ImageMetadata(400, 300));
+        verify(assetStore).setImageMetadata("eu-west", ORIGINAL_ID, new ImageMetadata(400, 300));
     }
 
     /**
@@ -220,9 +220,9 @@ class CompleteMediaUploadTest {
         // notify the webhook over the winner.
         verify(assetStore, times(2)).registerAsset(any());
         verify(objectStore).promote(anyList());
-        verify(uploadRegistry).registerUpload(new NewUpload(UPLOAD_ID, ORIGINAL_ID, UploadVisibility.PUBLIC));
-        verify(assetStore, never()).setStatus(any(), any(), any());
-        verify(uploadRegistry, never()).registerVariants(any());
+        verify(uploadRegistry).registerUpload(new NewUpload(UPLOAD_ID, "eu-west", ORIGINAL_ID, UploadVisibility.PUBLIC));
+        verify(assetStore, never()).setStatus(any(), any(), any(), any());
+        verify(uploadRegistry, never()).registerVariants(any(), any());
         verify(webhook, never()).success(any(), any());
     }
 
@@ -238,7 +238,7 @@ class CompleteMediaUploadTest {
 
         verify(assetStore).registerAsset(any());
         verify(uploadRegistry, never()).registerUpload(any());
-        verify(assetStore, never()).setStatus(any(), any(), any());
+        verify(assetStore, never()).setStatus(any(), any(), any(), any());
         verify(webhook, never()).success(any(), any());
     }
 
@@ -256,7 +256,7 @@ class CompleteMediaUploadTest {
         assertThat(done).isSameAs(upload);
         InOrder order = Mockito.inOrder(uploadRegistry, assetStore, webhook);
         order.verify(uploadRegistry).registerUpload(any());
-        order.verify(assetStore).setStatus(List.of(ORIGINAL_ID), AssetStatus.FINALIZING, AssetStatus.READY);
+        order.verify(assetStore).setStatus("eu-west", List.of(ORIGINAL_ID), AssetStatus.FINALIZING, AssetStatus.READY);
         order.verify(webhook).success(job, null);
     }
 
@@ -291,6 +291,6 @@ class CompleteMediaUploadTest {
     }
 
     private static Upload upload(AssetId assetId) {
-        return new Upload(UPLOAD_ID, assetId, UploadVisibility.PUBLIC, Instant.now());
+        return new Upload(UPLOAD_ID, "eu-west", assetId, UploadVisibility.PUBLIC, Instant.now());
     }
 }

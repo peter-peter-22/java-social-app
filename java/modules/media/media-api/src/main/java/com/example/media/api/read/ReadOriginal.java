@@ -38,7 +38,7 @@ public class ReadOriginal {
         var upload = uploadRegistry.findUpload(uploadId)
                 .orElseThrow(() -> new UploadNotFoundException(
                         "could not find upload with id: " + uploadId.value()));
-        var asset = assetStore.findAsset(upload.assetId())
+        var asset = assetStore.findAsset(upload.region(), upload.assetId())
                 .orElseThrow(() -> new IllegalStateException(
                         "the asset of upload " + uploadId.value() + " is missing"));
         downloadTokenService.authorizeRead(upload, asset, version, credential);

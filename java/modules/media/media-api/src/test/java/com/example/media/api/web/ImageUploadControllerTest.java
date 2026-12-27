@@ -67,9 +67,9 @@ class ImageUploadControllerTest {
         var asset = new Asset(AssetId.generate(), new AssetPlacement("eu-west", "uploads"),
                 AssetStatus.READY, AssetDeliveryProtocol.IMAGE, "image/webp", "original.webp", "webp",
                 false, 3, List.of("original.webp"), null, null, Instant.parse("2026-01-01T00:00:00Z"));
-        var upload = new Upload(UPLOAD_ID, asset.id(), UploadVisibility.PUBLIC,
+        var upload = new Upload(UPLOAD_ID, "eu-west", asset.id(), UploadVisibility.PUBLIC,
                 Instant.parse("2026-01-01T00:00:00Z"));
-        when(assetStore.findAsset(upload.assetId())).thenReturn(Optional.of(asset));
+        when(assetStore.findAsset("eu-west", upload.assetId())).thenReturn(Optional.of(asset));
         when(startImageUpload.start(any(), any(), anyLong(), any())).thenReturn(
                 new StartMediaUpload.StartResult(UPLOAD_ID, upload, null));
 

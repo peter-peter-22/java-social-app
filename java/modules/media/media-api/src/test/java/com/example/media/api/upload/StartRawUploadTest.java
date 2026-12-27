@@ -113,7 +113,7 @@ class StartRawUploadTest {
 
     private Upload stubUpload() {
         when(objects.stagingPlacement()).thenReturn(STAGING);
-        var upload = new Upload(UPLOAD_ID, AssetId.generate(),
+        var upload = new Upload(UPLOAD_ID, "eu-west", AssetId.generate(),
                 UploadVisibility.PUBLIC, Instant.now());
         when(completion.completeOriginal(any())).thenReturn(upload);
         return upload;

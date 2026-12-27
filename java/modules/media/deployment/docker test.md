@@ -18,7 +18,9 @@ this message when the ports are taken.
 
 `build.bash` builds the images, `run.bash` starts the containers, then start the `media-api`
 application (set `MINIO_RECONCILIATION_ENABLED=true` so it provisions the staging and media buckets)
-or run the test suite above. The `minio` container sets the server-global incomplete-upload
+or run the test suite above. The compose `db` service starts with `--locality=region=test`; the API
+bootstraps the shared `defaultdb` as a one-region multi-region database before Liquibase (set
+`MEDIA_REGION=test`, the default). The `minio` container sets the server-global incomplete-upload
 settings (`MINIO_API_STALE_UPLOADS_EXPIRY`, `MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL`) because the
 pinned image drops `AbortIncompleteMultipartUpload` from bucket lifecycle rules.
 

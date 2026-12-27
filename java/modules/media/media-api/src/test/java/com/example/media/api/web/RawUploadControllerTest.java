@@ -42,8 +42,8 @@ class RawUploadControllerTest {
         var asset = new Asset(AssetId.generate(), new AssetPlacement("eu-west", "uploads"), AssetStatus.READY,
                 AssetDeliveryProtocol.RAW, "application/pdf", "original.pdf", "pdf", false, 3,
                 List.of("original.pdf"), null, null, Instant.parse("2026-01-01T00:00:00Z"));
-        var upload = new Upload(UPLOAD_ID, asset.id(), UploadVisibility.PUBLIC, asset.createdAt());
-        when(assetStore.findAsset(asset.id())).thenReturn(Optional.of(asset));
+        var upload = new Upload(UPLOAD_ID, "eu-west", asset.id(), UploadVisibility.PUBLIC, asset.createdAt());
+        when(assetStore.findAsset("eu-west", asset.id())).thenReturn(Optional.of(asset));
         when(startRawUpload.start(any(), any(), anyLong(), any()))
                 .thenReturn(new StartMediaUpload.StartResult(UPLOAD_ID, upload, null));
 

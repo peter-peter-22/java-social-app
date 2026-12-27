@@ -46,7 +46,7 @@ final class RegistryCrudProbe {
         var original = AssetId.generate();
         assetStore.registerAsset(new NewAsset(
                 original,
-                new AssetPlacement(region, "uploads"),
+                new AssetPlacement(region, "media"),
                 AssetDeliveryProtocol.IMAGE,
                 "image/jpeg",
                 "original.jpg",
@@ -54,19 +54,19 @@ final class RegistryCrudProbe {
                 false,
                 42,
                 List.of("original.jpg")));
-        assetStore.setImageMetadata(original, new ImageMetadata(1920, 1080));
-        assertThat(assetStore.findAsset(original).orElseThrow().image())
+        assetStore.setImageMetadata(region, original, new ImageMetadata(1920, 1080));
+        assertThat(assetStore.findAsset(region, original).orElseThrow().image())
                 .isEqualTo(new ImageMetadata(1920, 1080));
 
         var uploadId = UploadId.generate();
         var upload = uploadRegistry.registerUpload(
-                new NewUpload(uploadId, original, UploadVisibility.PUBLIC));
+                new NewUpload(uploadId, region, original, UploadVisibility.PUBLIC));
         assertThat(uploadRegistry.findUpload(uploadId)).isPresent();
 
         var variantAsset = AssetId.generate();
         assetStore.registerAsset(new NewAsset(
                 variantAsset,
-                new AssetPlacement(region, "uploads"),
+                new AssetPlacement(region, "media"),
                 AssetDeliveryProtocol.IMAGE,
                 "image/jpeg",
                 "small.jpg",
@@ -74,18 +74,18 @@ final class RegistryCrudProbe {
                 false,
                 12,
                 List.of("small.jpg")));
-        assetStore.setImageMetadata(variantAsset, new ImageMetadata(320, 240));
-        uploadRegistry.registerVariants(List.of(new NewVariant(
+        assetStore.setImageMetadata(region, variantAsset, new ImageMetadata(320, 240));
+        uploadRegistry.registerVariants(region, List.of(new NewVariant(
                 new VariantId(upload.id(), transformation.id()),
                 transformation.currentVersionId(),
                 variantAsset)));
-        assertThat(uploadRegistry.findVariants(upload.id())).hasSize(1);
-        assertThat(uploadRegistry.findVariant(uploadId, transformation.name())).isPresent();
+        assertThat(uploadRegistry.findVariants(region, upload.id())).hasSize(1);
+        assertThat(uploadRegistry.findVariant(region, uploadId, transformation.name())).isPresent();
 
-        uploadRegistry.deleteVariants(upload.id());
+        uploadRegistry.deleteVariants(region, upload.id());
         uploadRegistry.deleteUpload(upload.id());
         assertThat(uploadRegistry.findUpload(uploadId)).isEmpty();
-        assetStore.deleteAssets(List.of(original, variantAsset));
-        assertThat(assetStore.findAsset(original)).isEmpty();
+        assetStore.deleteAssets(region, List.of(original, variantAsset));
+        assertThat(assetStore.findAsset(region, original)).isEmpty();
     }
 }

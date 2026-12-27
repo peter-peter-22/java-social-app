@@ -5,8 +5,6 @@ import com.example.media.contract.transformation.TransformationVersionId;
 import com.example.media.contract.upload.Upload;
 import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
-import com.example.media.registry.asset.AssetEntity;
-import com.example.media.registry.transformation.TransformationVersionEntity;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -18,10 +16,12 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * The {@code upload} table: the durable result of a successful upload.
+ * The {@code upload} table: the durable result of a successful upload, regional by row.
  *
- * <p>The upload id is the primary key: it comes from the upload permission (or the upload start)
- * and is assigned explicitly, never generated here.</p>
+ * <p>The upload id is the primary key (the single global uniqueness check of a finalization): it
+ * comes from the upload permission (or the upload start) and is assigned explicitly, never
+ * generated here. The row's region is the accepting region; the asset is addressed by the
+ * region-scoped {@code (region, asset_id)} key.</p>
  */
 @Getter
 @Entity
@@ -31,9 +31,11 @@ import java.util.UUID;
 public final class UploadEntity {
     @Id
     private UUID id;
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "asset_id", nullable = false)
-    private AssetEntity asset;
+    /** The row's home region (the visible CockroachDB region column). */
+    @Column(name = "region", nullable = false)
+    private String region;
+    @Column(name = "asset_id", nullable = false)
+    private UUID assetId;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private UploadVisibility visibility;
@@ -42,20 +44,20 @@ public final class UploadEntity {
     private Instant createdAt;
     /**
      * The transformation that produced the main asset, when the upload requested an incoming
-     * transformation. Nullable for an uploaded original and for pre-migration uploads.
+     * transformation. Nullable for an uploaded original.
      */
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "incoming_transformation_version_id")
-    private @Nullable TransformationVersionEntity incomingTransformationVersion;
+    @Column(name = "incoming_transformation_version_id")
+    private @Nullable UUID incomingTransformationVersionId;
 
     public Upload toModel() {
         return new Upload(
                 new UploadId(id),
-                new AssetId(asset.getId()),
+                region,
+                new AssetId(assetId),
                 visibility,
-                incomingTransformationVersion == null
+                incomingTransformationVersionId == null
                         ? null
-                        : new TransformationVersionId(incomingTransformationVersion.getId()),
+                        : new TransformationVersionId(incomingTransformationVersionId),
                 createdAt
         );
     }

@@ -10,14 +10,18 @@ import com.example.media.contract.port.UploadRegistry;
 import com.example.media.contract.upload.*;
 import com.example.media.contract.variant.NewVariant;
 import com.example.media.contract.variant.Variant;
+import com.example.media.registry.asset.AssetCrudRepository;
 import com.example.media.registry.asset.AssetEntity;
+import com.example.media.registry.asset.AssetEntityId;
 import com.example.media.registry.asset.ImageMetadataCrudRepository;
+import com.example.media.registry.asset.ImageMetadataEntityId;
 import com.example.media.registry.asset.VideoMetadataCrudRepository;
+import com.example.media.registry.asset.VideoMetadataEntityId;
+import com.example.media.registry.transformation.NamedTransformationCrudRepository;
 import com.example.media.registry.transformation.NamedTransformationEntity;
-import com.example.media.registry.transformation.TransformationVersionEntity;
+import com.example.media.registry.transformation.TransformationVersionCrudRepository;
 import com.example.media.registry.variant.VariantCrudRepository;
 import com.example.media.registry.variant.VariantEntity;
-import com.example.media.registry.variant.VariantEntityId;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
@@ -29,13 +33,15 @@ import java.sql.SQLException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * The upload rows: uploads and variants.
  *
  * <p>Each method is one operation that joins the caller's transaction. The upload id is the
  * primary key of the upload row, so the first insert wins and a duplicate primary key is reported
- * as {@link UploadIdTakenException}.</p>
+ * as {@link UploadIdTakenException}. Upload lookup by id is the one global lookup; variant and
+ * manifest child queries are scoped to the upload's region.</p>
  */
 @Repository
 @RequiredArgsConstructor
@@ -43,8 +49,11 @@ import java.util.Optional;
 public class JpaUploadRegistry implements UploadRegistry {
     private final UploadCrudRepository uploadCrudRepository;
     private final VariantCrudRepository variantCrudRepository;
+    private final AssetCrudRepository assetCrudRepository;
     private final ImageMetadataCrudRepository imageMetadataCrudRepository;
     private final VideoMetadataCrudRepository videoMetadataCrudRepository;
+    private final NamedTransformationCrudRepository namedTransformationCrudRepository;
+    private final TransformationVersionCrudRepository transformationVersionCrudRepository;
     private final EntityManager entityManager;
 
     @Override
@@ -55,13 +64,12 @@ public class JpaUploadRegistry implements UploadRegistry {
         // check of a finalization and a competing insert fails on the primary key.
         var entity = UploadEntity.builder()
                 .id(insert.uploadId().value())
-                .asset(entityManager.getReference(AssetEntity.class, insert.assetId().value()))
+                .region(insert.region())
+                .assetId(insert.assetId().value())
                 .visibility(insert.visibility())
-                .incomingTransformationVersion(insert.incomingTransformationVersionId() == null
+                .incomingTransformationVersionId(insert.incomingTransformationVersionId() == null
                         ? null
-                        : entityManager.getReference(
-                                TransformationVersionEntity.class,
-                                insert.incomingTransformationVersionId().value()))
+                        : insert.incomingTransformationVersionId().value())
                 .build();
         try {
             entityManager.persist(entity);
@@ -78,10 +86,10 @@ public class JpaUploadRegistry implements UploadRegistry {
 
     @Override
     @Transactional
-    public void registerVariants(Collection<NewVariant> variants) {
+    public void registerVariants(String region, Collection<NewVariant> variants) {
         for (var variant : variants) {
             try {
-                variantCrudRepository.saveAndFlush(variantEntity(variant));
+                variantCrudRepository.saveAndFlush(variantEntity(region, variant));
             } catch (DataIntegrityViolationException e) {
                 throw new IllegalStateException("variant already exists for " + variant.id(), e);
             }
@@ -91,37 +99,71 @@ public class JpaUploadRegistry implements UploadRegistry {
     @Override
     @Transactional(readOnly = true)
     public Optional<Upload> findUpload(UploadId id) {
-        return uploadCrudRepository.findByIdWithAsset(id.value()).map(UploadEntity::toModel);
+        return uploadCrudRepository.findById(id.value()).map(UploadEntity::toModel);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<UploadManifest> findManifest(UploadId id) {
-        var upload = uploadCrudRepository.findByIdWithAsset(id.value()).orElse(null);
-        if (upload == null || upload.getAsset().getStatus() != AssetStatus.READY)
+        var upload = uploadCrudRepository.findById(id.value()).orElse(null);
+        if (upload == null)
             return Optional.empty();
-        var variants = variantCrudRepository.findAllByUploadId(upload.getId());
-        if (variants.stream().anyMatch(variant -> variant.getAsset().getStatus() != AssetStatus.READY))
+        var region = upload.getRegion();
+        var asset = assetOf(region, upload.getAssetId());
+        if (asset.getStatus() != AssetStatus.READY)
             return Optional.empty();
+        var variants = variantCrudRepository.findAllByRegionAndUploadId(region, upload.getId());
+        var variantAssets = new java.util.HashMap<UUID, AssetEntity>();
+        for (var variant : variants) {
+            var variantAsset = assetOf(region, variant.getAssetId());
+            if (variantAsset.getStatus() != AssetStatus.READY)
+                return Optional.empty();
+            variantAssets.put(variant.getAssetId(), variantAsset);
+        }
 
-        var sourceTransformation = upload.getIncomingTransformationVersion();
+        String sourceTransformationName = null;
+        String sourceTransformationVersionId = null;
+        if (upload.getIncomingTransformationVersionId() != null) {
+            var version = transformationVersionCrudRepository
+                    .findById(upload.getIncomingTransformationVersionId())
+                    .orElseThrow(() -> new IllegalStateException(
+                            "the incoming transformation version of upload " + upload.getId() + " is missing"));
+            sourceTransformationName = version.getNamedTransformationEntity().getName();
+            sourceTransformationVersionId = version.getId().toString();
+        }
+
         var original = new ManifestOriginal(
-                manifestAsset(upload.getAsset()),
-                sourceTransformation == null ? null : sourceTransformation.getNamedTransformationEntity().getName(),
-                sourceTransformation == null ? null : sourceTransformation.getId().toString());
+                manifestAsset(region, asset), sourceTransformationName, sourceTransformationVersionId);
         var manifestVariants = variants.stream()
                 .map(variant -> new ManifestVariant(
-                        variant.getNamedTransformationEntity().getName(),
-                        variant.getTransformationVersionEntity().getId().toString(),
-                        manifestAsset(variant.getAsset())))
+                        namedTransformationName(variant.getNamedTransformationId()),
+                        variant.getTransformationVersionId().toString(),
+                        manifestAsset(region, variantAssets.get(variant.getAssetId()))))
                 .toList();
         return Optional.of(new UploadManifest(
                 new UploadId(upload.getId()), upload.getVisibility(), original, manifestVariants));
     }
 
-    private ManifestAsset manifestAsset(AssetEntity asset) {
-        var image = imageMetadataCrudRepository.findById(asset.getId()).orElse(null);
-        var video = videoMetadataCrudRepository.findById(asset.getId()).orElse(null);
+    private AssetEntity assetOf(String region, UUID assetId) {
+        return assetCrudRepository.findById(new AssetEntityId(region, assetId))
+                .orElseThrow(() -> new IllegalStateException(
+                        "asset " + assetId + " is missing in region " + region));
+    }
+
+    private String namedTransformationName(UUID namedTransformationId) {
+        return namedTransformationCrudRepository.findById(namedTransformationId)
+                .map(NamedTransformationEntity::getName)
+                .orElseThrow(() -> new IllegalStateException(
+                        "named transformation " + namedTransformationId + " is missing"));
+    }
+
+    private ManifestAsset manifestAsset(String region, AssetEntity asset) {
+        var image = imageMetadataCrudRepository
+                .findById(new ImageMetadataEntityId(region, asset.getId()))
+                .orElse(null);
+        var video = videoMetadataCrudRepository
+                .findById(new VideoMetadataEntityId(region, asset.getId()))
+                .orElse(null);
         if ((image == null) == (video == null)) {
             throw new IllegalStateException(
                     "a ready asset must have exactly one metadata record: " + asset.getId());
@@ -137,23 +179,29 @@ public class JpaUploadRegistry implements UploadRegistry {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<Variant> findVariant(UploadId uploadId, String transformationName) {
-        return variantCrudRepository.findByUploadIdAndTransformationName(uploadId.value(), transformationName)
+    public Optional<Variant> findVariant(String region, UploadId uploadId, String transformationName) {
+        var namedTransformationId = namedTransformationCrudRepository.findByName(transformationName)
+                .map(NamedTransformationEntity::getId);
+        if (namedTransformationId.isEmpty())
+            return Optional.empty();
+        return variantCrudRepository
+                .findByRegionAndUploadIdAndNamedTransformationId(
+                        region, uploadId.value(), namedTransformationId.get())
                 .map(VariantEntity::toModel);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<Variant> findVariants(UploadId uploadId) {
-        return variantCrudRepository.findAllByUploadId(uploadId.value()).stream()
+    public List<Variant> findVariants(String region, UploadId uploadId) {
+        return variantCrudRepository.findAllByRegionAndUploadId(region, uploadId.value()).stream()
                 .map(VariantEntity::toModel)
                 .toList();
     }
 
     @Override
     @Transactional
-    public void deleteVariants(UploadId uploadId) {
-        variantCrudRepository.deleteAllByUploadId(uploadId.value());
+    public void deleteVariants(String region, UploadId uploadId) {
+        variantCrudRepository.deleteAllByRegionAndUploadId(region, uploadId.value());
     }
 
     @Override
@@ -163,23 +211,19 @@ public class JpaUploadRegistry implements UploadRegistry {
         uploadCrudRepository.flush();
     }
 
-    private VariantEntity variantEntity(NewVariant variant) {
+    private VariantEntity variantEntity(String region, NewVariant variant) {
         return VariantEntity.builder()
-                .id(new VariantEntityId(
-                        variant.id().uploadId().value(),
-                        variant.id().namedTransformationId().value()))
-                .uploadEntity(entityManager.getReference(UploadEntity.class, variant.id().uploadId().value()))
-                .namedTransformationEntity(entityManager.getReference(
-                        NamedTransformationEntity.class, variant.id().namedTransformationId().value()))
-                .transformationVersionEntity(entityManager.getReference(
-                        TransformationVersionEntity.class, variant.versionId().value()))
-                .asset(entityManager.getReference(AssetEntity.class, variant.assetId().value()))
+                .region(region)
+                .uploadId(variant.id().uploadId().value())
+                .namedTransformationId(variant.id().namedTransformationId().value())
+                .transformationVersionId(variant.versionId().value())
+                .assetId(variant.assetId().value())
                 .build();
     }
 
     /**
      * Whether the failed write is the upload primary-key collision: the SQLState is the unique
-     * violation and the constraint is the upload primary key (not the asset-id uniqueness).
+     * violation and the constraint is the upload primary key (not the local asset uniqueness).
      */
     private static boolean isUploadIdTaken(Throwable exception) {
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {

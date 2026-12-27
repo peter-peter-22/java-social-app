@@ -105,6 +105,7 @@ public class CompleteMediaUpload {
 
         var stagingPlacement = objectStore.stagingPlacement();
         var homePlacement = objectStore.homePlacement();
+        var region = homePlacement.homeRegion();
         var resultIds = new HashSet<AssetId>();
         for (var output : outputs) {
             if (!resultIds.add(output.assetId()))
@@ -131,10 +132,11 @@ public class CompleteMediaUpload {
             if (incomingOutput == null) {
                 registerOriginal(job, homePlacement);
                 if (sourceMetadata != null)
-                    attachMetadata(originalAssetId, sourceMetadata);
+                    attachMetadata(region, originalAssetId, sourceMetadata);
             }
             for (int i = 0; i < outputs.size(); i++)
                 registerResultAsset(
+                        region,
                         homePlacement,
                         outputs.get(i),
                         AssetDeliveryProtocol.of(plannedTransformations.get(i).spec()));
@@ -154,12 +156,13 @@ public class CompleteMediaUpload {
                 var registered = uploadRegistry.registerUpload(
                         new NewUpload(
                                 uploadId,
+                                region,
                                 mainAssetId,
                                 job.visibility(),
                                 incomingTransformation == null
                                         ? null
                                         : incomingTransformation.currentVersionId()));
-                assetStore.setStatus(keptIds, AssetStatus.FINALIZING, AssetStatus.READY);
+                assetStore.setStatus(region, keptIds, AssetStatus.FINALIZING, AssetStatus.READY);
                 var variants = new ArrayList<NewVariant>();
                 for (int i = 0; i < eagerOutputs.size(); i++) {
                     var transformation = eagerTransformations.get(i);
@@ -168,7 +171,7 @@ public class CompleteMediaUpload {
                             transformation.currentVersionId(),
                             eagerOutputs.get(i).assetId()));
                 }
-                uploadRegistry.registerVariants(variants);
+                uploadRegistry.registerVariants(region, variants);
                 return registered;
             });
         } catch (UploadIdTakenException e) {
@@ -225,6 +228,7 @@ public class CompleteMediaUpload {
     }
 
     private void registerResultAsset(
+            String region,
             AssetPlacement placement,
             CompletedOutput<?> output,
             AssetDeliveryProtocol deliveryProtocol
@@ -239,7 +243,7 @@ public class CompleteMediaUpload {
                 output.objects().size() > 1,
                 output.bytes(),
                 output.objects()));
-        attachMetadata(output.assetId(), output.metadata());
+        attachMetadata(region, output.assetId(), output.metadata());
     }
 
     private static List<ObjectMove> promotionMoves(
@@ -271,10 +275,10 @@ public class CompleteMediaUpload {
         return new ObjectMove(source, destination);
     }
 
-    private void attachMetadata(AssetId assetId, Object metadata) {
+    private void attachMetadata(String region, AssetId assetId, Object metadata) {
         switch (metadata) {
-            case ImageMetadata image -> assetStore.setImageMetadata(assetId, image);
-            case VideoMetadata video -> assetStore.setVideoMetadata(assetId, video);
+            case ImageMetadata image -> assetStore.setImageMetadata(region, assetId, image);
+            case VideoMetadata video -> assetStore.setVideoMetadata(region, assetId, video);
             default -> throw new IllegalStateException(
                     "unknown result metadata type: " + metadata.getClass().getName());
         }

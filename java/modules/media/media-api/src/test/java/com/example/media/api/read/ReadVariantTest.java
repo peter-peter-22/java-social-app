@@ -53,18 +53,18 @@ class ReadVariantTest {
             AssetStatus.READY, AssetDeliveryProtocol.IMAGE, "image/webp", "profile.webp", "webp",
             false, 3, List.of("profile.webp"), null, null, Instant.now());
 
-    private final Upload upload = new Upload(UPLOAD_ID, ASSET_ID,
+    private final Upload upload = new Upload(UPLOAD_ID, "eu-west", ASSET_ID,
             UploadVisibility.PUBLIC, Instant.now());
 
     @Test
     void deliversTheNamedVariant() {
         when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
-        when(uploadRegistry.findVariant(UPLOAD_ID, "profile")).thenReturn(Optional.of(new Variant(
+        when(uploadRegistry.findVariant("eu-west", UPLOAD_ID, "profile")).thenReturn(Optional.of(new Variant(
                 new VariantId(new UploadId(UUID.randomUUID()), new NamedTransformationId(UUID.randomUUID())),
                 new TransformationVersionId(UUID.randomUUID()),
                 ASSET_ID,
                 Instant.now())));
-        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
+        when(assetStore.findAsset("eu-west", ASSET_ID)).thenReturn(Optional.of(asset));
         var content = new ByteArrayInputStream(new byte[3]);
         when(objectStore.get(any())).thenReturn(content);
 
@@ -93,12 +93,12 @@ class ReadVariantTest {
                         "var-1080p/init_0.mp4", "var-1080p/unknown.bin"),
                 null, null, Instant.now());
         when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
-        when(uploadRegistry.findVariant(UPLOAD_ID, "hls")).thenReturn(Optional.of(new Variant(
+        when(uploadRegistry.findVariant("eu-west", UPLOAD_ID, "hls")).thenReturn(Optional.of(new Variant(
                 new VariantId(new UploadId(UUID.randomUUID()), new NamedTransformationId(UUID.randomUUID())),
                 new TransformationVersionId(UUID.randomUUID()),
                 ASSET_ID,
                 Instant.now())));
-        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(hlsAsset));
+        when(assetStore.findAsset("eu-west", ASSET_ID)).thenReturn(Optional.of(hlsAsset));
         var content = new ByteArrayInputStream(new byte[3]);
         when(objectStore.get(any())).thenReturn(content);
 
@@ -114,12 +114,12 @@ class ReadVariantTest {
     @Test
     void anObjectThatTheVariantDidNotRegisterIsNotFound() {
         when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
-        when(uploadRegistry.findVariant(UPLOAD_ID, "profile")).thenReturn(Optional.of(new Variant(
+        when(uploadRegistry.findVariant("eu-west", UPLOAD_ID, "profile")).thenReturn(Optional.of(new Variant(
                 new VariantId(new UploadId(UUID.randomUUID()), new NamedTransformationId(UUID.randomUUID())),
                 new TransformationVersionId(UUID.randomUUID()),
                 ASSET_ID,
                 Instant.now())));
-        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
+        when(assetStore.findAsset("eu-west", ASSET_ID)).thenReturn(Optional.of(asset));
 
         assertThatThrownBy(() -> useCase.readFile(UPLOAD_ID, "profile", null, "missing.webp", null))
                 .isInstanceOf(VariantNotFoundException.class);
@@ -129,7 +129,7 @@ class ReadVariantTest {
     @Test
     void missingVariantIsNotFound() {
         when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
-        when(uploadRegistry.findVariant(UPLOAD_ID, "profile1")).thenReturn(Optional.empty());
+        when(uploadRegistry.findVariant("eu-west", UPLOAD_ID, "profile1")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> useCase.read(UPLOAD_ID, "profile1", null, null))
                 .isInstanceOf(VariantNotFoundException.class);
@@ -138,13 +138,13 @@ class ReadVariantTest {
     @Test
     void aDeniedReadPropagates() {
         when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(
-                new Upload(upload.id(), ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
-        when(uploadRegistry.findVariant(UPLOAD_ID, "profile")).thenReturn(Optional.of(new Variant(
+                new Upload(upload.id(), upload.region(), ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
+        when(uploadRegistry.findVariant("eu-west", UPLOAD_ID, "profile")).thenReturn(Optional.of(new Variant(
                 new VariantId(upload.id(), new NamedTransformationId(UUID.randomUUID())),
                 new TransformationVersionId(UUID.randomUUID()),
                 ASSET_ID,
                 Instant.now())));
-        when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
+        when(assetStore.findAsset("eu-west", ASSET_ID)).thenReturn(Optional.of(asset));
         doThrow(new DownloadDeniedException("denied"))
                 .when(downloadTokenService).authorizeVariant(any(), any(), any(), any());
 

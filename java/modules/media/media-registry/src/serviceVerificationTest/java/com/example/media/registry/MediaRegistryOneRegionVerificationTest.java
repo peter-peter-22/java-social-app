@@ -23,28 +23,35 @@ import static com.example.media.registry.MediaRegistryVerificationCluster.execut
 import static com.example.media.registry.MediaRegistryVerificationCluster.probe;
 import static com.example.media.registry.MediaRegistryVerificationCluster.rows;
 import static com.example.media.registry.MediaRegistryVerificationCluster.singleString;
-import static com.example.media.registry.VerificationSql.column;
-import static com.example.media.registry.VerificationSql.expectSqlState;
+import static com.example.media.registry.RealSchemaSql.cleanupScan;
+import static com.example.media.registry.RealSchemaSql.insertAsset;
+import static com.example.media.registry.RealSchemaSql.insertAssetWithoutRegion;
+import static com.example.media.registry.RealSchemaSql.insertImageMetadata;
+import static com.example.media.registry.RealSchemaSql.insertUpload;
+import static com.example.media.registry.RealSchemaSql.insertVariant;
+import static com.example.media.registry.RealSchemaSql.planText;
+import static com.example.media.registry.VerificationSql.explain;
 import static com.example.media.registry.VerificationSql.explainInsert;
 import static com.example.media.registry.VerificationSql.showCreate;
 import static com.example.media.registry.VerificationSql.uniquenessChecks;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Certificate suite for the single-node, one-region shape of the media registry on the pinned image
+ * Certificate suite for the single-node, one-region media database on the pinned image
  * {@code cockroachdb/cockroach:v25.3.2}.
  *
  * <p>It certifies the development/single-region setup in this order:
  * <ol>
  *   <li>a {@code start-single-node} node with {@code --locality=region=test} (replication factor
- *       one) and a one-region multi-region database created with
- *       {@code ALTER DATABASE ... SET PRIMARY REGION 'test'};</li>
- *   <li>the real registry migrations, Hibernate {@code ddl-auto: validate} and repository CRUD on
- *       that one-region database;</li>
- *   <li>the visible custom {@code region} column RBR shape on the one-region database: row homing
- *       to {@code test}, every replica and leaseholder in {@code region=test}, and zero
- *       {@code EXPLAIN INSERT} uniqueness checks (with one region the upload primary key is local
- *       too, so the global check of the multi-region shape disappears).</li>
+ *       one);</li>
+ *   <li>the real startup bootstrap configures the one-region multi-region database
+ *       ({@code SET PRIMARY REGION 'test'}, {@code SURVIVE ZONE FAILURE}) before Liquibase; the
+ *       real registry migrations apply (GLOBAL transformations, RBR media tables), Hibernate
+ *       {@code ddl-auto: validate} passes and the real ports do CRUD;</li>
+ *   <li>the real RBR schema on the one-region database: row homing to {@code test}, single
+ *       replica and leaseholder in {@code region=test}, and zero {@code EXPLAIN INSERT}
+ *       uniqueness checks on asset, metadata and variant inserts and on the upload primary key
+ *       (with one region every index is local).</li>
  * </ol>
  *
  * <p>Run with {@code ./gradlew :media-registry:serviceVerificationTest}; the suite is not part of
@@ -62,8 +69,8 @@ class MediaRegistryOneRegionVerificationTest {
     void startSingleNodeAndCreateDatabase() {
         cluster = MediaRegistryVerificationCluster.startOneRegion();
         try (Connection connection = cluster.connect(NODE_ONE, "defaultdb")) {
+            // The database starts without a region; the startup bootstrap configures it.
             execute(connection, "CREATE DATABASE " + MEDIA_DB);
-            execute(connection, "ALTER DATABASE " + MEDIA_DB + " SET PRIMARY REGION '" + ONE_REGION + "'");
         } catch (SQLException e) {
             System.out.println(cluster.diagnostics("setup"));
             cluster.close();
@@ -99,6 +106,9 @@ class MediaRegistryOneRegionVerificationTest {
                         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect",
                         "spring.liquibase.change-log=classpath:db/db.changelog-master.yaml",
                         "spring.liquibase.enabled=true",
+                        "media.region=" + ONE_REGION,
+                        "media.database.primary-region=" + ONE_REGION,
+                        "media.database.regions=" + ONE_REGION,
                         "spring.main.banner-mode=off",
                         "logging.level.root=WARN")
                 .run();
@@ -106,7 +116,7 @@ class MediaRegistryOneRegionVerificationTest {
 
     @Test
     @Order(1)
-    void singleNodeLocalityAndOneRegionDatabaseSetup() throws Exception {
+    void singleNodeLocality() throws Exception {
         try (Connection connection = cluster.connect(NODE_ONE, "defaultdb")) {
             assertThat(singleString(connection, "SELECT version()"))
                     .startsWith("CockroachDB CCL v25.3.2");
@@ -116,38 +126,42 @@ class MediaRegistryOneRegionVerificationTest {
             assertThat(nodes).hasSize(1);
             assertThat(nodes.getFirst().get("locality")).isEqualTo("region=" + ONE_REGION);
 
-            List<Map<String, String>> regions = rows(connection,
-                    "SHOW REGIONS FROM DATABASE " + MEDIA_DB);
-            assertThat(regions).hasSize(1);
-            assertThat(regions.getFirst())
-                    .containsEntry("region", ONE_REGION)
-                    .containsEntry("primary", "t");
-            assertThat(showCreateDatabase(connection, MEDIA_DB))
-                    .contains("PRIMARY REGION " + ONE_REGION + " REGIONS = " + ONE_REGION
-                            + " SURVIVE ZONE FAILURE");
-
-            String defaultZone = rows(connection, "SHOW ZONE CONFIGURATION FOR RANGE default")
-                    .getFirst().get("raw_config_sql");
-            assertThat(defaultZone).contains("num_replicas = 1");
-
-            probe("one_region_single_node",
-                    "locality=region=test; SET PRIMARY REGION test; num_replicas=1");
+            probe("one_region_single_node", "locality=region=test");
         }
     }
 
     @Test
     @Order(2)
-    void realMigrationsValidateAndRepositoriesWorkInOneRegion() throws Exception {
+    void bootstrapConfiguresOneRegionAndRealMigrationsValidate() throws Exception {
         try (ConfigurableApplicationContext context = bootRealRegistryContext()) {
             try (Connection connection = mediaDatabase()) {
-                for (String table : List.of("stored_asset", "image_metadata", "video_metadata",
-                        "upload", "variant", "named_transformations", "transformation_versions")) {
+                List<Map<String, String>> regions = rows(connection,
+                        "SHOW REGIONS FROM DATABASE " + MEDIA_DB);
+                assertThat(regions).hasSize(1);
+                assertThat(regions.getFirst())
+                        .containsEntry("region", ONE_REGION)
+                        .containsEntry("primary", "t");
+                assertThat(showCreateDatabase(connection, MEDIA_DB))
+                        .contains("PRIMARY REGION " + ONE_REGION + " REGIONS = " + ONE_REGION
+                                + " SURVIVE ZONE FAILURE");
+                String defaultZone = rows(connection, "SHOW ZONE CONFIGURATION FOR RANGE default")
+                        .getFirst().get("raw_config_sql");
+                assertThat(defaultZone).contains("num_replicas = 1");
+
+                for (String table : List.of("named_transformations", "transformation_versions")) {
                     assertThat(showCreate(connection, table))
                             .as("SHOW CREATE TABLE %s", table)
-                            .contains("LOCALITY REGIONAL BY TABLE IN PRIMARY REGION");
+                            .contains("LOCALITY GLOBAL");
                 }
-                probe("real_migrations_one_region",
-                        "applied; tables default to REGIONAL BY TABLE IN PRIMARY REGION");
+                for (String table : List.of("stored_asset", "image_metadata", "video_metadata",
+                        "upload", "variant")) {
+                    assertThat(showCreate(connection, table))
+                            .as("SHOW CREATE TABLE %s", table)
+                            .contains("LOCALITY REGIONAL BY ROW AS region");
+                }
+                probe("one_region_bootstrap",
+                        "SET PRIMARY REGION test + SURVIVE ZONE FAILURE before Liquibase; migrations "
+                                + "and Hibernate validate applied; GLOBAL transformations, RBR media");
             }
             RegistryCrudProbe.assertCrud(context, ONE_REGION);
             probe("real_registry_crud_one_region",
@@ -157,26 +171,15 @@ class MediaRegistryOneRegionVerificationTest {
 
     @Test
     @Order(3)
-    void regionColumnRbrShapeWorksInOneRegion() throws Exception {
+    void realRbrSchemaHomingExplainChecksAndCleanupPlan() throws Exception {
         try (Connection connection = mediaDatabase()) {
-            RegionColumnSpikeSchema.createVisible(connection);
-            String assetTable = RegionColumnSpikeSchema.VISIBLE_ASSET;
-            String uploadTable = RegionColumnSpikeSchema.VISIBLE_UPLOAD;
-
-            Map<String, String> regionColumn = column(connection, assetTable, "region");
-            assertThat(regionColumn.get("is_hidden")).isEqualTo("f");
-            assertThat(regionColumn.get("data_type")).contains("crdb_internal_region");
-            assertThat(showCreate(connection, assetTable))
-                    .contains("LOCALITY REGIONAL BY ROW AS region");
-
-            UUID assetId = UUID.randomUUID();
-            execute(connection, "INSERT INTO " + assetTable
-                    + " (id, home_region) VALUES ('" + assetId + "', 'home-test')");
-            assertThat(singleString(connection, "SELECT region FROM " + assetTable
-                    + " WHERE id = '" + assetId + "'")).isEqualTo(ONE_REGION);
+            UUID homed = UUID.randomUUID();
+            execute(connection, insertAssetWithoutRegion(homed, "home-test"));
+            assertThat(singleString(connection, "SELECT region FROM stored_asset WHERE id = '" + homed + "'"))
+                    .isEqualTo(ONE_REGION);
 
             List<Map<String, String>> ranges = rows(connection,
-                    "SHOW RANGES FROM TABLE " + assetTable + " WITH DETAILS");
+                    "SHOW RANGES FROM TABLE stored_asset WITH DETAILS");
             assertThat(ranges).isNotEmpty();
             for (Map<String, String> range : ranges) {
                 assertThat(range.get("replica_localities"))
@@ -184,24 +187,31 @@ class MediaRegistryOneRegionVerificationTest {
                 assertThat(range.get("lease_holder_locality")).isEqualTo("region=" + ONE_REGION);
             }
 
-            String uploadInsert = "INSERT INTO " + uploadTable + " (id, asset_id) VALUES ('"
-                    + UUID.randomUUID() + "', '" + assetId + "')";
-            List<String> assetPlan = explainInsert(connection,
-                    "INSERT INTO " + assetTable + " (id, home_region) VALUES ('"
-                            + UUID.randomUUID() + "', 'home-test')");
-            List<String> uploadPlan = explainInsert(connection, uploadInsert);
+            UUID asset = UUID.randomUUID();
+            UUID upload = UUID.randomUUID();
+            UUID transformation = UUID.randomUUID();
+            UUID version = UUID.randomUUID();
+            UUID variantAsset = UUID.randomUUID();
+            List<String> assetPlan = explainInsert(connection, insertAsset(ONE_REGION, asset));
+            List<String> metadataPlan = explainInsert(connection, insertImageMetadata(ONE_REGION, asset));
+            List<String> uploadPlan = explainInsert(connection, insertUpload(ONE_REGION, upload, asset));
+            List<String> variantPlan = explainInsert(connection,
+                    insertVariant(ONE_REGION, upload, transformation, version, variantAsset));
             assertThat(uniquenessChecks(assetPlan)).as("asset insert: %s", assetPlan).isEmpty();
-            // With one region every index is local, including the upload primary key: the global
-            // uniqueness check of the multi-region shape does not appear.
+            assertThat(uniquenessChecks(metadataPlan)).as("metadata insert: %s", metadataPlan).isEmpty();
             assertThat(uniquenessChecks(uploadPlan)).as("upload insert: %s", uploadPlan).isEmpty();
+            assertThat(uniquenessChecks(variantPlan)).as("variant insert: %s", variantPlan).isEmpty();
 
-            expectSqlState(connection, "INSERT INTO " + assetTable
-                    + " (id, home_region) VALUES ('" + assetId + "', 'home-test')",
-                    "23505", "verify_asset_pkey");
+            List<String> cleanupPlan = explain(connection, cleanupScan(ONE_REGION));
+            String cleanupText = planText(cleanupPlan);
+            assertThat(cleanupText)
+                    .contains("stored_asset@stored_asset_status_created_at")
+                    .contains("distribution: local")
+                    .contains("'" + ONE_REGION + "'/'DELETED'");
 
-            probe("one_region_rbr_shape",
-                    "visible region column; homing region=test; single replica in region=test; "
-                            + "EXPLAIN asset=0 upload=0 uniqueness checks (one region, all local)");
+            probe("one_region_real_rbr_schema",
+                    "homing region=test; single replica in region=test; EXPLAIN asset=0 metadata=0 "
+                            + "variant=0 upload=0 uniqueness checks; cleanup scans the local range");
         }
     }
 
@@ -211,4 +221,3 @@ class MediaRegistryOneRegionVerificationTest {
                 .getFirst().get("create_statement");
     }
 }
-

@@ -20,6 +20,7 @@ services:
       SPRING_DATASOURCE_USERNAME: "root"
       SPRING_DATASOURCE_PASSWORD: ""
       SPRING_RABBITMQ_HOST: "rabbitmq"
+      MEDIA_REGION: "test"
       MINIO_RECONCILIATION_ENABLED: "true"
       MINIO_HOME_REGION: "test"
       MINIO_STAGING_BUCKET_NAME: "staging"

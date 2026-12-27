@@ -75,7 +75,7 @@ public class DownloadTokenService {
         var upload = uploadRegistry.findUpload(uploadId)
                 .orElseThrow(() -> new UploadNotFoundException(
                         "could not find upload with id: " + uploadId.value()));
-        var asset = assetStore.findAsset(upload.assetId())
+        var asset = assetStore.findAsset(upload.region(), upload.assetId())
                 .orElseThrow(() -> new IllegalStateException(
                         "the asset of upload " + uploadId.value() + " is missing"));
         var version = asset.version();
@@ -96,10 +96,10 @@ public class DownloadTokenService {
         var upload = uploadRegistry.findUpload(uploadId)
                 .orElseThrow(() -> new UploadNotFoundException(
                         "could not find upload with id: " + uploadId.value()));
-        var variant = uploadRegistry.findVariant(uploadId, transformationName)
+        var variant = uploadRegistry.findVariant(upload.region(), uploadId, transformationName)
                 .orElseThrow(() -> new VariantNotFoundException(
                         "could not find variant " + transformationName + " of upload " + uploadId.value()));
-        var asset = assetStore.findAsset(variant.assetId())
+        var asset = assetStore.findAsset(upload.region(), variant.assetId())
                 .orElseThrow(() -> new IllegalStateException(
                         "the asset of variant " + transformationName + " of upload " + uploadId.value() + " is missing"));
         var version = asset.version();

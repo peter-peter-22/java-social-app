@@ -15,19 +15,26 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The {@code stored_asset} table: one row per registered asset.
- * The id is assigned by the caller: it is the object prefix of the asset.
+ * The {@code stored_asset} table: one row per registered asset, regional by row.
+ * The primary key is the region-scoped asset key {@code (region, id)}; the id is assigned by the
+ * caller and is the object prefix of the asset.
  */
 @Getter
 @Entity
 @NoArgsConstructor
 @SuperBuilder
 @Table(name = "stored_asset")
+@IdClass(AssetEntityId.class)
 public final class AssetEntity {
+    /** The row's home region (the visible CockroachDB region column). */
+    @Id
+    @Column(name = "region", nullable = false)
+    private String region;
     /**
      * Reserved by the caller before any object is written; the id is the object prefix.
      */
     @Id
+    @Column(name = "id", nullable = false)
     private UUID id;
     @Column(nullable = false, length = 50)
     private String homeRegion;
@@ -57,8 +64,8 @@ public final class AssetEntity {
     private List<String> objects;
 
     /**
-     * The metadata rows are read with their own queries instead of the mapped one-to-one
-     * associations, so mapping never triggers lazy loads.
+     * The metadata rows are read with their own region-qualified queries instead of mapped
+     * one-to-one associations, so mapping never triggers lazy loads.
      */
     public Asset toModel(@Nullable ImageMetadataEntity image, @Nullable VideoMetadataEntity video) {
         return new Asset(

@@ -55,16 +55,20 @@ final class VerificationSql {
         }
     }
 
-    static List<String> explainInsert(Connection connection, String insertSql)
-            throws SQLException {
+    static List<String> explain(Connection connection, String sql) throws SQLException {
         List<String> lines = new ArrayList<>();
         try (Statement statement = connection.createStatement();
-             ResultSet resultSet = statement.executeQuery("EXPLAIN " + insertSql)) {
+             ResultSet resultSet = statement.executeQuery("EXPLAIN " + sql)) {
             while (resultSet.next()) {
                 lines.add(resultSet.getString(1));
             }
         }
         return lines;
+    }
+
+    static List<String> explainInsert(Connection connection, String insertSql)
+            throws SQLException {
+        return explain(connection, insertSql);
     }
 
     static List<String> uniquenessChecks(List<String> plan) {

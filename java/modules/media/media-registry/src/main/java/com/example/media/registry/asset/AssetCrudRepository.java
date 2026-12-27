@@ -13,25 +13,26 @@ import java.util.List;
 import java.util.UUID;
 
 @NullMarked
-public interface AssetCrudRepository extends JpaRepository<AssetEntity, UUID> {
+public interface AssetCrudRepository extends JpaRepository<AssetEntity, AssetEntityId> {
     /**
-     * The next page of the status scan: the assets registered after the cursor, oldest first. The
-     * service query backs the periodic cleanup, so it must stay a plain index range scan: no
-     * metadata joins and no in-memory filtering.
+     * The next page of the region's status scan: the assets of the region registered after the
+     * cursor, oldest first. The service query backs the periodic cleanup, so it must stay a plain
+     * local index range scan: no metadata joins and no in-memory filtering.
      */
-    List<AssetEntity> findAllByStatusAndCreatedAtGreaterThanOrderByCreatedAtAsc(
-            AssetStatus status, Instant registeredAfter, Limit limit);
+    List<AssetEntity> findAllByRegionAndStatusAndCreatedAtGreaterThanOrderByCreatedAtAsc(
+            String region, AssetStatus status, Instant registeredAfter, Limit limit);
 
     /**
-     * Moves only the assets that are still in the expected status. The caller compares the update
-     * count with the size of the id collection, so a concurrent lifecycle step is detected instead
-     * of being overwritten.
+     * Moves only the region's assets that are still in the expected status. The caller compares the
+     * update count with the size of the id collection, so a concurrent lifecycle step is detected
+     * instead of being overwritten.
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE AssetEntity a SET a.status = :target WHERE a.id IN :ids AND a.status = :expected")
-    int updateStatusAll(Collection<UUID> ids, AssetStatus expected, AssetStatus target);
+    @Query("UPDATE AssetEntity a SET a.status = :target " +
+            "WHERE a.region = :region AND a.id IN :ids AND a.status = :expected")
+    int updateStatusAll(String region, Collection<UUID> ids, AssetStatus expected, AssetStatus target);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("DELETE FROM AssetEntity a WHERE a.id IN :ids")
-    void deleteAll(Collection<UUID> ids);
+    @Query("DELETE FROM AssetEntity a WHERE a.region = :region AND a.id IN :ids")
+    void deleteAllByRegionAndIds(String region, Collection<UUID> ids);
 }

@@ -40,6 +40,15 @@ server:
 
 # The blocking image worker the API calls over HTTP.
 media:
+  # The deployment's region identity: CockroachDB locality, the gateway_region() assertion of the
+  # database bootstrap, and the home region of this deployment's assets. The database region list
+  # includes the primary region; the defaults make a single-region deployment (test) need no
+  # extra configuration. Multi-region deployments set MEDIA_REGION, MEDIA_DATABASE_PRIMARY_REGION
+  # and a comma-separated MEDIA_DATABASE_REGIONS.
+  region: ${MEDIA_REGION:test}
+  database:
+    primary-region: ${MEDIA_DATABASE_PRIMARY_REGION:${MEDIA_REGION:test}}
+    regions: ${MEDIA_DATABASE_REGIONS:${MEDIA_REGION:test}}
   # The static key of the admin endpoints (/api/admin/**), sent as the X-Admin-Key header. The
   # deployment overrides it through MEDIA_ADMIN_KEY; the default is for local development only.
   admin-key: ${MEDIA_ADMIN_KEY:dev-admin-key}

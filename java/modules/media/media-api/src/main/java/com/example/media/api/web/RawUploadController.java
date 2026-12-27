@@ -73,7 +73,7 @@ public class RawUploadController {
                         body.eagerTransformations(), body.incomingTransformation(), body.async()),
                 file.getInputStream(), file.getSize(), file.getContentType());
         var upload = Objects.requireNonNull(result.upload(), "a raw upload must be finalized");
-        var version = assetStore.findAsset(upload.assetId())
+        var version = assetStore.findAsset(upload.region(), upload.assetId())
                 .map(com.example.media.contract.asset.Asset::version)
                 .orElseThrow(() -> new IllegalStateException(
                         "the asset of upload " + result.uploadId().value() + " is missing"));

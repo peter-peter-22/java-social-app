@@ -76,7 +76,7 @@ class DownloadTokenServiceTest {
             false, 3, java.util.List.of("original.webp"), null, null,
             Instant.ofEpochMilli(Long.parseLong(VERSION)));
     private final Upload upload = new Upload(
-            UPLOAD_ID, asset.id(),
+            UPLOAD_ID, "eu-west", asset.id(),
             UploadVisibility.PRIVATE, Instant.ofEpochMilli(Long.parseLong(VERSION)));
 
     @Test
@@ -145,7 +145,7 @@ class DownloadTokenServiceTest {
     @Test
     void issuanceSignsWithTheCurrentKeyOfARotation() {
         when(registry.findUpload(any())).thenReturn(Optional.of(upload));
-        when(assetStore.findAsset(upload.assetId())).thenReturn(Optional.of(asset));
+        when(assetStore.findAsset(upload.region(), upload.assetId())).thenReturn(Optional.of(asset));
 
         var issued = rotatedService.issue(UPLOAD_ID, null);
 
@@ -167,7 +167,7 @@ class DownloadTokenServiceTest {
 
     @Test
     void authorizesAPublicReadWithoutACredential() {
-        var publicUpload = new Upload(upload.id(), upload.assetId(), UploadVisibility.PUBLIC, upload.createdAt());
+        var publicUpload = new Upload(upload.id(), upload.region(), upload.assetId(), UploadVisibility.PUBLIC, upload.createdAt());
 
         assertThatCode(() -> service.authorizeRead(publicUpload, asset, null, null)).doesNotThrowAnyException();
     }
@@ -197,7 +197,7 @@ class DownloadTokenServiceTest {
     @Test
     void issueComputesTheFileVersionAndClampsTheTtl() {
         when(registry.findUpload(any())).thenReturn(Optional.of(upload));
-        when(assetStore.findAsset(upload.assetId())).thenReturn(Optional.of(asset));
+        when(assetStore.findAsset(upload.region(), upload.assetId())).thenReturn(Optional.of(asset));
 
         var issued = service.issue(UPLOAD_ID, 7200L);
 
@@ -245,8 +245,8 @@ class DownloadTokenServiceTest {
                 variantAsset.id(),
                 Instant.ofEpochMilli(Long.parseLong(variantVersion)));
         when(registry.findUpload(any())).thenReturn(Optional.of(upload));
-        when(registry.findVariant(UPLOAD_ID, "profile")).thenReturn(Optional.of(variant));
-        when(assetStore.findAsset(variantAsset.id())).thenReturn(Optional.of(variantAsset));
+        when(registry.findVariant("eu-west", UPLOAD_ID, "profile")).thenReturn(Optional.of(variant));
+        when(assetStore.findAsset("eu-west", variantAsset.id())).thenReturn(Optional.of(variantAsset));
 
         var issued = service.issueVariant(UPLOAD_ID, "profile", 600L);
 

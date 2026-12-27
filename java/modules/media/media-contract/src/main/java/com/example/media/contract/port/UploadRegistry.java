@@ -18,22 +18,27 @@ import java.util.Optional;
  * documented as atomic are safe to rely on even outside a wrapping transaction.</p>
  *
  * <p>The upload id is the upload's primary key: it is the one identity of an upload and the one
- * global uniqueness check of a finalization. There is no pre-read before the finalize insert.</p>
+ * global uniqueness check of a finalization. The upload lookup by id is the one global lookup;
+ * variant and manifest child queries are region-scoped because the variant rows are regional.</p>
  */
 public interface UploadRegistry {
 
     /**
-     * Registers the final upload of a job. Atomic on its own: the upload id is the primary key, so
-     * the first insert wins; a competing insert writes nothing and throws
+     * Registers the final upload of a job in the insert's region. Atomic on its own: the upload id
+     * is the primary key, so the first insert wins; a competing insert writes nothing and throws
      * {@link UploadIdTakenException}.
      *
      * @throws UploadIdTakenException when the upload id already has a finalized upload.
      */
     Upload registerUpload(NewUpload insert) throws UploadIdTakenException;
 
-    /** Registers variant rows. Inserts only; a duplicate variant is an error and writes nothing. */
-    void registerVariants(Collection<NewVariant> variants);
+    /**
+     * Registers variant rows in the region of their upload. Inserts only; a duplicate variant is
+     * an error and writes nothing.
+     */
+    void registerVariants(String region, Collection<NewVariant> variants);
 
+    /** The one global upload lookup: finds the upload row by its primary key in any region. */
     Optional<Upload> findUpload(UploadId id);
 
     /**
@@ -43,24 +48,26 @@ public interface UploadRegistry {
      */
     Optional<UploadManifest> findManifest(UploadId id);
 
-    Optional<Variant> findVariant(UploadId uploadId, String transformationName);
+    /** Finds a named variant of the upload in the region. */
+    Optional<Variant> findVariant(String region, UploadId uploadId, String transformationName);
 
     /**
-     * Returns the variants of the upload, so a deletion can mark their assets before the rows go
-     * away. The upload's own asset is not among them: the caller has it from the upload row.
+     * Returns the variants of the upload in the region, so a deletion can mark their assets before
+     * the rows go away. The upload's own asset is not among them: the caller has it from the
+     * upload row.
      */
-    List<Variant> findVariants(UploadId uploadId);
+    List<Variant> findVariants(String region, UploadId uploadId);
 
     /**
-     * Deletes the variant rows of the upload.
+     * Deletes the variant rows of the upload in the region.
      * The caller orders this before {@link #deleteUpload}, because the variant rows reference the
      * upload row.
      */
-    void deleteVariants(UploadId uploadId);
+    void deleteVariants(String region, UploadId uploadId);
 
     /**
-     * Deletes the upload row. Assets are not deleted; their rows are the caller's to mark deleted,
-     * and their objects are deleted separately.
+     * Deletes the upload row by its global primary key. Assets are not deleted; their rows are the
+     * caller's to mark deleted, and their objects are deleted separately.
      */
     void deleteUpload(UploadId uploadId);
 }

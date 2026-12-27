@@ -11,6 +11,11 @@ The domain types are immutable (records or Lombok `@Value`) and `@NullMarked`: u
 asset, variant, and transformation spec, plus the worker command and result. No JPA entities, Minio
 argument classes, or Spring repositories.
 
+Asset identity is region-scoped: the asset key is `(region, assetId)` and the ports take the region
+(placements already carry it). `Upload` and `NewUpload` carry the upload's region; upload lookup by
+id is the one global lookup, while variant, metadata and cleanup operations are region-qualified.
+`AssetStore.registerAsset` takes the region from the new asset's placement.
+
 Object keys: the asset id is the key prefix, `.` becomes `_` in keys, and `ObjectPrefix.resolve` is
 the single key policy the API and the workers share.
 

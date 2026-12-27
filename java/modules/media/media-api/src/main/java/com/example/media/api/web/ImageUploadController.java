@@ -86,7 +86,7 @@ public class ImageUploadController {
                 file.getSize(),
                 file.getContentType());
         if (result.upload() != null) {
-            var version = assetStore.findAsset(result.upload().assetId())
+            var version = assetStore.findAsset(result.upload().region(), result.upload().assetId())
                     .map(com.example.media.contract.asset.Asset::version)
                     .orElseThrow(() -> new IllegalStateException(
                             "the asset of upload " + result.uploadId().value() + " is missing"));

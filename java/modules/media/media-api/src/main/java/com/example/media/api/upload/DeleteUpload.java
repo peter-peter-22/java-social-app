@@ -45,14 +45,14 @@ public class DeleteUpload {
                             "could not find upload with id: " + uploadId.value()));
             var assetIds = new ArrayList<AssetId>();
             assetIds.add(upload.assetId());
-            uploadRegistry.findVariants(upload.id()).forEach(variant -> assetIds.add(variant.assetId()));
+            uploadRegistry.findVariants(upload.region(), upload.id()).forEach(variant -> assetIds.add(variant.assetId()));
 
             // The variant rows reference the upload row, so they go first.
-            uploadRegistry.deleteVariants(upload.id());
+            uploadRegistry.deleteVariants(upload.region(), upload.id());
             uploadRegistry.deleteUpload(upload.id());
             // The asset rows stay until their objects are gone; the status marks them for cleanup.
             // Only a finalized (ready) asset can be deleted: anything else is an invariant break.
-            assetStore.setStatus(assetIds, AssetStatus.READY, AssetStatus.DELETED);
+            assetStore.setStatus(upload.region(), assetIds, AssetStatus.READY, AssetStatus.DELETED);
         });
     }
 }

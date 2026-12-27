@@ -22,6 +22,10 @@ dependencies {
 
     // The properties customizer that installs the shared JSON format mapper into Hibernate.
     implementation("org.springframework.boot:spring-boot-hibernate")
+
+    // The pre-migration database bootstrap hooks the Liquibase bean (SpringLiquibase) so the
+    // region bootstrap runs before the changelog is applied.
+    implementation("org.springframework.boot:spring-boot-starter-liquibase")
 }
 
 // The IDE sees the verification sources like the other custom suites (cockroach-db, object-storage).

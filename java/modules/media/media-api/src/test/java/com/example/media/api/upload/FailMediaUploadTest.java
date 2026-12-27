@@ -41,7 +41,7 @@ class FailMediaUploadTest {
 
     @Test
     void ignoresAJobWhoseUploadAlreadyExists() {
-        var upload = new Upload(UPLOAD_ID, AssetId.generate(),
+        var upload = new Upload(UPLOAD_ID, "eu-west", AssetId.generate(),
                 UploadVisibility.PUBLIC, Instant.now());
         when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
 

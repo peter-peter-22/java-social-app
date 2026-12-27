@@ -93,7 +93,9 @@ Failure policy (`upload-lifecycle.md` has the lifecycle rules): retry recoverabl
 ## Periodic asset cleanup
 
 `media-api` runs the asset cleanup on a Spring schedule (`AssetCleanup`, triggered by
-`AssetCleanupScheduler`, configured by `media.cleanup.*`). Two steps, both batched and idempotent:
+`AssetCleanupScheduler`, configured by `media.cleanup.*`). It runs per deployment region: the
+region-qualified asset queries carry `media.region`, so the scan reads only the local partition and
+the local status range. Two steps, both batched and idempotent:
 
 - Assets that stayed `FINALIZING` past `media.cleanup.finalizing-max-duration` are failed uploads (a
   crashed API, a lost async completion, a worker that never called back, a failed promotion). They
