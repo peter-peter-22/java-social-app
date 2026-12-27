@@ -1,0 +1,297 @@
+# Media cloud multi-region plan
+
+Status: planned, not built. Plans are a starting idea; the final code may work differently.
+Binding conventions discovered by this work belong in the root `java/AGENTS.md` when the change is committed.
+
+## Goal
+
+Make the media cloud multi-region:
+
+- CockroachDB: one multi-region media database, row-local upload data, globally unique upload identity.
+- MinIO: one MinIO site per region, a regional-only staging bucket and an asynchronously replicated permanent bucket.
+- Service boundary: regional media APIs/workers, region-agnostic upload permissions, region-scoped asset identity.
+
+Out of scope: surviving a whole region loss, CDN/edge routing, direct browser→MinIO delivery, multi-region social database, live streams.
+
+## Resolved decisions
+
+- **Asset identity is region-scoped, not globally unique.** Asset ids stay plain UUIDs. The asset key is
+  `(region, asset_id)`; the database enforces uniqueness per region, every FK/query includes the region, and
+  asset ids stay internal (never in URLs, never in the manifest). Two regions generating the same UUID create
+  two distinct assets whose objects live in different MinIO sites; no region-coded UUID bits are needed.
+  Invariant: no API, SQL constraint, or object path may address an asset by `asset_id` alone. Ports take the
+  region (or the asset/placement that carries it).
+- **Upload identity is one UUID: `upload_id`.** It is generated at upload permission issuance and used as the
+  permission claim, Hazelcast counter key, upload row primary key, receipt key, manifest id, webhook id, read
+  URL segment, and download-token binding. `upload_key`, `UploadKey` and `UploadPermissionId`/
+  `upload_permission_id` are removed.
+- **Permission re-issuance for the same upload identity is dropped** (not needed by the current social flow;
+  a receipt prevents it). If ever needed, the token can carry an `issuedAt` claim and the regional counter
+  keys on `(uploadId, issuedAt)` without a schema change.
+- **Upload finalization never pre-reads the upload row.** The single global operation is the upload-row
+  primary-key insert; a unique violation means an existing upload won (idempotent return). Tx1 asset rows are
+  already committed `FINALIZING`, so the loser's promoted objects are cleaned up by the existing cleanup.
+- **Ed25519 permissions keep the current issuance flow.** The media admin `/api/admin/upload-permission`
+  endpoint remains the issuer and holds the Ed25519 private key (issuer deployments need the private key;
+  every media-api has public verification keys with `kid` rotation). The token keeps a versioned claims
+  payload, signed with Ed25519 instead of HMAC. Social still requests issuance and stores the returned upload
+  id. Moving signing to social is an optional later split.
+- **Finalize flow:** no DB rows before finalization (Hazelcast + staging object only); tx1 registers assets
+  and metadata `FINALIZING`; server-side copy staging→media; tx2 moves assets to `READY` and inserts the
+  upload row + variants in one transaction; success/failure outcome webhook is sent after commit
+  (notification, not a publication gate).
+- **Worker wire shape changes are accepted.** `UploadKey`/`UploadPermissionId` disappear, `uploadId` appears,
+  and the original-file descriptor is added to `UploadJobContext` so the original asset can be registered at
+  finalization without pre-registration. Nothing is deployed, so update `media-json` mixins and shape tests
+  as a deliberate wire-format change; queue and DLQ names stay identical.
+- **Single-region mode uses the same schema and code** with one configured region (primary region only, no
+  peers, no replication).
+
+## Verification gates (step 1)
+
+1. CockroachDB v25.3.2 DDL shape: `CREATE TABLE ... LOCALITY REGIONAL BY ROW` with composite local
+   PK/FK/unique constraints; visible custom `region crdb_internal_region` column vs hidden `crdb_region`;
+   Hibernate `ddl-auto: validate` and repository queries with the region column; upload PK implicit unique
+   check behavior. Fallback: visible custom region column with read-only mapping or native queries in the
+   registry adapter.
+2. MinIO: server-side copy no-overwrite and missing-source failure; versioning, async per-bucket replication,
+   delete-marker replication, lifecycle configuration; replication target configuration with pinned `mc`/
+   admin API.
+3. Ed25519 token codec, key rotation (`kid` + previous public key), test signing in media end-to-end tests.
+4. Single-node/dev CockroachDB with `--locality=region=test` and a one-region multi-region database.
+
+## Target architecture
+
+- **Regions:** each deployment has one `media.region` identity used for CockroachDB locality, the local MinIO
+  site, the DB gateway assertion and asset placement. Each region runs its media API, workers, broker and
+  MinIO site. Permissions are region-agnostic; the accepting region owns the upload's rows and objects.
+- **Database:** one multi-region media database with `SURVIVE ZONE FAILURE`.
+  - `GLOBAL`: `named_transformations`, `transformation_versions`.
+  - `REGIONAL BY ROW`: `stored_asset`, metadata, `upload`, `variant`.
+  - `stored_asset` PK `(region, id)` (local unique).
+  - metadata PK `(region, asset_id)` + composite FK to `stored_asset(region, id)`.
+  - `upload` PK `(id)` — the **only global uniqueness check** (one cross-region coordination per finalized
+    upload); `(region, asset_id)` local unique + composite FK; no `upload_key`, no `upload_permission_id`.
+  - `variant` PK `(region, upload_id, named_transformation_id)`, local unique `(region, asset_id)`,
+    composite FKs to `upload`/`stored_asset`.
+  - All child queries filter on region; cleanup runs per region.
+- **Object storage:** separate `staging` bucket per site (unreplicated, lifecycle expiry, abort multipart) and
+  `media` bucket per site (versioned, async per-bucket replication to peers, delete-marker replication). No
+  object tags or lifetimes in the application.
+- **Permissions:** Ed25519-signed stateless capability carrying `uploadId`, constraints, expiry, max uses,
+  visibility, webhook flag. Regional Hazelcast counter keyed by `uploadId` (accepted trade-off). No DB
+  operations before finalization.
+- **Finalization:** tx1 registers kept assets and metadata `FINALIZING` in the local region → server-side
+  copy kept objects staging→media (copy failure is the existence check) → tx2 `FINALIZING→READY` + insert
+  upload row (global PK) + variants (local) → post-commit outcome notification. Duplicate completion catches
+  the upload-PK violation and returns the existing upload.
+
+## Step 1 — Certification spikes (no production behavior change)
+
+Goal: prove the technical assumptions on the pinned images before application changes.
+
+Work:
+
+- Extend CockroachDB verification probes / add a media-registry multi-region verification suite (real
+  migrations on a 3-region cluster and a one-region database):
+  - RBR tables with composite `(region, ...)` PKs/uniques/FKs created in `CREATE TABLE`; `EXPLAIN INSERT`
+    shows zero constraint checks on asset/metadata/variant indexes and exactly one on the upload PK;
+    cross-region duplicate upload id rejected with `23505`; local duplicate asset id rejected; FK cascade.
+  - Hibernate `ddl-auto: validate` and repository CRUD with the region column (visible custom column vs
+    hidden `crdb_region`).
+  - Single-node CockroachDB with `--locality=region=test`, `SET PRIMARY REGION`, one-region setup.
+- MinIO two-site spike: staging vs media bucket, versioning, async bucket replication both ways, delete
+  markers, catch-up, server-side copy overwrite/missing-source, lifecycle config, `mc`/admin tooling and
+  pinned image.
+- Ed25519 token codec spike: claim encode/verify, key rotation (`kid`, previous key), clock skew, test
+  signing.
+
+Independent verification:
+
+- `:cockroach-db:serviceVerificationTest` plus the new media-registry verification suite (recorded results,
+  measured insert/read plans).
+- A minimal two-site MinIO verification test (or the existing planned suite updated to bucket replication).
+- Token codec unit tests.
+- Acceptance: each assumption is demonstrated or the documented fallback is chosen before step 2.
+
+## Step 2 — Single upload identity, Ed25519 permissions
+
+Goal: remove upload keys and separate permission ids everywhere; make `uploadId` the one identity; move
+permission signing to Ed25519.
+
+Work:
+
+- Contracts/JSON: remove `UploadKey`, `UploadPermissionId`; `UploadId` is the single identity in `Upload`,
+  `NewUpload`, `UploadPermission`, token claims, `UploadManifest`, outcome webhook, upload responses,
+  read/status/delete/admin paths and request DTOs; update `media-json` mixins/shape tests. Define the final
+  `UploadJobContext` shape (`uploadId`, `originalAssetId`, original-file descriptor, transformation names,
+  visibility, webhook flag).
+- Media security: Ed25519 signing/verification service and properties (issuer private key where issuance is
+  enabled, public keys + previous on all verifiers, `kid` rotation); remove HMAC secret config and
+  `UploadPermissionId`; generate `uploadId` at permission issuance (UUIDv4); permission-less mode generates it
+  at upload start; Hazelcast counter keyed by `uploadId`; issuer endpoint request has no `uploadKey`, response
+  returns `uploadId`.
+- Media registry/app: upload row PK uses the job `uploadId`; translate PK unique violation to the idempotent
+  existing-upload path (no pre-read); remove permission column/type; download token format binds `uploadId`
+  only (drop upload-key canonical field; bump token version); update admin/read controllers, exception types,
+  OpenAPI.
+- Social: `RequestUploadPermission` stores `uploadId`; collapse `upload_receipt.media_permission_id`/
+  `upload_key` to one `upload_id uuid unique`; `media_attachment`, `post_attachment`, profile columns and
+  contracts use upload id UUID; manifest confirmation compares `uploadId`; webhook/status/delete use upload
+  id; regenerate OpenAPI and the TypeScript client; update `media-client`/`social-client` (remove
+  `createUploadPermission`, `uploadKey` fields/paths).
+- Rewrite media migrations for the identity changes (project not deployed; keep the schema single-region for
+  this step; final locality rewrite in step 4).
+
+Independent verification:
+
+- `:media-contract:test`, `:media-json:test`, `:media-api:test`, `:social-api:test`, `:media-client:test`,
+  `:social-client:test`, `:media-registry` tests.
+- OpenAPI generation/verification for media and social; TypeScript client generation check.
+- Token tests: Ed25519 signature, wrong/unknown `kid`, rotation overlap, expiry/clock skew, claims (no upload
+  key/permission id); permission-less path.
+- Single-region `:media-api:integrationTest` (adapt `EndToEndTest` to sign test tokens with the configured key)
+  and `:social-api:integrationTest`; verify duplicate finalize is idempotent through the PK violation path,
+  upload id travels end-to-end (receipt → token → upload → manifest → webhook), and no
+  `UploadKey`/permission-id references remain in API/contracts.
+
+## Step 3 — Staging bucket, no pre-registration, promotion, finalize rewrite
+
+Goal: remove tag-based lifetimes, eliminate DB writes before finalization, and separate temporary objects from
+permanent ones.
+
+Work:
+
+- Contracts/ports: remove `ObjectLifetime`/`ObjectTag`; `ObjectStore` exposes `stagingPlacement()` and
+  `homePlacement()`, takes refs without lifetime, and adds `promote(List<ObjectMove>)` (server-side staging→
+  media copy, missing source fails, no-overwrite guard, best-effort staging delete).
+- MinIO adapter/reconciliation: `staging` bucket with expire-all + abort-multipart lifecycle, `media` bucket
+  with versioning (replication wiring is step 5); no tag writes; local-only reconciliation; properties
+  (`staging`/`media` bucket names, expiry days, home region).
+- Workers: write results to the staging placement; fresh result asset ids per execution remain; no DB.
+- Media API:
+  - `UploadPreparation`: no asset row; reserves original asset id, writes original to staging; builds the
+    original-file descriptor carried in the job context.
+  - Tx1 registers kept assets + metadata `FINALIZING` in the local/single region; promote kept objects; tx2
+    marks assets `READY` and inserts upload row + variants; success webhook after commit; failure paths
+    unchanged (staging expires; tx1 rows cleaned up).
+  - Remove pre-finalize `findUpload`; catch upload PK unique violation and return existing upload.
+  - `AssetCleanup` deletes media-bucket objects only; staging lifecycle covers unregistered objects.
+- Tests/fixtures: updated `MinioObjectStoreIT` (staging/media, promote, no tags), worker-core fakes, media-api
+  unit tests and end-to-end journeys.
+
+Independent verification:
+
+- `:object-storage:test` (new port contract IT), `:media-worker-core:test`, worker tests.
+- `:media-api:test`: upload start has no DB calls; tx1/promotion/tx2 ordering; promotion failure leaves
+  `FINALIZING` rows and cleanup deletes them; duplicate finalize idempotent; staging collision triggers fresh
+  id.
+- `:media-api:integrationTest` single-region: image/video/raw blocking/async, failure cleanup, promotion,
+  read paths; assert staging objects never have tags, staging lifecycle is configured, nothing is registered
+  before finalization, and a completed upload exists only in the media bucket.
+
+## Step 4 — Multi-region DB schema, region-scoped asset identity, bootstrap
+
+Goal: make the database genuinely multi-region with exactly one global coordination per upload.
+
+Work:
+
+- Final squashed media migrations: database regions bootstrap (`SET PRIMARY REGION`/`ADD REGION`/`SURVIVE
+  ZONE FAILURE`, single-region compatible) run before Liquibase; `GLOBAL` transformations; `RBR`
+  assets/metadata/upload/variant with the key/FK layout from the target architecture; region column choice
+  from step 1; `region` included in every local PK/unique/FK; upload PK remains the single global unique;
+  cleanup index per region; optional metadata flattening is not required.
+- Startup: `media.region` config, DB URL to local region nodes, `gateway_region()` assertion, region
+  list/primary configuration; dedicated media database (or documented shared-dev arrangement); dev compose and
+  `CockroachIntegrationTest`/fixtures updated with locality; social test fixture compatibility.
+- Registry/ports: region-qualified `AssetStore`/`UploadRegistry` operations (asset key includes region;
+  variant/metadata queries include region; upload lookup by id is the one global lookup); per-region cleanup
+  query; batch finalize inserts; Hibernate mapping/native queries as chosen in step 1; update exporters/tests.
+
+Independent verification:
+
+- `:cockroach-db:serviceVerificationTest` unchanged green.
+- New media multi-region verification suite on 3 regions with the real migrations: localities, `EXPLAIN
+  INSERT` shows 0 global constraint checks for asset/metadata/variant inserts and 1 for upload; cross-region
+  duplicate upload rejected; region homing via gateway; composite FK/CASCADE; zone failure behavior;
+  one-region bootstrap; Hibernate validate.
+- `:media-registry:test`/integration and `:media-api:test`; single-region `:media-api:integrationTest` remains
+  green.
+- Query-plan assertions: child lookups with region seek the local partition; cleanup scans only local status
+  range.
+
+## Step 5 — Multi-region MinIO and regional configuration
+
+Goal: replicate permanent objects across regions while keeping staging regional.
+
+Work:
+
+- `MinioProperties` region list with per-site endpoints/credentials; `homeRegion`; staging bucket never
+  replicated; media bucket versioned + async per-bucket replication to every peer (delete-marker replication
+  enabled); staging lifecycle; replication targets/rules configured via the pinned admin tooling/bootstrap
+  (documented, idempotent); reconciliation applies bucket settings only to the local site; region config
+  validation.
+- Deployment docs/config for one media deployment per region; workers/queues regional; single-region default
+  stays unchanged.
+
+Independent verification:
+
+- `:object-storage:serviceVerificationTest` two-site: bidirectional `media` replication (content, content type,
+  versions, deletes, catch-up after peer restart), `staging` absent at the peer, lifecycle configuration on
+  staging, copy/promote behavior.
+- Config validation tests; existing single-region `:media-api:integrationTest` still green.
+
+## Step 6 — Abuse resistance and operational hardening
+
+Goal: make the cloud resilient to resource abuse and operational failure using standard controls.
+
+Work:
+
+- Upload intake: explicit Spring multipart limits; streaming byte cap with actual-byte verification (reject
+  lying `Content-Length`/declared size); content/magic sniffing against declared extension/content type;
+  format bounds (image pixels, video duration/streams/segments, output count, output bytes); request timeouts.
+- Workers: non-root, read-only FS/no network, CPU/memory/time limits, bounded concurrency, queue backpressure,
+  max retries/DLQ; keep libvips/ffmpeg patched; optional malware scan/EXIF strip documented.
+- Abuse controls: social issuance quotas/rate limits per user/purpose; media upload endpoint rate limiting at
+  gateway/filter; concurrent upload/permission-use bounds; staging TTL/abort multipart; unused receipt
+  cleanup; redact tokens/logs.
+- Security/ops: private buckets, least-privilege per-region credentials, TLS, encryption at rest; DB
+  TLS/least-privilege users; admin endpoint network restriction and secret rotation (optional mTLS/service
+  tokens); webhook post-commit delivery + social reconciliation on confirmation; download token TTL/private
+  cache; DB backups/PITR with restore drill; replication-lag monitoring and alerts; deletion
+  propagation/version retention policy.
+
+Independent verification:
+
+- Automated tests: oversize/lying-length stream rejected; wrong magic bytes rejected; dimension/duration/
+  segment/output limits; worker timeout/concurrency/backpressure; quota/rate-limit rejection; webhook
+  idempotency/retry and confirmation reconciliation; config validation (limits, keys, credentials).
+- Documented restore/DR drill and replication-lag check scripts/runbook executed; audit-log redaction test
+  (no `e/s/k`, tokens, keys in logs).
+
+## Step 7 — Documentation, diagrams, and final acceptance
+
+Work:
+
+- Update root/module `AGENTS.md` conventions (region identity, `(region, asset)` identity, one global upload-id
+  check, staging/media bucket rules, Ed25519 key roles, no DB before finalization); `upload-lifecycle.md`,
+  `problems.md`, `rabbitmq.md`, `deployment/AGENTS.md`; `upload-sequence.puml` and `archimate.puml`; planning
+  doc and roadmap; OpenAPI/TS regeneration if anything drifted.
+- Final acceptance test/matrix: single-region and a two-region scenario (upload in each region, permission
+  replay across regions yields one upload row, staging not replicated, media replication, reads, cleanup,
+  backup/restore check).
+
+Independent verification:
+
+- Documentation/OpenAPI drift checks pass; all unit/integration/end-to-end suites pass; multi-region
+  CockroachDB and MinIO service-verification suites pass; final acceptance matrix recorded (what was run,
+  pinned image versions, results).
+
+Each step has its own suite and acceptance criteria; steps 2–5 are developed in sequence with the previous
+step's suites remaining green, and steps 1 and 5/6 verification tasks run independently of the normal fast test
+path.
+
+
+
+
+
