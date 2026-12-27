@@ -24,6 +24,8 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
 
 - [ ] Extend and validate the HLS documentation after further tests were made. (deferred until the live streams work)
 
+- [ ] Reconsider the per type upload quota. It seems like needless complexity.
+
 - The CDN caching and other details are deferred until a test build can be deployed on a real server provider and the CDN service is chosen. The nginx edge stays legacy (frozen, untested) until then. The download tokens already carry everything a future edge needs: a versioned path per file plus a stateless `e,s,k` signature bound to the upload id.
 
 # Verify the behavior of the used services
