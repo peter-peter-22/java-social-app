@@ -110,6 +110,24 @@ Cleanup deletes media-bucket objects only: staging objects of failed uploads are
 and expire through the staging bucket lifecycle (incomplete multipart uploads through the
 server-global `api` stale-upload settings).
 
+## Regions and object storage
+
+- One deployment runs per region: each has its own media API, image/video workers, RabbitMQ broker
+  and MinIO site. The deployment identity is one region name: `media.region` (CockroachDB locality,
+  gateway assertion, asset/upload placement) equals `minio.home-region`, and
+  `media.database.regions` names exactly the configured MinIO sites. `RegionalConfigurationValidator`
+  fails startup on a mismatch; `MinioProperties` validates the site list, endpoints and credentials,
+  and rejects duplicate or unknown names.
+- `staging` is regional and never replicated; its expire-all lifecycle is configured locally.
+  `media` is versioned and asynchronously replicated to every peer site
+  (`delete,delete-marker,existing-objects`). Application reconciliation configures only the local
+  site's buckets; the deployment bootstrap `deployment/configure-minio-replication.bash` (pinned
+  `pgsty/mc`) configures the per-bucket peer rules idempotently. Single-region deployments have one
+  site, no peers and no replication bootstrap; the dev compose stack stays single-region.
+- Workers and queues are regional: each deployment publishes to/subscribes from its own broker and
+  calls its own workers through `media.worker.base-url` / `media.video-worker.base-url`. Queue and
+  routing-key names are unchanged.
+
 The status moves are guarded (`AssetStore.setStatus(ids, expected, target)`): a transition applies
 only to assets that are still in the expected status. `CompleteMediaUpload` moves `FINALIZING -> READY`
 inside its finalize transaction, so it cannot resurrect an asset the cleanup already deleted, and

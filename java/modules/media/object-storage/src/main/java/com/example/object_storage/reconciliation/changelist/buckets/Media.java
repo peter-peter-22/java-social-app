@@ -11,8 +11,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * The regional media bucket: the permanent objects of finalized assets. It is versioned so
- * promotion writes a new version and the regional replication (wired in step 5 of the media plan)
- * can replicate versions and delete markers.
+ * promotion writes a new version and the per-bucket replication to every peer site (configured by
+ * the deployment bootstrap {@code configure-minio-replication.bash}) replicates versions and
+ * delete markers.
  */
 @Component
 @RequiredArgsConstructor

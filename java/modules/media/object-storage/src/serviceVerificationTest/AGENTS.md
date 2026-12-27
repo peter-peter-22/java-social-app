@@ -11,7 +11,7 @@ cd java
 ./gradlew :object-storage:serviceVerificationTest
 ```
 
-It needs a Docker daemon, takes about 20 seconds, never runs in `check`, and is always out of date.
+It needs a Docker daemon, takes about 30 seconds, never runs in `check`, and is always out of date.
 The development Compose stack does not need to be stopped.
 
 ## What it certifies
@@ -19,8 +19,9 @@ The development Compose stack does not need to be stopped.
 Two fresh, independent sites (`minio-a`, `minio-b`) on one Docker network, **not** site replication:
 
 1. Bucket creation is not propagated to the peer; `media` must be versioned on both sites before
-   `mc replicate add` succeeds; the two-way `media` rule is applied with
-   `--replicate delete,delete-marker,existing-objects`; `staging` has no rule.
+   `mc replicate add` succeeds; the two-way `media` rules are applied through the production
+   deployment bootstrap (`configure-minio-replication.bash`, run in the pinned mc image) and a
+   repeated regional bootstrap updates the existing rule idempotently; `staging` has no rule.
 2. Staging is regional and unversioned: a staged object never appears at peer staging or in either
    `media` bucket.
 3. Staging lifecycle: expiration round-trips and stays local; `AbortIncompleteMultipartUpload` and
@@ -54,8 +55,16 @@ Two fresh, independent sites (`minio-a`, `minio-b`) on one Docker network, **not
   host ports.
 - Bucket replication is per bucket, not site replication: each site creates its own `media` and
   `staging`; only `media` gets a replication rule. Do not configure `mc admin replicate`.
-- Enable versioning on both the replication source and target before `mc replicate add`; both
+- The suite applies replication rules through the production deployment bootstrap script
+  (`modules/media/deployment/configure-minio-replication.bash`) mounted into the pinned mc image;
+  this certifies the script (including rerun idempotency) against the real two-site cluster. The
+  script is resolved from the Gradle working directory (`../deployment/` or the repository path); do
+  not replace the production bootstrap with inline `mc replicate add` commands in the suite.
+  Enable versioning on both the replication source and target before `mc replicate add`; both
   failures are probed. Wait for bucket existence (S3 check) after `mc mb` before enabling versioning.
+- The pinned mc image has no `grep` or `jq`: scripts running in it must avoid both. `mc replicate
+  add` accepts `--id` and `--priority`; a repeated add with the same priority fails, so idempotency
+  checks for the deterministic rule id and uses `mc replicate update` for the existing rule.
 - Administration runs through one-shot `pgsty/mc` containers with `MC_HOST_siteA` /
   `MC_HOST_siteB` environment variables (no persistent alias state). Treat non-zero `mc` exit codes
   as setup failures and include stdout, stderr and server logs.
@@ -94,6 +103,7 @@ Three consecutive green runs, about 20 seconds each (one run with the fast test 
 | Does staging `PutObject` refuse replacement? | **Yes on this image**: `PutObjectArgs` (stream) and `UploadObjectArgs` (file), both with `extraHeaders(If-None-Match: *)`, fail a second write to an existing staging key with `PreconditionFailed` and leave the original object untouched. Verified for single-part and for the >5 MiB multipart path (6 MiB test payload). |
 | Catch-up after restart? | Kill B, write new/update at A, restart the same container: outage object and update appear at B and a reverse write reaches A. Observed about 1 second after restart on local Docker (a manual mc poll observed ~16 seconds); only bounded polling is asserted (`CATCHUP_TIMEOUT=180s`). |
 | Replication health surface? | `mc replicate status --json` exposes `remoteTargets[].isOnline`; on a freshly restarted site `lastOnline` can still be zero, so use it as a diagnostic and prove health with actual object propagation. `mc replicate backlog` needs a TTY and is not used. `mc replicate ls/export --json` exposes the rule flags. |
+| Is the deployment bootstrap idempotent? | Yes: `configure-minio-replication.bash` adds a rule with deterministic id `replicate-<peer>` on the first run; a rerun detects the id in `mc replicate ls --json` and uses `mc replicate update`, keeping one rule and the same priority/flags. The pinned mc image contains neither `grep` nor `jq`; the script uses bash pattern matching and alias setup in a temporary config directory. |
 
 ## References
 
@@ -101,6 +111,13 @@ Three consecutive green runs, about 20 seconds each (one run with the fast test 
 - Lifecycle settings / incomplete uploads: https://silo.pgsty.com/reference/minio-server/settings/ilm/
 - CopyObject destination conditions (PR #370, first in 20261216): https://github.com/pgsty/silo/pull/370
 - S3 API compatibility: https://silo.pgsty.com/reference/s3-api-compatibility/
+
+### Media replication bootstrap in the certificate
+- The two-site suite applies the media replication rules through the production deployment bootstrap
+  script `modules/media/deployment/configure-minio-replication.bash` mounted into the pinned mc
+  image. It checks the applied two-way rules through `mc replicate ls`, keeps the script's exact
+  flags `delete,delete-marker,existing-objects`, and asserts a repeated regional bootstrap takes the
+  update path instead of adding a rule with a duplicate priority.
 
 ## Out of scope
 

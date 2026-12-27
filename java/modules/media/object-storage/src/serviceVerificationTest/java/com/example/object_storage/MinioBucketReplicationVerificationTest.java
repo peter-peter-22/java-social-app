@@ -183,14 +183,17 @@ class MinioBucketReplicationVerificationTest {
             assertThat(versioningStatus(siteB, staging))
                     .isNotEqualTo(io.minio.messages.VersioningConfiguration.Status.ENABLED);
 
-            cluster.mcOrFail("add site A -> site B media replication rule",
-                    "replicate", "add", aliasPath(siteA, media),
-                    "--remote-bucket", cluster.remoteBucketUrl(siteB, media),
-                    "--replicate", REPLICATE_FLAGS);
-            cluster.mcOrFail("add site B -> site A media replication rule",
-                    "replicate", "add", aliasPath(siteB, media),
-                    "--remote-bucket", cluster.remoteBucketUrl(siteA, media),
-                    "--replicate", REPLICATE_FLAGS);
+            // The two-way rules are applied by the production deployment bootstrap script
+            // (configure-minio-replication.bash), not by ad-hoc mc commands in the test.
+            McResult siteABootstrap = cluster.runReplicationBootstrap(siteA);
+            assertThat(siteABootstrap.succeeded()).as(siteABootstrap.describe()).isTrue();
+            McResult siteBBootstrap = cluster.runReplicationBootstrap(siteB);
+            assertThat(siteBBootstrap.succeeded()).as(siteBBootstrap.describe()).isTrue();
+            // Idempotency: a repeated regional bootstrap updates its existing rule instead of adding
+            // a duplicate with a colliding priority.
+            McResult repeatedBootstrap = cluster.runReplicationBootstrap(siteA);
+            assertThat(repeatedBootstrap.succeeded()).as(repeatedBootstrap.describe()).isTrue();
+            assertThat(repeatedBootstrap.output()).contains("Updating media replication rule");
             assertReplicationRule(siteA, media);
             assertReplicationRule(siteB, media);
 

@@ -2,9 +2,12 @@ package com.example.object_storage;
 
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.async.ResultCallback;
+import com.github.dockerjava.api.model.AccessMode;
+import com.github.dockerjava.api.model.Bind;
 import com.github.dockerjava.api.model.ExposedPort;
 import com.github.dockerjava.api.model.Frame;
 import com.github.dockerjava.api.model.StreamType;
+import com.github.dockerjava.api.model.Volume;
 import io.minio.BucketExistsArgs;
 import io.minio.CopyObjectArgs;
 import io.minio.CopySource;
@@ -29,6 +32,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.ZonedDateTime;
@@ -390,6 +394,79 @@ final class MinioReplicationCluster implements AutoCloseable {
                 // Best effort: the fixture close removes whatever is left.
             }
         }
+    }
+
+    /**
+     * Runs the production deployment bootstrap script ({@code configure-minio-replication.bash})
+     * inside the pinned mc image, on the deployment network. The environment follows the Spring
+     * {@code minio.*} variables, so the suite certifies the script that production deployments run.
+     */
+    McResult runReplicationBootstrap(Site homeSite) {
+        Path script = bootstrapScript();
+        String homeRegion = homeSite == siteA ? "region-a" : "region-b";
+        Map<String, String> environment = new java.util.LinkedHashMap<>();
+        environment.put("MINIO_HOME_REGION", homeRegion);
+        environment.put("MINIO_MEDIA_BUCKET_NAME", mediaBucket);
+        environment.put("MINIO_REGIONS_0_NAME", "region-a");
+        environment.put("MINIO_REGIONS_0_ENDPOINT", siteA.internalEndpoint());
+        environment.put("MINIO_REGIONS_0_ACCESS_KEY", ACCESS_KEY);
+        environment.put("MINIO_REGIONS_0_SECRET_KEY", SECRET_KEY);
+        environment.put("MINIO_REGIONS_1_NAME", "region-b");
+        environment.put("MINIO_REGIONS_1_ENDPOINT", siteB.internalEndpoint());
+        environment.put("MINIO_REGIONS_1_ACCESS_KEY", ACCESS_KEY);
+        environment.put("MINIO_REGIONS_1_SECRET_KEY", SECRET_KEY);
+        environment.put("MC_DISABLE_PAGER", "true");
+
+        DockerClient docker = docker();
+        String containerId = docker.createContainerCmd(MC_IMAGE)
+                .withNetworkMode(network.getId())
+                .withEntrypoint("/usr/bin/bash")
+                .withCmd("/configure-minio-replication.bash")
+                .withEnv(environment.entrySet().stream()
+                        .map(entry -> entry.getKey() + "=" + entry.getValue())
+                        .toList())
+                .withBinds(new Bind(script.toString(), new Volume("/configure-minio-replication.bash"), AccessMode.ro))
+                .withAttachStdout(true)
+                .withAttachStderr(true)
+                .withTty(false)
+                .exec()
+                .getId();
+        oneShotContainers.add(containerId);
+        try {
+            docker.startContainerCmd(containerId).exec();
+            Integer exitCode = docker.waitContainerCmd(containerId).start()
+                    .awaitStatusCode(MC_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            Logs logs = readLogs(docker, containerId);
+            if (exitCode == null) {
+                docker.killContainerCmd(containerId).exec();
+                throw new IllegalStateException("replication bootstrap timed out after "
+                        + MC_TIMEOUT.toSeconds() + "s for " + homeRegion
+                        + "\n--- stdout ---\n" + logs.stdout().strip()
+                        + "\n--- stderr ---\n" + logs.stderr().strip());
+            }
+            return new McResult(List.of("configure-minio-replication.bash", homeRegion),
+                    exitCode, logs.stdout(), logs.stderr());
+        } finally {
+            oneShotContainers.remove(containerId);
+            try {
+                docker.removeContainerCmd(containerId).withForce(true).exec();
+            } catch (RuntimeException ignored) {
+                // Best effort: the fixture close removes whatever is left.
+            }
+        }
+    }
+
+    private static Path bootstrapScript() {
+        Path home = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
+        List<Path> candidates = List.of(
+                home.resolve("../deployment/configure-minio-replication.bash").normalize(),
+                home.resolve("modules/media/deployment/configure-minio-replication.bash").normalize(),
+                home.resolve("java/modules/media/deployment/configure-minio-replication.bash").normalize());
+        return candidates.stream()
+                .filter(Files::isRegularFile)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "configure-minio-replication.bash not found in " + candidates));
     }
 
     McResult mcOrFail(String what, String... args) {

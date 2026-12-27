@@ -41,10 +41,12 @@ server:
 # The blocking image worker the API calls over HTTP.
 media:
   # The deployment's region identity: CockroachDB locality, the gateway_region() assertion of the
-  # database bootstrap, and the home region of this deployment's assets. The database region list
+  # database bootstrap, and the home region of this deployment's assets. It must equal
+  # minio.home-region and media.database.regions must match the configured MinIO regions
+  # (RegionalConfigurationValidator fails startup on a mismatch). The database region list
   # includes the primary region; the defaults make a single-region deployment (test) need no
-  # extra configuration. Multi-region deployments set MEDIA_REGION, MEDIA_DATABASE_PRIMARY_REGION
-  # and a comma-separated MEDIA_DATABASE_REGIONS.
+  # extra configuration. Multi-region deployments set MEDIA_REGION, MINIO_HOME_REGION,
+  # MINIO_REGIONS_0..N_* and MEDIA_DATABASE_PRIMARY_REGION / comma-separated MEDIA_DATABASE_REGIONS.
   region: ${MEDIA_REGION:test}
   database:
     primary-region: ${MEDIA_DATABASE_PRIMARY_REGION:${MEDIA_REGION:test}}

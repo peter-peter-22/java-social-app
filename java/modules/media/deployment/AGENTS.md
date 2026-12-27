@@ -27,8 +27,45 @@ Starting the media API in addition makes the whole network work together, making
   `MEDIA_DATABASE_REGIONS`, and connect each regional deployment to its own locality node.
 
 ## Object storage buckets
-- `minio-defaults.yaml` names the regional `staging` bucket (temporary upload/worker objects, expire-all lifecycle, unversioned) and the versioned `media` bucket (permanent objects of finalized assets). The workers receive the same names through `MINIO_STAGING_BUCKET_NAME`, `MINIO_STAGING_EXPIRATION_DAYS`, and `MINIO_MEDIA_BUCKET_NAME`.
-- Reconciliation runs only against the local region's site; the compose `minio` service sets the server-global `MINIO_API_STALE_UPLOADS_EXPIRY`/`MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL` settings because the pinned image drops `AbortIncompleteMultipartUpload` from bucket lifecycle rules.
+- `minio-defaults.yaml` names the regional `staging` bucket (temporary upload/worker objects, expire-all lifecycle, unversioned, never replicated) and the versioned `media` bucket (permanent objects of finalized assets). The workers receive the same names through `MINIO_STAGING_BUCKET_NAME`, `MINIO_STAGING_EXPIRATION_DAYS`, and `MINIO_MEDIA_BUCKET_NAME`.
+- Reconciliation runs only against the local region's site: it creates the local staging/media buckets, the staging expire-all lifecycle, and media versioning. The compose `minio` service sets the server-global `MINIO_API_STALE_UPLOADS_EXPIRY`/`MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL` settings because the pinned image drops `AbortIncompleteMultipartUpload` from bucket lifecycle rules.
+- `MinioProperties` validates the site topology: non-empty unique `minio.regions`, per-site http(s) endpoint + credentials, and `minio.home-region` present in the list. In `media-api`, `RegionalConfigurationValidator` additionally fails startup unless `media.region` equals `minio.home-region` and `media.database.regions` names exactly the configured MinIO sites.
+
+## Multi-region deployment
+
+One media deployment runs per region. Each deployment has its own `media-api`, `image-worker`/`video-worker`, RabbitMQ broker/queues, CockroachDB node connection, and local MinIO site. The queue and routing-key names are unchanged: they stay regional because each region has its own broker and worker pair, and the regional API points `MEDIA_WORKER_BASE_URL`/`MEDIA_VIDEO_WORKER_BASE_URL` at its own workers. The single-region compose stack above is unchanged and uses only region `test`.
+
+Every regional deployment configures the same region list, with per-site endpoints/credentials reachable from that region:
+
+| Setting | Value for a deployment in region X |
+| --- | --- |
+| `MEDIA_REGION`, `MINIO_HOME_REGION` | `X` (the deployment's identity; they must match) |
+| `MEDIA_DATABASE_PRIMARY_REGION` | the database's primary region |
+| `MEDIA_DATABASE_REGIONS` | comma-separated list of every database region |
+| `MINIO_REGIONS_0..N_NAME` | every region name, matching `MEDIA_DATABASE_REGIONS` exactly |
+| `MINIO_REGIONS_0..N_ENDPOINT` | that region's S3 endpoint reachable from this deployment |
+| `MINIO_REGIONS_0..N_ACCESS_KEY` / `_SECRET_KEY` | that region's per-site credentials |
+
+### Media replication bootstrap
+
+Only the `media` bucket is replicated; `staging` stays regional and receives no rule. After each region's `media-api` reconciliation has created its local buckets (media versioning enabled on every site; `MINIO_RECONCILIATION_ENABLED=true` on one startup per region), run the idempotent bootstrap once per region with the pinned `pgsty/mc` image on the deployment network:
+
+```bash
+docker run --rm --entrypoint /usr/bin/bash --network <deployment-network> \
+  -v "$PWD/configure-minio-replication.bash:/configure-minio-replication.bash:ro" \
+  -e MINIO_HOME_REGION=region-a \
+  -e MINIO_MEDIA_BUCKET_NAME=media \
+  -e MINIO_REGIONS_0_NAME=region-a -e MINIO_REGIONS_0_ENDPOINT=http://minio-a:9000 \
+  -e MINIO_REGIONS_0_ACCESS_KEY=... -e MINIO_REGIONS_0_SECRET_KEY=... \
+  -e MINIO_REGIONS_1_NAME=region-b -e MINIO_REGIONS_1_ENDPOINT=http://minio-b:9000 \
+  -e MINIO_REGIONS_1_ACCESS_KEY=... -e MINIO_REGIONS_1_SECRET_KEY=... \
+  docker.io/pgsty/mc:RELEASE.2026-11-12T00-00-00Z /configure-minio-replication.bash
+```
+
+- The script reads the same `MINIO_*` variables as the app configuration. For every peer it ensures one asynchronous rule from the local `media` bucket to the peer's `media` bucket with `delete,delete-marker,existing-objects`; delete-marker replication is enabled.
+- Re-running is idempotent: each peer has a deterministic rule id (`replicate-<region>`) and priority, and an existing rule is updated (same flags, remote endpoint/credentials) instead of duplicated. Run it for every region to get bidirectional replication; a single-region configuration is a no-op.
+- The pinned mc image has no `jq` or `grep`; the script uses bash JSON matching and stores aliases in a temporary config directory, so no credentials persist in the deployment.
+- Rules are per bucket, not site replication: never use `mc admin replicate`. Replication behavior and the measured limits of the pinned image are certified by `:object-storage:serviceVerificationTest` (`../object-storage/src/serviceVerificationTest/AGENTS.md`).
 
 ## Tests
 - `./gradlew :media-api:integrationTest` (from the Gradle root) runs the end-to-end test: it builds both worker jars and this directory's dev image, boots this compose file with Testcontainers, and drives the API through the `media-client` module over HTTP only (the API boots in-process in the test; the edge is gone, so there are no CDN journeys).
