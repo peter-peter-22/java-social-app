@@ -1,6 +1,6 @@
 # Media cloud multi-region plan
 
-Status: planned, not built. Plans are a starting idea; the final code may work differently.
+Status: steps 1–5 implemented; step 6 upload-intake and worker-hardening portions implemented, with the remaining abuse/security controls and production-runtime hardening marked deferred; step 7 planned.
 Binding conventions discovered by this work belong in the root `java/AGENTS.md` when the change is committed.
 
 ## Goal
@@ -105,9 +105,11 @@ Out of scope: surviving a whole region loss, CDN/edge routing, direct browser→
   - `variant` PK `(region, upload_id, named_transformation_id)`, local unique `(region, asset_id)`,
     composite FKs to `upload`/`stored_asset`.
   - All child queries filter on region; cleanup runs per region.
-- **Object storage:** separate `staging` bucket per site (unreplicated, lifecycle expiry, abort multipart) and
-  `media` bucket per site (versioned, async per-bucket replication to peers, delete-marker replication). No
-  object tags or lifetimes in the application.
+- **Object storage:** separate `staging` bucket per site (unreplicated, expire-all lifecycle; incomplete
+  multipart uploads use the server-global stale-upload settings because the pinned image has no
+  `AbortIncompleteMultipartUpload` lifecycle action) and a `media` bucket per site (versioned, async
+  per-bucket replication to peers, delete-marker replication). No object tags or lifetimes in the
+  application.
 - **Permissions:** Ed25519-signed stateless capability carrying `uploadId`, constraints, expiry, max uses,
   visibility, webhook flag. Regional Hazelcast counter keyed by `uploadId` (accepted trade-off). No DB
   operations before finalization.
@@ -280,50 +282,64 @@ Independent verification:
 
 ## Step 6 — Abuse resistance and operational hardening
 
+Status: the upload-intake and worker-hardening parts are implemented; the abuse controls, security/ops
+work, and production-runtime hardening are still planned/deferred.
+
 Goal: make the cloud resilient to resource abuse and operational failure using standard controls.
 
 Work:
 
-- Upload intake: explicit Spring multipart limits; streaming byte cap with actual-byte verification (reject
-  lying `Content-Length`/declared size); content/magic sniffing against declared extension/content type;
-  format bounds (image pixels, video duration/streams/segments, output count, output bytes); request timeouts.
-  Intake note: the multipart limits, actual parsed-size check and 413 response are implemented. The API does
-  not magic-sniff formats; the image/video workers already do that and a falsified format is a terminal
-  failure. Output/transformation counts are bounded by the transformation signature, so no duplicate API
-  format/output bound is added. Request-body deadlines remain bounded by the multipart byte caps plus
-  Tomcat connection/keep-alive timeouts; the servlet API has no portable whole-body timeout.
-  Worker note (option A): image and video uploads now require an incoming transformation. Their worker
-  outputs are sanitized (image autorotation + full metadata stripping; video `-map_metadata -1`), and
-  the uploaded original is replaced. Raw uploads remain the only opaque original-only path. A shared
-  transform permit set and explicit Rabbit prefetch/concurrency/requeue settings bound worker work;
-  container runtime hardening, native-transform timeouts, pinned/patched production toolchains and
-  malware scanning remain deferred to the production image/orchestrator.
-- Workers: non-root, read-only FS/no network, CPU/memory/time limits, bounded concurrency, queue backpressure,
-  max retries/DLQ; keep libvips/ffmpeg patched; optional malware scan/EXIF strip documented.
-- Abuse controls: social issuance quotas/rate limits per user/purpose; media upload endpoint rate limiting at
-  gateway/filter; concurrent upload/permission-use bounds; staging TTL/abort multipart; unused receipt
-  cleanup; redact tokens/logs.
-- Security/ops: private buckets, least-privilege per-region credentials, TLS, encryption at rest; DB
-  TLS/least-privilege users; admin endpoint network restriction and secret rotation (optional mTLS/service
-  tokens); webhook post-commit delivery + social reconciliation on confirmation; download token TTL/private
-  cache; DB backups/PITR with restore drill; replication-lag monitoring and alerts; deletion
-  propagation/version retention policy.
+- Upload intake (implemented): explicit Spring multipart limits (`media.upload.*` →
+  `spring.servlet.multipart.*`); the servlet parser enforces the caps while it counts the bytes it
+  actually reads, and oversize requests answer 413. `UploadPreparation` repeats the actual parsed-size
+  cap and compares `desiredBytes`/`desiredContentType` with the parsed actual values; a lying
+  `Content-Length` or declared size is not authoritative. Tomcat connection/keep-alive timeouts are
+  configured, but the servlet API has no portable whole-body deadline; the byte caps are the body
+  bound.
+- Worker hardening (implemented): image and video uploads require an incoming transformation; the
+  worker result replaces the uploaded original. Images are autorotated before geometry operations and
+  saved with source metadata stripped; videos are re-encoded with `-map_metadata -1` and
+  `-map_chapters -1`. Raw uploads remain the only opaque original-only path. `StartMediaUpload` rejects
+  image/video uploads without an incoming transformation before staging. A shared fair transform
+  semaphore bounds HTTP and queue work (`media.worker.max-concurrent-transforms`,
+  `media.worker.acquire-timeout-ms`); saturation is `WorkerBusyException`, mapped to 503 and treated
+  as recoverable. Each worker uses `prefetch: 1`, `concurrency: 1`, `max-concurrency: 1`,
+  `default-requeue-rejected: false`, and the existing retry budget/dead-letter topology.
+- Not implemented / deferred: API-side magic-byte sniffing (the workers already identify the actual
+  format from the decoded bytes; a falsified format is a terminal worker failure); additional pixel,
+  duration, stream, segment, or output-count bounds (the transformation signature bounds the number of
+  transformations; the workers validate the actual format/decoding but do not yet enforce extra
+  media-specific limits, and those limits remain undecided); malware scanning; native transform
+  cancellation/timeouts; and production container controls (non-root runtime image, read-only
+  filesystem, network policy, CPU/memory/PID/time limits, pinned/patched libvips/ffmpeg,
+  SBOM/vulnerability scanning). These belong to the production image/orchestrator or a later product
+  decision.
+- Abuse controls (planned): social issuance quotas/rate limits per user/purpose; media upload endpoint
+  rate limiting at gateway/filter; concurrent upload/permission-use bounds; unused receipt cleanup;
+  redact tokens/logs. (Staging TTL and the server-global incomplete-multipart cleanup were implemented
+  with the staging bucket in step 5.)
+- Security/ops (planned): private buckets, least-privilege per-region credentials, TLS, encryption at
+  rest; DB TLS/least-privilege users; admin endpoint network restriction and secret rotation (optional
+  mTLS/service tokens); webhook post-commit delivery + social reconciliation on confirmation; download
+  token TTL/private cache; DB backups/PITR with restore drill; replication-lag monitoring and alerts;
+  deletion propagation/version retention policy.
 
 Independent verification:
 
-- Automated tests: oversize/lying-length stream rejected; wrong magic bytes rejected; dimension/duration/
-  segment/output limits; worker timeout/concurrency/backpressure; quota/rate-limit rejection; webhook
-  idempotency/retry and confirmation reconciliation; config validation (limits, keys, credentials).
-  Intake verification implemented: `MultipartUploadLimitTest` (real embedded server: at-limit accepted,
-  oversize rejected, oversize chunked body without `Content-Length` rejected), `UploadPreparationTest`
-  (actual size vs `desiredBytes`, actual content type), and production config alignment in
-  `ApplicationTest`. Wrong-magic and format/output-bound rejection remains worker-owned.
-  Worker verification implemented: `ImageProcessorTest` with the GPS/RightTop fixture (upright
-  dimensions, no EXIF/GPS), `VideoProcessorTest` metadata suppression, `TransformMediaTest` saturation,
-  and worker `ApplicationTest` prefetch/concurrency/requeue alignment. Runtime container hardening
-  remains deferred.
-- Documented restore/DR drill and replication-lag check scripts/runbook executed; audit-log redaction test
-  (no `e/s/k`, tokens, keys in logs).
+- Implemented and green: `MultipartUploadLimitTest` (real embedded server: at-limit accepted, oversize
+  rejected, oversize chunked body without `Content-Length` rejected); `UploadPreparationTest` (actual
+  size vs `desiredBytes`, actual content type); media-api and worker `ApplicationTest` config alignment
+  (multipart limits, listener prefetch/concurrency/requeue, transform limit); `ImageProcessorTest` with
+  the Android GPS/RightTop fixture (upright dimensions, no EXIF/GPS); `VideoProcessorTest` source-metadata
+  suppression; `TransformMediaTest` semaphore saturation and the 503 handler test; the native
+  `test-transformations.bash`/`test-video-transformations.bash` suites; `:media-api:integrationTest`
+  (including video journeys with the required incoming transformation); and
+  `:social-api:integrationTest`.
+- Remaining/planned verification: wrong-magic and additional format/output-bound rejection (worker-owned
+  or undecided, not implemented in this step); quota/rate-limit rejection; webhook idempotency/retry and
+  confirmation reconciliation beyond the existing tests; documented restore/DR drill and replication-lag
+  checks; audit-log redaction test; production non-root/read-only/cgroup/network-policy checks.
+
 
 ## Step 7 — Documentation, diagrams, and final acceptance
 
