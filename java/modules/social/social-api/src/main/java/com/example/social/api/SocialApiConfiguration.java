@@ -1,6 +1,8 @@
 package com.example.social.api;
 
 import com.example.social.api.media.MediaWebhookProperties;
+import com.example.social.api.media.UploadQuotaProperties;
+import com.example.social.api.media.UploadReceiptCleanupProperties;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -17,7 +19,8 @@ import java.time.Clock;
  * template lets application services keep remote media checks outside their database transaction.
  */
 @Configuration
-@EnableConfigurationProperties(MediaWebhookProperties.class)
+@EnableConfigurationProperties({MediaWebhookProperties.class, UploadQuotaProperties.class,
+        UploadReceiptCleanupProperties.class})
 @NullMarked
 public class SocialApiConfiguration {
 

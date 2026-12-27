@@ -51,7 +51,8 @@ public class UploadPermissionController {
             security = @SecurityRequirement(name = OpenApiConfig.BEARER_JWT_SCHEME),
             responses = {
                     @ApiResponse(responseCode = "200", description = "The receipt and one-time permission token."),
-                    @ApiResponse(responseCode = "400", description = "The file type is not allowed for the purpose.")
+                    @ApiResponse(responseCode = "400", description = "The file type is not allowed for the purpose."),
+                    @ApiResponse(responseCode = "429", description = "The per-user upload-permission quota is exhausted.")
             })
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<IssuedUploadPermissionResponse> issue(

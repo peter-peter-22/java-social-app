@@ -282,8 +282,8 @@ Independent verification:
 
 ## Step 6 — Abuse resistance and operational hardening
 
-Status: the upload-intake and worker-hardening parts are implemented; the abuse controls, security/ops
-work, and production-runtime hardening are still planned/deferred.
+Status: the upload-intake, worker-hardening, and abuse-control parts are implemented; security/ops work
+and production-runtime hardening remain planned/deferred.
 
 Goal: make the cloud resilient to resource abuse and operational failure using standard controls.
 
@@ -314,10 +314,22 @@ Work:
   filesystem, network policy, CPU/memory/PID/time limits, pinned/patched libvips/ffmpeg,
   SBOM/vulnerability scanning). These belong to the production image/orchestrator or a later product
   decision.
-- Abuse controls (planned): social issuance quotas/rate limits per user/purpose; media upload endpoint
-  rate limiting at gateway/filter; concurrent upload/permission-use bounds; unused receipt cleanup;
-  redact tokens/logs. (Staging TTL and the server-global incomplete-multipart cleanup were implemented
-  with the staging bucket in step 5.)
+- Abuse controls (implemented): social issuance uses a durable per-user/per-purpose sliding-window
+  quota over `upload_receipt` (`social.upload-quota`, default 15 minutes, 10 per purpose and 20 per
+  user), counting issuances including failed/expired receipts; an exhausted quota answers 429 with
+  `Retry-After`. `UploadRateLimitFilter` protects the media upload endpoints before multipart
+  parsing with a per-client-IP window and an in-flight semaphore (`media.upload-protection`), ignoring
+  forwarded addresses unless the direct peer is a configured trusted proxy. Permission use remains
+  bounded by the regional Hazelcast `maxUses` counter. A social-side scheduled cleanup
+  (`social.upload-cleanup`) expires stale ISSUED/READY/FAILED receipts, deletes finalized media
+  uploads through `DELETE /api/admin/upload/{uploadId}`, records `media_deleted_at`, and purges
+  cleaned EXPIRED rows after retention; confirmed receipts are never touched. The development
+  verification-email sender no longer logs raw tokens. Staging TTL and server-global incomplete
+  multipart cleanup were implemented in step 5.
+- Not implemented / deferred in this abuse-control slice: gateway-level global rate limiting (the
+  legacy nginx edge is frozen and has no upload route; the app filter is the executable control and
+  the production gateway should add the same limit), auth/login rate limiting, and the broader
+  security/ops controls below.
 - Security/ops (planned): private buckets, least-privilege per-region credentials, TLS, encryption at
   rest; DB TLS/least-privilege users; admin endpoint network restriction and secret rotation (optional
   mTLS/service tokens); webhook post-commit delivery + social reconciliation on confirmation; download
@@ -326,19 +338,17 @@ Work:
 
 Independent verification:
 
-- Implemented and green: `MultipartUploadLimitTest` (real embedded server: at-limit accepted, oversize
-  rejected, oversize chunked body without `Content-Length` rejected); `UploadPreparationTest` (actual
-  size vs `desiredBytes`, actual content type); media-api and worker `ApplicationTest` config alignment
-  (multipart limits, listener prefetch/concurrency/requeue, transform limit); `ImageProcessorTest` with
-  the Android GPS/RightTop fixture (upright dimensions, no EXIF/GPS); `VideoProcessorTest` source-metadata
-  suppression; `TransformMediaTest` semaphore saturation and the 503 handler test; the native
-  `test-transformations.bash`/`test-video-transformations.bash` suites; `:media-api:integrationTest`
-  (including video journeys with the required incoming transformation); and
-  `:social-api:integrationTest`.
-- Remaining/planned verification: wrong-magic and additional format/output-bound rejection (worker-owned
-  or undecided, not implemented in this step); quota/rate-limit rejection; webhook idempotency/retry and
-  confirmation reconciliation beyond the existing tests; documented restore/DR drill and replication-lag
-  checks; audit-log redaction test; production non-root/read-only/cgroup/network-policy checks.
+- Implemented and green: the intake/worker suites listed previously; quota tests
+  (`UploadQuotaStoreIT`, `UploadQuotaHttpTest` 429 + `Retry-After`); cleanup tests
+  (`UploadReceiptCleanupTest`, `UploadReceiptCleanupStoreIT` for guarded EXPIRED/media-deletion
+  state); media filter tests (`UploadRateLimitFilterTest` for per-IP 429, in-flight 503, and ignored
+  non-upload requests); `LoggingEmailVerificationSenderTest` for token-free logs; and refreshed
+  `:social-api:integrationTest`, `:media-api:integrationTest`, and both `verifyOpenApi` tasks.
+- Remaining/planned verification: gateway-level global rate limiting; auth endpoint rate limiting;
+  wrong-magic and additional format/output-bound rejection (worker-owned or undecided, not implemented
+  in this step); webhook idempotency/retry and confirmation reconciliation beyond the existing tests;
+  documented restore/DR drill and replication-lag checks; production non-root/read-only/cgroup/network
+  policy checks.
 
 
 ## Step 7 — Documentation, diagrams, and final acceptance

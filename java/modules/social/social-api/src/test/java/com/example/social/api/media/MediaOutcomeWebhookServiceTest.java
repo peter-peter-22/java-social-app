@@ -65,6 +65,16 @@ class MediaOutcomeWebhookServiceTest {
     }
 
     @Test
+    void lateSuccessAfterExpiryIsIgnored() {
+        when(receipts.findByUploadId(UPLOAD_ID)).thenReturn(Optional.of(receipt(UploadReceiptStatus.EXPIRED)));
+
+        service.apply(outcome("SUCCEEDED"));
+
+        verify(receipts, never()).transition(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void rejectsSuccessAfterFailure() {
         when(receipts.findByUploadId(UPLOAD_ID)).thenReturn(Optional.of(receipt(UploadReceiptStatus.FAILED)));
 

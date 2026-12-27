@@ -9,5 +9,7 @@ public enum UploadReceiptStatus {
     /** The receipt has been confirmed and attached exactly once. */
     CONFIRMED,
     /** The media failure webhook reported that the async transformation failed. */
-    FAILED
+    FAILED,
+    /** The receipt was abandoned past its retention and its media upload was scheduled for deletion. */
+    EXPIRED
 }

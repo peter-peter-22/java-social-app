@@ -32,11 +32,16 @@ Upload intake limits are one configuration block (`media.upload.*`) shared by th
 `file-size-threshold`. The parser rejects an oversized file or request while streaming it and the
 API answers 413; the use case repeats the file cap against the parsed actual size, so a caller that
 bypasses the parser cannot stage more. `desiredBytes`/`desiredContentType` are compared with the
-parsed actual size/content type and a mismatch is 400. The API deliberately does not magic-sniff
-formats: the image/video pipelines and workers own format identification, and a falsified format is
-a terminal worker failure. Output count/format bounds are enforced by the transformation signature
-and the workers' own limits, not duplicated here. Tomcat connection/keep-alive timeouts bound slow
-request lines; the byte caps bound the body (the servlet API has no portable whole-body deadline).
+parsed actual size/content type and a mismatch is 400. `UploadRateLimitFilter` (`media.upload-protection.*`)
+runs before multipart parsing for `POST /api/upload/**`: a per-client-IP one-minute window returns 429
+with `Retry-After`, an in-flight semaphore returns 503 when the upload capacity is saturated, and
+forwarded addresses are ignored unless the direct peer is in `trusted-proxy-cidrs`. The per-user
+issuance quota remains in social; permission use remains bounded by the regional Hazelcast
+`maxUses` counter. The API deliberately does not magic-sniff formats: the image/video pipelines and
+workers own format identification, and a falsified format is a terminal worker failure. Output
+count/format bounds are enforced by the transformation signature and the workers' own limits, not
+duplicated here. Tomcat connection/keep-alive timeouts bound slow request lines; the byte caps bound
+the body (the servlet API has no portable whole-body deadline).
 `StartRawUpload` accepts opaque bytes at `POST /api/upload/raw`: the extension is required but is not
 interpreted as a known format, and the multipart content type is stored unchanged (absent means
 `application/octet-stream`). It rejects transformations and `async=true`, then immediately calls
@@ -121,6 +126,8 @@ objects exist only in the media bucket.
 `MultipartUploadLimitTest` runs a tiny embedded web application and sends raw multipart HTTP: the
 servlet parser accepts a file at the limit, rejects an oversized file, and rejects an oversized
 chunked body with no `Content-Length`. `UploadPreparationTest` locks the actual-size/desired-size
-checks, and `ApplicationTest` verifies that the production `spring.servlet.multipart.*` values and
-`media.upload.*` values are explicit and aligned.
+checks, `UploadRateLimitFilterTest` locks the per-IP 429, in-flight 503, and non-upload bypass, and
+`ApplicationTest` verifies that the production `spring.servlet.multipart.*` values and
+`media.upload.*` values are explicit and aligned. The compose-backed `:media-api:integrationTest`
+also passes through the enabled upload filter.
 

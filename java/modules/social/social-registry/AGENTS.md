@@ -2,7 +2,9 @@
 
 JPA and Liquibase adapter for the social service. It owns the auth persistence (including `pending_registration`), the public `user_profile` table (including current picture/banner upload references), the `post` table, and the media receipt/snapshot tables: `upload_receipt`, `media_attachment`, `media_attachment_variant`, and `post_attachment` (all changelogs under `src/main/resources/db/`).
 
-The media snapshot adapters accept only an authoritative `MediaAttachment` prepared by the application service. Receipt confirmation is a conditional `ISSUED` -> `CONFIRMED` update, so a concurrent publish/update cannot consume the same receipt twice. Attachment rows are immutable; historical variant rows preserve each pinned transformation-version id.
+The media snapshot adapters accept only an authoritative `MediaAttachment` prepared by the application service. Receipt confirmation is a conditional `ISSUED`/`READY` -> `CONFIRMED` update, so a concurrent publish/update cannot consume the same receipt twice. Attachment rows are immutable; historical variant rows preserve each pinned transformation-version id.
+
+`upload_receipt` has `EXPIRED` as a terminal cleanup state plus `media_deleted_at`; the migration adds indexes `(status, created_at)`, `(owner_id, purpose, created_at)`, and `(owner_id, created_at)` for cleanup and the receipt sliding-window quota. `JpaUploadQuotaStore` locks the owner row and counts/inserts in one transaction; `JpaUploadReceiptCleanupStore` performs guarded stale/expired transitions and media-deletion bookkeeping. `CONFIRMED` rows are retained as attachment history.
 
 The tables and migrations are the registry's schema; do not redesign them here.
 

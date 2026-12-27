@@ -48,6 +48,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/IssuedUploadPermissionResponse"
+        "429":
+          description: The per-user upload-permission quota is exhausted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedUploadPermissionResponse"
         "401":
           description: Missing or unusable credential.
         "500":
@@ -667,6 +673,7 @@ components:
           - READY
           - CONFIRMED
           - FAILED
+          - EXPIRED
         expiresAt:
           type: string
           format: date-time

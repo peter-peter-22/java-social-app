@@ -77,6 +77,16 @@ media:
     max-file-size: ${MEDIA_UPLOAD_MAX_FILE_SIZE:250MB}
     max-request-size: ${MEDIA_UPLOAD_MAX_REQUEST_SIZE:260MB}
     file-size-threshold: ${MEDIA_UPLOAD_FILE_SIZE_THRESHOLD:1MB}
+  # Upload endpoint flood/duplicate guard (applied before multipart parsing). The social issuance
+  # quota is per user; this filter keys by client address and upload route and also bounds the
+  # number of concurrent upload requests. Forwarded addresses are trusted only from the configured
+  # proxy CIDRs.
+  upload-protection:
+    enabled: ${MEDIA_UPLOAD_PROTECTION_ENABLED:true}
+    rate-window: ${MEDIA_UPLOAD_PROTECTION_RATE_WINDOW:1m}
+    max-requests-per-ip: ${MEDIA_UPLOAD_PROTECTION_MAX_REQUESTS_PER_IP:60}
+    max-in-flight: ${MEDIA_UPLOAD_PROTECTION_MAX_IN_FLIGHT:16}
+    trusted-proxy-cidrs: ${MEDIA_UPLOAD_PROTECTION_TRUSTED_PROXY_CIDRS:}
   database:
     primary-region: ${MEDIA_DATABASE_PRIMARY_REGION:${MEDIA_REGION:test}}
     regions: ${MEDIA_DATABASE_REGIONS:${MEDIA_REGION:test}}

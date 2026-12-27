@@ -39,6 +39,25 @@ social:
   media:
     base-url: ${SOCIAL_MEDIA_BASE_URL:http://localhost:8090}
     admin-key: ${MEDIA_ADMIN_KEY:dev-admin-key}
+  # Issuance quota over durable receipt rows: at most 10 receipts per user/purpose and 20 per
+  # user in a sliding 15-minute window. Counts issuances (including failed/expired) so a user
+  # cannot hoard tokens or bypass the quota by switching purposes. A rejected request answers 429.
+  upload-quota:
+    enabled: ${SOCIAL_UPLOAD_QUOTA_ENABLED:true}
+    window: ${SOCIAL_UPLOAD_QUOTA_WINDOW:15m}
+    max-per-purpose: ${SOCIAL_UPLOAD_QUOTA_MAX_PER_PURPOSE:10}
+    max-per-user: ${SOCIAL_UPLOAD_QUOTA_MAX_PER_USER:20}
+  # Unused receipt cleanup: expire stale unconfirmed receipts, delete their finalized media upload
+  # through the media admin endpoint, then purge cleaned EXPIRED rows after the retention period.
+  # The retention must stay above upload-quota.window so quota counts remain accurate.
+  upload-cleanup:
+    enabled: ${SOCIAL_UPLOAD_CLEANUP_ENABLED:true}
+    interval: ${SOCIAL_UPLOAD_CLEANUP_INTERVAL:5m}
+    initial-delay: ${SOCIAL_UPLOAD_CLEANUP_INITIAL_DELAY:1m}
+    batch-size: 100
+    max-batches-per-run: 10
+    unconfirmed-retention: ${SOCIAL_UPLOAD_CLEANUP_UNCONFIRMED_RETENTION:24h}
+    expired-retention: ${SOCIAL_UPLOAD_CLEANUP_EXPIRED_RETENTION:30d}
 
   # Signed upload-outcome webhooks from the media service. Callers are allowlisted by address and
   # must present a valid HMAC signature with a fresh timestamp.

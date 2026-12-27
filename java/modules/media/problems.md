@@ -27,7 +27,19 @@ replicated across regions. Async upload outcomes are delivered to the social API
 optional webhook after the finalize commit; delivery is retried but not guaranteed (a rejection is
 logged and leaves the finalized upload published), so a rare social receipt can remain ISSUED or
 READY until future cleanup. Cleanup of READY-unconfirmed and ISSUED-with-lost-webhook receipts is
-deferred.
+now handled by social `UploadReceiptCleanup`: stale unconfirmed receipts become `EXPIRED`, their
+finalized media uploads are deleted through the media admin endpoint, and the receipt is retained
+until that succeeds.
+
+## Social quota and upload endpoint guards
+The social issuance quota counts receipt rows in a sliding window per user/purpose plus a global
+per-user window. Issuances count even when the upload is never confirmed, because token hoarding is
+itself abuse. The media upload filter's rate counters are process-local today; multiple media
+replicas multiply the effective per-IP limit, and a production gateway should enforce the same
+boundary globally. A receipt expiration that happens before a slow worker completes can still race
+a late media finalize; retention is longer than the media finalizing deadline, and a future media
+cancellation tombstone can close that residual race. The social cleanup deletes only unconfirmed
+receipts; confirmed attachment history stays.
 
 ## Original EXIF metadata
 The public image/video path no longer exposes source EXIF/GPS metadata: image and video uploads

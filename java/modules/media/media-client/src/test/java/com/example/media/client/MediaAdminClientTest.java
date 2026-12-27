@@ -241,6 +241,18 @@ class MediaAdminClientTest {
     }
 
     @Test
+    void deleteUploadIfPresentTreatsMissingUploadAsAlreadyGone() {
+        server.expect(requestTo("http://api.test/api/admin/upload/6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header("X-Admin-Key", "test-key"))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.NOT_FOUND));
+
+        client.deleteUploadIfPresent(UPLOAD_ID);
+
+        server.verify();
+    }
+
+    @Test
     void anErrorAnswerIsThrownToTheCaller() {
         server.expect(requestTo("http://api.test/api/admin/transformation"))
                 .andRespond(withStatus(org.springframework.http.HttpStatus.FORBIDDEN));

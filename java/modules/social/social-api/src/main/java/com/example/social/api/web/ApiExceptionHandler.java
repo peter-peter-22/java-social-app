@@ -7,10 +7,12 @@ import com.example.social.api.media.MediaUploadConflictException;
 import com.example.social.api.media.MediaWebhookAuthenticationException;
 import com.example.social.api.post.PostNotFoundException;
 import com.example.social.api.user.UserNotFoundException;
+import com.example.social.contract.media.UploadQuotaExceededException;
 import com.example.social.contract.media.UploadReceiptNotUsableException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageConversionException;
@@ -52,6 +54,16 @@ public class ApiExceptionHandler {
     @ExceptionHandler(UnsupportedOperationException.class)
     ResponseEntity<Void> notImplemented(RuntimeException exception) {
         return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    }
+
+    /** The upload-permission issuance quota is exhausted: 429 with the wait hint. */
+    @ExceptionHandler(UploadQuotaExceededException.class)
+    ResponseEntity<Void> uploadQuotaExceeded(UploadQuotaExceededException exception) {
+        var waitSeconds = Math.max(1L,
+                java.time.Duration.between(java.time.Instant.now(), exception.retryAt()).toSeconds());
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(waitSeconds))
+                .build();
     }
 
     /** A post or public user that does not exist: 404. */

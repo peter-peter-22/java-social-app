@@ -41,14 +41,14 @@ public class MediaOutcomeWebhookService {
     private boolean apply(UUID receiptId, UploadReceiptStatus status, boolean success) {
         if (success) {
             return switch (status) {
-                case READY, CONFIRMED -> true;
+                case READY, CONFIRMED, EXPIRED -> true;
                 case FAILED -> throw new MediaUploadConflictException(
                         "the upload receipt already failed: " + receiptId);
                 case ISSUED -> receipts.transition(receiptId, UploadReceiptStatus.ISSUED, UploadReceiptStatus.READY);
             };
         }
         return switch (status) {
-            case FAILED -> true;
+            case FAILED, EXPIRED -> true;
             case CONFIRMED -> throw new MediaUploadConflictException(
                     "the upload receipt is already confirmed: " + receiptId);
             case ISSUED -> receipts.transition(receiptId, UploadReceiptStatus.ISSUED, UploadReceiptStatus.FAILED);

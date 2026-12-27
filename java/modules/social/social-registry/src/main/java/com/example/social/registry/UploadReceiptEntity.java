@@ -47,6 +47,8 @@ public class UploadReceiptEntity {
     private Instant createdAt;
     @Column(name = "confirmed_at")
     private @Nullable Instant confirmedAt;
+    @Column(name = "media_deleted_at")
+    private @Nullable Instant mediaDeletedAt;
 
     public static UploadReceiptEntity from(UploadReceipt receipt) {
         return UploadReceiptEntity.builder()

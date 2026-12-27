@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Instant;
 import java.util.List;
@@ -198,5 +199,18 @@ public final class MediaAdminClient {
                 .header("X-Admin-Key", adminKey)
                 .retrieve()
                 .toBodilessEntity();
+    }
+
+    /**
+     * Deletes a finalized upload when it exists; 404 means it was already removed or never
+     * finalized, so cleanup can treat it as gone. Other failures propagate for retry.
+     */
+    public void deleteUploadIfPresent(UploadId uploadId) {
+        try {
+            deleteUpload(uploadId);
+        } catch (RestClientResponseException e) {
+            if (e.getStatusCode().value() != 404)
+                throw e;
+        }
     }
 }

@@ -53,7 +53,7 @@ key path unchanged.
 Registration is two-stage. `POST /api/auth/register` validates and normalizes the input, writes a
 `pending_registration` row holding the profile data, password hash, and SHA-256 verification-token
 hash, then hands the raw token to `EmailVerificationSender` (the development
-`LoggingEmailVerificationSender` logs it; an SMTP adapter can replace it without touching the use
+`LoggingEmailVerificationSender` logs only the recipient, never the raw token; an SMTP adapter can replace it without touching the use
 case). No `social_user` or `user_profile` row exists yet, so login before verification is 401
 unknown/bad credentials. `POST /api/auth/verify-email` locks the pending row by token hash, rejects
 unknown or expired tokens with 401, rechecks live email/handle conflicts, creates the verified
@@ -74,5 +74,5 @@ expired pending row is replaced by a fresh registration.
 ## Deferred (explicitly out)
 
 media-api wiring, gateway, Google round-trip, SMTP (the `EmailVerificationSender` placeholder logs
-the token), rate limiting, session/JWKS stores, Caffeine user cache. None change the token contract
-above.
+only the recipient), auth endpoint rate limiting, session/JWKS stores, Caffeine user cache. None
+change the token contract above.
