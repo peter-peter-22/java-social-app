@@ -24,9 +24,10 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The libvips image processing of this worker.
- * It reads the dimensions of an image and applies one resolved transformation to a file: crop or
- * pad to the aspect ratio, limit the resolution, and encode the result. The entry file of an output
- * is named after its encoding.
+ * It reads the dimensions of an image and applies one resolved transformation to a file: autorotate
+ * the source, crop or pad to the aspect ratio, limit the resolution, and encode the result. The
+ * output is written without source EXIF/GPS/metadata so public media cannot leak phone location or
+ * device information; orientation is applied to the pixels before that metadata is dropped.
  */
 @Component
 public class ImageProcessor implements ImageProcessing {
@@ -80,7 +81,9 @@ public class ImageProcessor implements ImageProcessing {
             var loadedFormat = VIPS_LOADER_FORMATS.get(loader);
             if (loadedFormat == null)
                 throw new IllegalArgumentException("the image format is not supported: " + loader);
-            return image;
+            // Apply the EXIF orientation before any geometry operation. autorot removes the
+            // orientation tag, so the saved pixels are upright without relying on source metadata.
+            return image.autorot();
         } catch (VipsError | IllegalArgumentException e) {
             throw new InvalidImageException("the image input is unreadable or unsupported: " + source, e);
         }
@@ -161,15 +164,21 @@ public class ImageProcessor implements ImageProcessing {
 
     /** Writes the encoded image into the output directory and returns the entry file. */
     private static Path encode(VImage image, Path outputDir, ImageEncoding encoding) {
+        // Strip all source metadata: EXIF/GPS/IPTC/XMP, camera fields, and color profiles must not
+        // leak through a public media object. The image has already been autorotated, so no EXIF
+        // orientation tag is needed for the saved pixels.
+        var stripMetadata = VipsOption.Boolean("strip", true);
         return switch (encoding) {
             case ImageEncoding.Jpeg jpegEncoding -> {
                 var entryPoint = outputDir.resolve("default.jpg");
-                image.jpegsave(entryPoint.toString(), VipsOption.Int("Q", jpegEncoding.quality()));
+                image.jpegsave(entryPoint.toString(),
+                        VipsOption.Int("Q", jpegEncoding.quality()), stripMetadata);
                 yield entryPoint;
             }
             case ImageEncoding.Webp webpEncoding -> {
                 var entryPoint = outputDir.resolve("default.webp");
-                image.webpsave(entryPoint.toString(), VipsOption.Int("Q", webpEncoding.quality()));
+                image.webpsave(entryPoint.toString(),
+                        VipsOption.Int("Q", webpEncoding.quality()), stripMetadata);
                 yield entryPoint;
             }
         };

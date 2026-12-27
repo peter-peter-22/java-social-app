@@ -28,3 +28,14 @@ optional webhook after the finalize commit; delivery is retried but not guarante
 logged and leaves the finalized upload published), so a rare social receipt can remain ISSUED or
 READY until future cleanup. Cleanup of READY-unconfirmed and ISSUED-with-lost-webhook receipts is
 deferred.
+
+## Original EXIF metadata
+The public image/video path no longer exposes source EXIF/GPS metadata: image and video uploads
+require an incoming transformation, the worker replaces the original with the transformed result,
+and the worker removes metadata while applying the source orientation. The old risk was an
+original upload promoted unchanged when no incoming transformation existed; that path is now
+rejected for image/video. Raw uploads remain opaque, so a caller can still store arbitrary bytes
+there; raw is not an image/video processing path and must not be used for public social media.
+The OSS/dev compose stack is not a production-hardened worker runtime (non-root image, read-only
+filesystem, cgroup/network policies, pinned toolchain and malware scanning are deferred), so those
+are not accepted as production controls.

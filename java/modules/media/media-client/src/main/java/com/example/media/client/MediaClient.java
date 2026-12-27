@@ -37,6 +37,8 @@ public final class MediaClient {
      * The JSON body part of an upload; the same shape for every media kind and the same shape as the
      * server's request DTO. {@code permission} is the raw token the admin issued for this upload:
      * when it is present, its stored constraints are authoritative and the request must match them.
+     * Image and video uploads require {@code incomingTransformation}; its worker result replaces the
+     * uploaded original with sanitized media. Raw uploads ignore it.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record UploadRequest(

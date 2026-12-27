@@ -23,6 +23,13 @@ files from an earlier execution; a staging collision allocates a fresh id. An MP
 the file as its entry point; an HLS output reports the master playlist as the entry point and every
 playlist and segment as an object.
 
+Every output is re-encoded with source metadata disabled (`-map_metadata -1`, `-map_chapters -1`),
+so device/location tags are not inherited from the uploaded video. The incoming transformation is
+mandatory for image/video uploads, so the uploaded original is replaced by this sanitized result
+rather than promoted unchanged. Worker concurrency is bounded by the shared `TransformMedia` permit
+set and the listener prefetch/concurrency settings; saturation returns recoverable pressure rather
+than starting another ffmpeg encode.
+
 No database, no Liquibase, and no dependency on the media API or the registry. The API owns
 finalization, and it derives the result's delivery protocol from the encoding (`VIDEO` for MP4,
 `HLS_CMAF` for a playlist).
@@ -41,12 +48,13 @@ metadata path because output containers are not upload inputs.
 
 The transformation output is locked by `VideoProcessorTest` in the `integrationTest` suite: real
 ffmpeg against the checked-in fixture, asserting one successful metadata read per supported input
-format, dimensions, codecs, playlist structure, relative file sizes, and unrecoverable
-unsupported/corrupt inputs (never byte-exact output, because the encoder drifts between versions). It
-needs the ffmpeg/ffprobe binaries, so it runs in the dev image through
+format, dimensions, codecs, playlist structure, relative file sizes, suppression of source container
+metadata, and unrecoverable unsupported/corrupt inputs (never byte-exact output, because the encoder
+drifts between versions). It needs the ffmpeg/ffprobe binaries, so it runs in the dev image through
 `deployment/test-video-transformations.bash`. `TransformVideoTest` covers the mapping to the video
-records; `TransformMediaTest` in `media-worker-core` covers the shared algorithm. The ffmpeg adapter
-resolves the binaries on the first use, so the context smoke test runs on a host without them.
+records; `TransformMediaTest` in `media-worker-core` covers the shared algorithm and its saturation
+bound. The ffmpeg adapter resolves the binaries on the first use, so the context smoke test runs on
+a host without them.
 
 ## The codec catalogue
 

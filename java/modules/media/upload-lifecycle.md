@@ -12,6 +12,10 @@ The goal of the defined upload lifecycle mechanisms is to ensure that there are 
   a fresh asset id.
 - Uploads and worker results go to the regional staging bucket, whose lifecycle expires every
   object; no object tags or object lifetimes exist in the application.
+- Image and video uploads require an incoming transformation. The worker result replaces the
+  uploaded original and is sanitized: images are autorotated before geometry operations and saved
+  with source metadata stripped; videos are re-encoded without source metadata. Raw uploads are
+  opaque and are the only original-only path.
 - No registry row exists before finalization. The finalize registers the kept assets and metadata in
   the finalizing state in tx1 and promotes their objects from staging to the versioned media bucket
   with a server-side copy.

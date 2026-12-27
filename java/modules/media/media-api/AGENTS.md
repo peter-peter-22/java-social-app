@@ -19,11 +19,13 @@ in constant time, and a blank key fails startup.
 consumption, and original-object staging across all upload kinds: the original is written to the
 staging placement under a reserved fresh asset id and no registry row is written before
 finalization (a staging collision reserves a fresh id). The returned plan carries the
-original-file descriptor and the staging placement. The media pipeline then validates the file
-type for its kind: the image pipeline uses the shared `ImageInputFormats` catalog and the video
-pipeline uses `VideoInputFormats`, both on the resolved multipart extension/content type,
-independent of whether the request supplied a desired content type. Transformation resolution
-stays in `StartMediaUpload`, before preparation writes anything.
+original-file descriptor and the staging placement. `StartMediaUpload` requires an incoming
+transformation for image/video; the incoming result replaces the original at finalize, while raw
+uploads keep their original-only path. The media pipeline then validates the file type for its kind:
+the image pipeline uses the shared `ImageInputFormats` catalog and the video pipeline uses
+`VideoInputFormats`, both on the resolved multipart extension/content type, independent of whether
+the request supplied a desired content type. Transformation resolution stays in `StartMediaUpload`,
+before preparation writes anything.
 
 Upload intake limits are one configuration block (`media.upload.*`) shared by the servlet parser
 (`spring.servlet.multipart.*`) and `UploadPreparation`: `max-file-size`, `max-request-size`, and
@@ -39,8 +41,10 @@ request lines; the byte caps bound the body (the servlet API has no portable who
 interpreted as a known format, and the multipart content type is stored unchanged (absent means
 `application/octet-stream`). It rejects transformations and `async=true`, then immediately calls
 `CompleteMediaUpload.completeOriginal` after storage and returns 200 with `async=false` and a version.
-Original-only image/video uploads use that same completion path. Raw assets have protocol `RAW`,
-no metadata rows, and no variants; they use no worker or queue. Reads use
+Image and video uploads require an incoming transformation; `StartMediaUpload` rejects a request
+without one before staging anything, so the uploaded original is replaced by the worker's sanitized
+result instead of being promoted unchanged. Raw uploads are the only opaque original-only path. Raw
+assets have protocol `RAW`, no metadata rows, and no variants; they use no worker or queue. Reads use
 `GET /api/get/raw/{uploadId}/{version}.{extension}` and the shared original read/auth/cache behavior.
 
 Upload permission issuance and enforcement live in the `security` package: the token is a stateless

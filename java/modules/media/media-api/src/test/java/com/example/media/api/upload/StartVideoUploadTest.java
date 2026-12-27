@@ -53,6 +53,16 @@ class StartVideoUploadTest {
         verifyNoCalls();
     }
 
+    @Test
+    void rejectsAVideoWithoutAnIncomingTransformationBeforeAnythingIsWritten() {
+        assertThatThrownBy(() -> useCase.start(
+                request("mp4"), new ByteArrayInputStream(new byte[3]), 3, "video/mp4"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("incoming transformation is required");
+
+        verifyNoCalls();
+    }
+
     private void verifyNoCalls() {
         verifyNoInteractions(transformationCatalog, objectStore,
                 videoTransformer, asyncVideoTransformer, uploadPermissionValidator,

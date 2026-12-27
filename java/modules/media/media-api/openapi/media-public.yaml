@@ -22,9 +22,10 @@ paths:
       tags:
       - upload
       summary: Upload a video
-      description: Multipart upload with a JSON body part and a file part. The blocking
-        call may wait minutes (video encode); use async=true and poll the status endpoint
-        for long encodes.
+      description: "Multipart upload with a JSON body part and a file part. An incoming\
+        \ transformation is required: the worker's result replaces the uploaded original\
+        \ with sanitized media. The blocking call may wait minutes (video encode);\
+        \ use async=true and poll the status endpoint for long encodes."
       operationId: uploadVideo
       requestBody:
         description: "Two parts: `body` (upload parameters as JSON) and `file` (the\
@@ -116,10 +117,12 @@ paths:
       tags:
       - upload
       summary: Upload an image
-      description: Multipart upload with a JSON body part and a file part. A blocking
-        upload finalizes before responding (200); a queued upload returns 202 with
-        async=true and the client polls the status endpoint. A permission-less request
-        is public and is accepted only while the deployment does not require a permission.
+      description: "Multipart upload with a JSON body part and a file part. An incoming\
+        \ transformation is required: the worker's result replaces the uploaded original\
+        \ with sanitized, upright media. A blocking upload finalizes before responding\
+        \ (200); a queued upload returns 202 with async=true and the client polls\
+        \ the status endpoint. A permission-less request is public and is accepted\
+        \ only while the deployment does not require a permission."
       operationId: uploadImage
       requestBody:
         description: "Two parts: `body` (upload parameters as JSON) and `file` (the\

@@ -379,6 +379,25 @@ class VideoProcessorTest {
         assertThat(processed.metadata().height()).isEqualTo(150);
     }
 
+    @Test
+    void mp4OutputDoesNotCarrySourceMetadata() throws Exception {
+        var source = taggedSource();
+        assertThat(probe(source).getFormat().getTags())
+                .as("the fixture must carry source metadata")
+                .isNotEmpty();
+
+        var out = out("metadata-free");
+        var processed = processor.process(source, out, mp4(
+                video().preset(VideoEncoding.VideoEncodingPreset.veryfast).build(),
+                VideoEncoding.AudioSettings.aac()));
+
+        saveReport("mp4 metadata-free", out);
+        var tags = probe(processed.entryPoint()).getFormat().getTags();
+        assertThat(tags == null ? java.util.Map.<String, String>of() : tags)
+                .doesNotContainKeys("location", "title", "artist", "comment");
+    }
+
+
     private Path source() throws IOException {
         var file = tempDir.resolve("source.mp4");
         if (!Files.exists(file)) {
@@ -386,6 +405,20 @@ class VideoProcessorTest {
                 Files.copy(input, file, StandardCopyOption.REPLACE_EXISTING);
             }
         }
+        return file;
+    }
+
+    /** A one-second copy with container tags, used to prove the output does not inherit them. */
+    private Path taggedSource() throws IOException, InterruptedException {
+        var file = tempDir.resolve("tagged.mp4");
+        runFfmpeg(List.of(
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", source().toString(), "-t", "1", "-an", "-c:v", "copy",
+                "-metadata", "title=private-title",
+                "-metadata", "artist=private-artist",
+                "-metadata", "comment=private-comment",
+                "-metadata", "location=private-location",
+                file.toString()), "tagged mp4");
         return file;
     }
 

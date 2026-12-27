@@ -20,6 +20,10 @@ goes through the JDK logger.
   `CompletedVideoOutput`).
 - `WorkDirectory` creates and deletes the per-execution temp directory. Its prefix names the worker
   that created it, so a stray directory is attributable.
+- `TransformMedia` also owns the worker's transform permit set: its HTTP and queue entry points
+  share a bounded, fair semaphore. A full worker throws `WorkerBusyException` (recoverable), so a
+  caller retries or the queue dead-letters after its retry budget instead of starting unbounded
+  native work.
 
 ## Tests
 

@@ -137,61 +137,50 @@ class StartImageUploadTest {
     }
 
     @Test
-    void withoutTransformationsSkipsTheWorker() {
-        when(objectStore.stagingPlacement()).thenReturn(STAGING);
-        var upload = new Upload(UPLOAD_ID, "eu-west", AssetId.generate(), UploadVisibility.PUBLIC, NOW);
-        when(completeMediaUpload.completeOriginal(any())).thenReturn(upload);
-
-        var started = useCase.start(
+    void rejectsAnUploadWithoutAnIncomingTransformation() {
+        assertThatThrownBy(() -> useCase.start(
                 new StartMediaUpload.Request(null, "jpg", null, null, null, null, null),
-                new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
+                new ByteArrayInputStream(new byte[3]), 3, "image/jpeg"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("incoming transformation is required");
 
-        assertThat(started.upload()).isSameAs(upload);
-        verifyNoInteractions(imageTransformer, asyncImageTransformer);
-        verify(completeMediaUpload).completeOriginal(any());
+        verifyNoInteractions(objectStore, imageTransformer, asyncImageTransformer,
+                completeMediaUpload, failMediaUpload, uploadPermissionValidator);
     }
 
     @Test
     void usesTheUploadIdVisibilityAndWebhookOfTheConsumedPermission() {
         when(objectStore.stagingPlacement()).thenReturn(STAGING);
+        when(transformationCatalog.resolve("optimize")).thenReturn(OPTIMIZE);
         var permission = new UploadPermission(UPLOAD_ID, "jpg", "image/jpeg", 1024L,
-                List.of(), null, UploadVisibility.PRIVATE, NOW.plusSeconds(600), 1, true);
+                List.of(), "optimize", UploadVisibility.PRIVATE, NOW.plusSeconds(600), 1, true);
         when(uploadPermissionValidator.consume(eq("up3_token"), any())).thenReturn(permission);
-        var upload = new Upload(UPLOAD_ID, "eu-west", AssetId.generate(), UploadVisibility.PRIVATE, NOW);
-        when(completeMediaUpload.completeOriginal(any())).thenReturn(upload);
 
-        useCase.start(new StartMediaUpload.Request("up3_token", "jpg", null, null, null, null, null),
+        useCase.start(new StartMediaUpload.Request("up3_token", "jpg", null, null, null, "optimize", true),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
-        var job = ArgumentCaptor.forClass(UploadJobContext.class);
-        verify(completeMediaUpload).completeOriginal(job.capture());
-        assertThat(job.getValue().uploadId()).isEqualTo(UPLOAD_ID);
-        assertThat(job.getValue().visibility()).isEqualTo(UploadVisibility.PRIVATE);
-        assertThat(job.getValue().webhookEnabled()).isTrue();
+        var command = ArgumentCaptor.forClass(ImageTransformCommand.class);
+        verify(asyncImageTransformer).transformAsync(command.capture());
+        assertThat(command.getValue().job().uploadId()).isEqualTo(UPLOAD_ID);
+        assertThat(command.getValue().job().visibility()).isEqualTo(UploadVisibility.PRIVATE);
+        assertThat(command.getValue().job().webhookEnabled()).isTrue();
     }
 
     @Test
     void aStagingCollisionReservesAFreshOriginalAssetId() {
         when(objectStore.stagingPlacement()).thenReturn(STAGING);
+        when(transformationCatalog.resolve("optimize")).thenReturn(OPTIMIZE);
         doThrow(new ObjectAlreadyExistsException("staging key exists"))
                 .doNothing()
                 .when(objectStore).put(any(ObjectRef.class), any(InputStream.class), anyLong(), anyString());
-        var upload = new Upload(UPLOAD_ID, "eu-west", AssetId.generate(), UploadVisibility.PUBLIC, NOW);
-        when(completeMediaUpload.completeOriginal(any())).thenReturn(upload);
 
-        useCase.start(new StartMediaUpload.Request(null, "jpg", null, null, null, null, null),
+        useCase.start(new StartMediaUpload.Request(null, "jpg", null, null, null, "optimize", true),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
         var refs = ArgumentCaptor.forClass(ObjectRef.class);
         verify(objectStore, times(2)).put(refs.capture(), any(InputStream.class), anyLong(), anyString());
         assertThat(refs.getAllValues()).hasSize(2);
         assertThat(refs.getAllValues()).doesNotHaveDuplicates();
-        var job = ArgumentCaptor.forClass(UploadJobContext.class);
-        verify(completeMediaUpload).completeOriginal(job.capture());
-        var expectedSource = STAGING.prefixOf(job.getValue().originalAssetId()).resolve("original.jpg");
-        assertThat(refs.getAllValues().getLast()).isEqualTo(expectedSource);
-        assertThat(job.getValue().originalAssetId().value().toString())
-                .isEqualTo(refs.getAllValues().getLast().key().split("/")[0])
-                .isNotEqualTo(refs.getAllValues().getFirst().key().split("/")[0]);
+        verify(asyncImageTransformer).transformAsync(any());
     }
 }

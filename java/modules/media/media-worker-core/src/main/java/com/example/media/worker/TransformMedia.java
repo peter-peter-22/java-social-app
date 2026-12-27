@@ -8,10 +8,14 @@ import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.transformation.TransformationSpec;
 import com.example.media.contract.worker.PlannedOutput;
 import com.example.media.contract.worker.TransformCommand;
+import com.example.media.contract.worker.WorkerBusyException;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Objects;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The transform algorithm every worker runs, independent of the media kind: download the source,
@@ -28,6 +32,10 @@ import java.util.Objects;
  * the conditional staging write still finds an existing key, a fresh asset id is allocated and
  * the output is retried; the asset id is chosen before any registry row exists. The outputs are
  * reported in the command's order, which is the wire contract with the API.</p>
+ *
+ * <p>One worker instance shares a bounded transform permit set between its HTTP and queue entry
+ * points. A saturated worker reports {@link WorkerBusyException}, which the transport treats as
+ * recoverable pressure instead of a permanent command failure.</p>
  */
 public final class TransformMedia {
     /** How many fresh asset ids one output tries when the staging key already exists. */
@@ -35,20 +43,70 @@ public final class TransformMedia {
 
     private final ObjectStore objectStore;
     private final String workDirectoryPrefix;
+    private final Semaphore transformPermits;
+    private final Duration acquireTimeout;
 
     /**
      * @param workDirectoryPrefix the temp-directory prefix of this worker, so a stray directory is
      *                            attributable to the deployable that created it
      */
     public TransformMedia(ObjectStore objectStore, String workDirectoryPrefix) {
+        this(objectStore, workDirectoryPrefix, Integer.MAX_VALUE, Duration.ZERO);
+    }
+
+    /**
+     * @param maxConcurrentTransforms the maximum transforms this worker executes at once; the HTTP
+     *                                and queue entry points share the bound
+     * @param acquireTimeout          how long an entry point waits for a free transform slot before
+     *                                reporting recoverable pressure
+     */
+    public TransformMedia(
+            ObjectStore objectStore,
+            String workDirectoryPrefix,
+            int maxConcurrentTransforms,
+            Duration acquireTimeout
+    ) {
         this.objectStore = Objects.requireNonNull(objectStore, "objectStore");
         this.workDirectoryPrefix = Objects.requireNonNull(workDirectoryPrefix, "workDirectoryPrefix");
+        if (maxConcurrentTransforms < 1)
+            throw new IllegalArgumentException(
+                    "maxConcurrentTransforms must be positive: " + maxConcurrentTransforms);
+        this.acquireTimeout = Objects.requireNonNull(acquireTimeout, "acquireTimeout");
+        if (acquireTimeout.isNegative())
+            throw new IllegalArgumentException("acquireTimeout must not be negative: " + acquireTimeout);
+        this.transformPermits = new Semaphore(maxConcurrentTransforms, true);
     }
 
     /**
      * Runs one transform command and reports the produced outputs and the source metadata.
      */
     public <S extends TransformationSpec, M> MediaTransformOutcome<M> transform(
+            TransformCommand<? extends PlannedOutput<S>> command,
+            MediaProcessing<S, M> processing
+    ) {
+        acquirePermit();
+        try {
+            return transformWithPermit(command, processing);
+        } finally {
+            transformPermits.release();
+        }
+    }
+
+    private void acquirePermit() {
+        try {
+            var acquired = acquireTimeout.isZero()
+                    ? transformPermits.tryAcquire()
+                    : transformPermits.tryAcquire(acquireTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            if (!acquired)
+                throw new WorkerBusyException(
+                        "the worker has no free transform slot within " + acquireTimeout);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new WorkerBusyException("interrupted while waiting for a transform slot", e);
+        }
+    }
+
+    private <S extends TransformationSpec, M> MediaTransformOutcome<M> transformWithPermit(
             TransformCommand<? extends PlannedOutput<S>> command,
             MediaProcessing<S, M> processing
     ) {

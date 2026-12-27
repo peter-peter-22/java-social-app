@@ -41,6 +41,8 @@ public class VideoUploadController {
     @Operation(
             summary = "Upload a video",
             description = "Multipart upload with a JSON body part and a file part. "
+                    + "An incoming transformation is required: the worker's result replaces the "
+                    + "uploaded original with sanitized media. "
                     + "The blocking call may wait minutes (video encode); use async=true "
                     + "and poll the status endpoint for long encodes.",
             requestBody = @RequestBody(

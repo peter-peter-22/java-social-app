@@ -2,6 +2,9 @@ package com.example.media.imageworker.transform;
 
 import app.photofox.vipsffm.VImage;
 import app.photofox.vipsffm.Vips;
+import com.drew.imaging.ImageMetadataReader;
+import com.drew.metadata.exif.ExifIFD0Directory;
+import com.drew.metadata.exif.GpsDirectory;
 import com.example.media.contract.asset.ImageMetadata;
 import com.example.media.contract.transformation.AspectRatio;
 import com.example.media.contract.transformation.ImageEncoding;
@@ -12,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.io.ClassPathResource;
 
 import javax.imageio.ImageIO;
 import java.awt.Color;
@@ -60,6 +64,25 @@ class ImageProcessorTest {
         var metadata = processor.readMetadata(source);
 
         assertThat(metadata).isEqualTo(new ImageMetadata(40, 20));
+    }
+
+    @Test
+    void appliesOrientationBeforeEncodingAndStripsExifAndGps() throws Exception {
+        var source = classpathImage("gps-orientation.jpg");
+        var sourceMetadata = ImageMetadataReader.readMetadata(source.toFile());
+        assertThat(sourceMetadata.getDirectoriesOfType(GpsDirectory.class))
+                .as("the fixture must contain GPS data so the regression is meaningful")
+                .isNotEmpty();
+
+        var readMetadata = processor.readMetadata(source);
+        var processed = transform("gps-orientation", source, JPEG_95);
+
+        // The fixture is stored 4032x2268 with EXIF orientation RightTop; autorot makes it upright.
+        assertThat(readMetadata).isEqualTo(new ImageMetadata(2268, 4032));
+        assertThat(processed.metadata()).isEqualTo(new ImageMetadata(2268, 4032));
+        var outputMetadata = ImageMetadataReader.readMetadata(processed.entryPoint().toFile());
+        assertThat(outputMetadata.getDirectoriesOfType(GpsDirectory.class)).isEmpty();
+        assertThat(outputMetadata.getDirectoriesOfType(ExifIFD0Directory.class)).isEmpty();
     }
 
     /** One real decoded input per supported format; the output matrix is covered separately. */
@@ -261,6 +284,15 @@ class ImageProcessorTest {
             graphics.dispose();
         }
         return writeJpeg(name, image);
+    }
+
+    /** Copies a checked-in fixture into the temp directory so the processor owns a normal file. */
+    private Path classpathImage(String name) throws IOException {
+        var file = tempDir.resolve(name);
+        try (var input = new ClassPathResource(name).getInputStream()) {
+            Files.copy(input, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return file;
     }
 
     /** The left half is one color, the right half the other; the crop assertions sample both. */

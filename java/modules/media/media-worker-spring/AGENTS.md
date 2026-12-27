@@ -16,9 +16,12 @@ classes are thin adapters over these.
   from the worker's property keys and returns the concrete type.
 - `WorkerRabbitConfiguration` declares the worker's command queue (dead-lettered to the failed queue
   of the same media kind), the shared JSON message converter, and the retry predicate that retries
-  only the failures `FailureClassifier` calls recoverable.
-- `WorkerExceptionHandler` maps a command that can never succeed to 400 and an unexpected failure to
-  500; it covers the worker's controllers, because this module is never on the API's classpath.
+  only the failures `FailureClassifier` calls recoverable. The workers configure one prefetched,
+  single-concurrency consumer with `default-requeue-rejected: false`, so queue processing is bounded
+  and an exhausted retry is dead-lettered rather than requeued forever.
+- `WorkerExceptionHandler` maps a command that can never succeed to 400, worker saturation to 503,
+  and an unexpected failure to 500; it covers the worker's controllers, because this module is never
+  on the API's classpath.
   `MediaJsonConfiguration` applies the `MediaJson` mixins to the auto-configured Jackson mapper, so
   the worker speaks the same shape as the web API and the registry.
 

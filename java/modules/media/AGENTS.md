@@ -13,7 +13,7 @@ Three deployables.
 - Shared code is plain Java in `media-contract` and `media-json`, not a Spring service library. The JSON shape of the contract types is defined by the mixins in `media-json`; the domain carries no serialization framework. The worker runtime is shared as `media-worker-core` (no framework) plus `media-worker-spring` (the transport adapters), never as a shared deployable.
 - The video codec catalogue, the ffmpeg encoder behind each codec, the client support and the measured effect of the settings: `video-worker/video-codecs.md`.
 - The finalized upload manifest (`GET /api/admin/upload/{uploadId}/manifest`) exposes only display facts: original/variants, transformation names/version ids, asset versions, protocols, content types/extensions, and metadata. Social snapshots it at attachment confirmation. It never exposes object paths, placement, credentials, or asset ids.
-- An incoming transformation's version id is pinned on the finalized upload row, so the manifest can identify the historical version that produced the original.
+- An incoming transformation's version id is pinned on the finalized upload row, so the manifest can identify the historical version that produced the original. Every image/video upload must provide an incoming transformation: the worker result replaces the original, is autorotated, and is saved without EXIF/GPS metadata. Raw uploads remain opaque and original-only.
 
 ## Glossary
 
@@ -89,7 +89,7 @@ left to the image/video workers (no API magic sniffing), and the transformation 
 workers own the output/format bounds.
 
 0. The main application mints a stateless upload permission (`POST /api/admin/upload-permission`): the service generates the upload id (UUIDv4) and returns it with the signed `up3_` token. No permission row exists.
-1. The API verifies the Ed25519 signature and claims, reserves one regional Hazelcast use keyed by the upload id (entry TTL equals the signature expiry, maximum three uses), and uses the permission's upload id and visibility. It reserves a fresh original asset id and writes the file to the staging placement; no registry row exists yet. The asset id is the object prefix, so keys cannot collide (a staging collision reserves a fresh id). A request without a permission is rejected unless `media.upload-permission.required=false`; a failed upload keeps its spent use.
+1. The API verifies the Ed25519 signature and claims, reserves one regional Hazelcast use keyed by the upload id (entry TTL equals the signature expiry, maximum three uses), and uses the permission's upload id and visibility. It requires an incoming transformation for image/video, reserves a fresh original asset id, and writes the file to the staging placement; no registry row exists yet. The asset id is the object prefix, so keys cannot collide (a staging collision reserves a fresh id). A request without a permission is rejected unless `media.upload-permission.required=false`; a failed upload keeps its spent use.
 2. The API resolves named transformations, builds the `UploadJobContext` (upload id, original asset id as execution identity, original-file descriptor, names, visibility, webhook flag), and sends the worker a command with the source object location, staging result placement, and resolved operations — no repository entities or reserved result asset ids.
 3. The worker downloads the source, transforms it, allocates a fresh asset id and prefix for every output of that execution, uploads the staging results, and echoes the job context. It does not insert rows, promote objects, or finalize.
 4. The API finalizes in two transactions separated by promotion: tx1 registers the kept assets and their metadata in the finalizing state; a server-side copy promotes the kept objects from staging to the media bucket (a missing source fails the finalize and is the existence check); tx2 inserts the upload row (primary key = the job upload id) and variant rows and moves the assets to ready. The finalize never pre-reads the upload row: the upload-row primary-key insert is the one uniqueness check; a competing insert rolls back and the existing upload is returned idempotently. The success webhook is sent after the commit as a notification. If tx1 or promotion fails, the staging objects expire by the staging lifecycle and the finalizing rows are removed by the cleanup.
@@ -192,8 +192,10 @@ normal unit-test run.
 
 The transformation output is locked by `ImageProcessorTest` in the `image-worker`'s
 `integrationTest` suite (real libvips, run through `deployment/test-transformations.bash`).
-The video output is locked the same way by `VideoProcessorTest` in the `video-worker`'s
-`integrationTest` suite (real ffmpeg, run through `deployment/test-video-transformations.bash`).
+It includes the Android GPS/orientation fixture and asserts upright dimensions plus no EXIF/GPS
+metadata in the output. The video output is locked the same way by `VideoProcessorTest` in the
+`video-worker`'s `integrationTest` suite (real ffmpeg, run through
+`deployment/test-video-transformations.bash`), including suppression of source metadata.
 
 ## Future work (planned, not built)
 

@@ -292,6 +292,12 @@ Work:
   failure. Output/transformation counts are bounded by the transformation signature, so no duplicate API
   format/output bound is added. Request-body deadlines remain bounded by the multipart byte caps plus
   Tomcat connection/keep-alive timeouts; the servlet API has no portable whole-body timeout.
+  Worker note (option A): image and video uploads now require an incoming transformation. Their worker
+  outputs are sanitized (image autorotation + full metadata stripping; video `-map_metadata -1`), and
+  the uploaded original is replaced. Raw uploads remain the only opaque original-only path. A shared
+  transform permit set and explicit Rabbit prefetch/concurrency/requeue settings bound worker work;
+  container runtime hardening, native-transform timeouts, pinned/patched production toolchains and
+  malware scanning remain deferred to the production image/orchestrator.
 - Workers: non-root, read-only FS/no network, CPU/memory/time limits, bounded concurrency, queue backpressure,
   max retries/DLQ; keep libvips/ffmpeg patched; optional malware scan/EXIF strip documented.
 - Abuse controls: social issuance quotas/rate limits per user/purpose; media upload endpoint rate limiting at
@@ -312,6 +318,10 @@ Independent verification:
   oversize rejected, oversize chunked body without `Content-Length` rejected), `UploadPreparationTest`
   (actual size vs `desiredBytes`, actual content type), and production config alignment in
   `ApplicationTest`. Wrong-magic and format/output-bound rejection remains worker-owned.
+  Worker verification implemented: `ImageProcessorTest` with the GPS/RightTop fixture (upright
+  dimensions, no EXIF/GPS), `VideoProcessorTest` metadata suppression, `TransformMediaTest` saturation,
+  and worker `ApplicationTest` prefetch/concurrency/requeue alignment. Runtime container hardening
+  remains deferred.
 - Documented restore/DR drill and replication-lag check scripts/runbook executed; audit-log redaction test
   (no `e/s/k`, tokens, keys in logs).
 

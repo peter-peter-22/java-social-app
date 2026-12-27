@@ -13,6 +13,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.time.Duration;
+
 /**
  * The image worker's own wiring: it selects the media kind and connects the shared algorithm and
  * the shared completion adapter to the libvips adapter. Everything the two workers do the same way
@@ -31,8 +33,16 @@ public class WorkerWiringConfiguration {
 
     /** The transform use case: the shared algorithm over the libvips adapter. */
     @Bean
-    TransformImage transformImage(ObjectStore objectStore, ImageProcessing imageProcessing) {
-        return new TransformImage(new TransformMedia(objectStore, "image-worker"), imageProcessing);
+    TransformImage transformImage(
+            ObjectStore objectStore,
+            ImageProcessing imageProcessing,
+            @Value("${media.worker.max-concurrent-transforms:1}") int maxConcurrentTransforms,
+            @Value("${media.worker.acquire-timeout-ms:30000}") long acquireTimeoutMs
+    ) {
+        return new TransformImage(
+                new TransformMedia(objectStore, "image-worker", maxConcurrentTransforms,
+                        Duration.ofMillis(acquireTimeoutMs)),
+                imageProcessing);
     }
 
     /**

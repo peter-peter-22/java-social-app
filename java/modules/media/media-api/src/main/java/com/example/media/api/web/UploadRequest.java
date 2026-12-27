@@ -14,7 +14,9 @@ import java.util.List;
  * the constraints stored with it are authoritative: the upload must match them, and it takes its
  * upload id and visibility from them. A request without a permission is public, it generates a
  * fresh upload id at upload start, and it is accepted only while the deployment does not require
- * a permission. The upload id is never supplied by the client.</p>
+ * a permission. The upload id is never supplied by the client. Image and video uploads require
+ * {@code incomingTransformation}: the worker's result replaces the uploaded original, strips source
+ * metadata, and applies the source orientation.</p>
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record UploadRequest(

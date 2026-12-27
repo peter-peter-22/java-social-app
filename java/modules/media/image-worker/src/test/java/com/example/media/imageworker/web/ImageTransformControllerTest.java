@@ -16,6 +16,7 @@ import com.example.media.contract.worker.CompletedImageOutput;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.PlannedImageOutput;
+import com.example.media.contract.worker.WorkerBusyException;
 import com.example.media.imageworker.transform.TransformImage;
 import com.example.media.worker.spring.MediaJsonConfiguration;
 import org.junit.jupiter.api.Test;
@@ -105,6 +106,23 @@ class ImageTransformControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void busyWorkerIsServiceUnavailable() throws Exception {
+        var command = new ImageTransformCommand(
+                JOB,
+                new ObjectRef("eu-west", "uploads", "3f2b/original_jpg"),
+                List.of(new PlannedImageOutput(
+                        null,
+                        PLACEMENT,
+                        new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(50)))));
+        when(transformImage.transform(any())).thenThrow(new WorkerBusyException("busy"));
+
+        mockMvc.perform(post("/api/transform/image")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(command)))
+                .andExpect(status().isServiceUnavailable());
     }
 
     @Test

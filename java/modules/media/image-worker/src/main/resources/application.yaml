@@ -18,6 +18,13 @@ spring:
     password: ${SPRING_RABBITMQ_PASSWORD:guest}
     listener:
       simple:
+        # Consumer-side backpressure: one in-flight command per worker and one transform at a time.
+        # An unrecoverable failure or an exhausted retry is rejected to the dead-letter exchange,
+        # never requeued forever.
+        prefetch: 1
+        concurrency: 1
+        max-concurrency: 1
+        default-requeue-rejected: false
         retry:
           enabled: true
           max-attempts: 5
@@ -32,6 +39,12 @@ server:
 # The retry policy is the same as the API's blocking worker call: transport failures and server
 # errors are retried, a 4xx answer (the attempt can never accept the result) is not.
 media:
+  # One semaphore bounds both the blocking HTTP transform endpoint and the queue listener. The
+  # listener's prefetch above bounds in-flight broker messages; this bound protects the native
+  # libvips work when several HTTP uploads arrive at once.
+  worker:
+    max-concurrent-transforms: 1
+    acquire-timeout-ms: 30000
   api:
     base-url: ${MEDIA_API_BASE_URL:http://localhost:8090}
     admin-key: ${MEDIA_ADMIN_KEY:dev-admin-key}

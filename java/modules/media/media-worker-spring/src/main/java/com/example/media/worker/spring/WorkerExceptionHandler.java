@@ -1,7 +1,9 @@
 package com.example.media.worker.spring;
 
+import com.example.media.contract.worker.WorkerBusyException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -21,6 +23,12 @@ public class WorkerExceptionHandler {
     @ExceptionHandler({IllegalArgumentException.class, HttpMessageNotReadableException.class})
     ResponseEntity<Void> badRequest(RuntimeException exception) {
         return ResponseEntity.badRequest().build();
+    }
+
+    /** Saturated worker: the caller may retry; it is not a bad command or a permanent failure. */
+    @ExceptionHandler(WorkerBusyException.class)
+    ResponseEntity<Void> busy(WorkerBusyException exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
     }
 
     @ExceptionHandler(Exception.class)

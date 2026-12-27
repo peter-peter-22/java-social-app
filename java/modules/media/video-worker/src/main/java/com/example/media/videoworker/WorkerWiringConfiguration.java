@@ -14,6 +14,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 
+import java.time.Duration;
+
 /**
  * The video worker's own wiring: it selects the media kind and connects the shared algorithm and
  * the shared completion adapter to the ffmpeg adapter. Everything the two workers do the same way
@@ -32,8 +34,16 @@ public class WorkerWiringConfiguration {
 
     /** The transform use case: the shared algorithm over the ffmpeg adapter. */
     @Bean
-    TransformVideo transformVideo(ObjectStore objectStore, VideoProcessing videoProcessing) {
-        return new TransformVideo(new TransformMedia(objectStore, "video-worker"), videoProcessing);
+    TransformVideo transformVideo(
+            ObjectStore objectStore,
+            VideoProcessing videoProcessing,
+            @Value("${media.worker.max-concurrent-transforms:1}") int maxConcurrentTransforms,
+            @Value("${media.worker.acquire-timeout-ms:30000}") long acquireTimeoutMs
+    ) {
+        return new TransformVideo(
+                new TransformMedia(objectStore, "video-worker", maxConcurrentTransforms,
+                        Duration.ofMillis(acquireTimeoutMs)),
+                videoProcessing);
     }
 
     /**

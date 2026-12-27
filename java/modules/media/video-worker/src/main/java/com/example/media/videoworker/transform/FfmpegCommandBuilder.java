@@ -23,6 +23,9 @@ import java.util.concurrent.TimeUnit;
  * keeps the aspect ratio and the even-dimension requirement in one Java calculation instead of a
  * set of ffmpeg filter expressions, and it needs no filter graph at all.</p>
  *
+ * <p>Every output disables source metadata ({@code -map_metadata -1}, {@code -map_chapters -1}) so
+ * phone/container tags and location metadata are not inherited from the upload.</p>
+ *
  * <p>Per-stream settings are not exposed by {@code net.bramp.ffmpeg}'s builder API, so the HLS
  * variants use output-level extra arguments (stream specifiers such as {@code -b:v:0} and
  * {@code -map}). Keeping all of that syntax here is what keeps it out of the domain.</p>
@@ -78,6 +81,9 @@ final class FfmpegCommandBuilder {
                 .addOutput(entryPoint);
 
         applyCommonVideo(output, mp4.video(), true);
+        // The source is re-encoded, but ffmpeg copies container/stream metadata by default. Media
+        // objects must not carry source GPS, device, or other private metadata.
+        output.addExtraArgs("-map_metadata", "-1", "-map_chapters", "-1");
         var target = targetResolution(
                 sourceWidth, sourceHeight, mp4.video().limitWidth(), mp4.video().limitHeight());
         if (needsScale(target, sourceWidth, sourceHeight))
@@ -118,6 +124,9 @@ final class FfmpegCommandBuilder {
                 .setHlsListSize(0)
                 .setMasterPlName(HLS_MASTER_PLAYLIST)
                 .addExtraArgs("-hls_segment_type", "fmp4", "-hls_flags", "independent_segments");
+
+        // Do not copy source container metadata into the playlists/segments either.
+        output.addExtraArgs("-map_metadata", "-1", "-map_chapters", "-1");
 
         // The rate control is emitted per variant below so a track can override the defaults
         // without relying on ffmpeg's precedence between -crf and -crf:v:N.

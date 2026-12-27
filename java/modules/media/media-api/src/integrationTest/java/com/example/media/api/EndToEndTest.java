@@ -559,7 +559,7 @@ public class EndToEndTest {
         // The permission allows the profile variant only; the request asks for another variant.
         var permission = permission(600);
         var mismatched = new MediaClient.UploadRequest(
-                permission.token(), "jpg", null, null, List.of("profile", "optimize"), null, false);
+                permission.token(), "jpg", null, null, List.of(), "optimize", false);
 
         assertForbidden(() -> client.uploadImage(mismatched, content, "image.jpg", "image/jpeg"));
     }
@@ -586,11 +586,12 @@ public class EndToEndTest {
      */
     @Test
     void aRepeatedUploadOfTheSamePermissionReturnsTheExistingUploadIdempotently() throws Exception {
+        registerTransformations();
         var issued = adminClient.createUploadPermission(new MediaAdminClient.NewUploadPermission(
-                "jpg", null, null, List.of(), null, UploadVisibility.PUBLIC, 600L, 2));
+                "jpg", null, null, List.of(), "optimize", UploadVisibility.PUBLIC, 600L, 2));
         var uploadId = issued.uploadId();
         var request = new MediaClient.UploadRequest(
-                issued.permission(), "jpg", null, null, null, null, false);
+                issued.permission(), "jpg", null, null, null, "optimize", false);
 
         var first = client.uploadImage(request, imageBytes(), "image.jpg", "image/jpeg");
         var second = client.uploadImage(request, imageBytes(), "image.jpg", "image/jpeg");
@@ -835,13 +836,13 @@ public class EndToEndTest {
             boolean async
     ) {
         return new MediaClient.UploadRequest(
-                permission.token(), "mp4", "video/mp4", null, eagerTransformations, null, async);
+                permission.token(), "mp4", "video/mp4", null, eagerTransformations, "video-original", async);
     }
 
     /** A one-use public permission for one MP4 with the given eager transformations. */
     private MintedPermission videoPermission(long expiresInSeconds, List<String> transformations) {
         var issued = adminClient.createUploadPermission(new MediaAdminClient.NewUploadPermission(
-                "mp4", "video/mp4", null, transformations, null,
+                "mp4", "video/mp4", null, transformations, "video-original",
                 UploadVisibility.PUBLIC, expiresInSeconds, 1));
         return new MintedPermission(issued.permission(), issued.uploadId());
     }
@@ -853,7 +854,21 @@ public class EndToEndTest {
 
     /** Registers the video transformation the journeys use: a fast H.264 MP4. */
     private void registerVideoTransformation() {
+        registerVideoOriginalTransformation();
         adminClient.registerTransformation("preview", new VideoTransformationSpec(
+                VideoEncoding.Mp4.builder()
+                        .video(VideoEncoding.VideoSettings.builder()
+                                .codec(VideoEncoding.VideoCodec.H264)
+                                .preset(VideoEncoding.VideoEncodingPreset.veryfast)
+                                .constantRateFactor(30)
+                                .build())
+                        .audio(VideoEncoding.AudioSettings.aac())
+                        .build()));
+    }
+
+    /** The incoming result that replaces the uploaded original with a sanitized MP4. */
+    private void registerVideoOriginalTransformation() {
+        adminClient.registerTransformation("video-original", new VideoTransformationSpec(
                 VideoEncoding.Mp4.builder()
                         .video(VideoEncoding.VideoSettings.builder()
                                 .codec(VideoEncoding.VideoCodec.H264)
@@ -866,6 +881,7 @@ public class EndToEndTest {
 
     /** Registers the HLS transformation the journeys use: one H.264 track in two-second segments. */
     private void registerHlsTransformation() {
+        registerVideoOriginalTransformation();
         adminClient.registerTransformation("hls", new VideoTransformationSpec(
                 VideoEncoding.Hls.builder()
                         .video(VideoEncoding.VideoSettings.builder()
@@ -926,7 +942,7 @@ public class EndToEndTest {
     /** A one-use public video permission whose terminal outcome is reported to the webhook. */
     private MintedPermission videoWebhookPermission(long expiresInSeconds) {
         var issued = adminClient.createUploadPermission(new MediaAdminClient.NewUploadPermission(
-                "mp4", "video/mp4", null, List.of("preview"), null,
+                "mp4", "video/mp4", null, List.of("preview"), "video-original",
                 UploadVisibility.PUBLIC, expiresInSeconds, 1, true));
         return new MintedPermission(issued.permission(), issued.uploadId());
     }

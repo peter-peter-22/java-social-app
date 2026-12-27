@@ -42,6 +42,8 @@ public class ImageUploadController {
     @Operation(
             summary = "Upload an image",
             description = "Multipart upload with a JSON body part and a file part. "
+                    + "An incoming transformation is required: the worker's result replaces the "
+                    + "uploaded original with sanitized, upright media. "
                     + "A blocking upload finalizes before responding (200); a queued upload "
                     + "returns 202 with async=true and the client polls the status endpoint. "
                     + "A permission-less request is public and is accepted only while the "

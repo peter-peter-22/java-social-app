@@ -12,6 +12,8 @@ Starting the media API in addition makes the whole network work together, making
 - `image-worker` runs on the fixed host port `8082` (container `8092`) and consumes `media.worker.image-transform`.
 - `video-worker` runs on the fixed host port `8084` (container `8093`) and consumes `media.worker.video-transform`. It mounts its own jar into the same dev image, because that image already installs ffmpeg next to libvips.
 - Both call the API's completion endpoint through the host gateway (`host.docker.internal`) after an async transform.
+- This is a development image, not the production runtime. The entrypoint starts as root only to chown the Gradle volume and then drops to the host UID/GID. The production image must use a fixed non-root user, a minimal JRE + pinned libvips/ffmpeg runtime, a read-only root with a writable tmpfs work directory, egress allowlisting, cgroup CPU/memory/PID/time limits, and a patching/SBOM/vulnerability-scanning pipeline. Those controls are intentionally deferred until the production image and orchestration target exist; Testcontainers/dev compose cannot faithfully enforce them.
+- Worker content handling is hardened independently of the container: image/video uploads require an incoming transformation, the image worker autorotates and strips EXIF/GPS (the video worker disables source metadata), and the shared transform permit set plus listener prefetch/concurrency bounds native work.
 
 ## Database
 

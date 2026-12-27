@@ -21,6 +21,7 @@ import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.PlannedImageOutput;
 import com.example.media.contract.worker.PlannedVideoOutput;
 import com.example.media.contract.worker.VideoTransformCommand;
+import com.example.media.contract.worker.WorkerBusyException;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -30,8 +31,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -248,6 +254,55 @@ class TransformMediaTest {
         verify(objectStore, never()).put(any(), any(), any());
         assertThat(lastOutputDir.get()).isNotNull();
         assertThat(Files.exists(lastOutputDir.get().getParent())).isFalse();
+    }
+
+    @Test
+    void rejectsWhenAllTransformSlotsAreBusy() throws Exception {
+        var limiter = new TransformMedia(objectStore, "limited-worker", 1, Duration.ofMillis(100));
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        MediaProcessing<ImageTransformationSpec, ImageMetadata> blocking =
+                new MediaProcessing<>() {
+                    @Override
+                    public ImageMetadata readMetadata(Path file) {
+                        return new ImageMetadata(400, 300);
+                    }
+
+                    @Override
+                    public ProcessedFile<ImageMetadata> process(
+                            Path source, Path outputDir, ImageTransformationSpec spec) {
+                        started.countDown();
+                        try {
+                            assertThat(release.await(2, TimeUnit.SECONDS)).isTrue();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException("interrupted blocking transform", e);
+                        }
+                        var entryPoint = outputDir.resolve("default.webp");
+                        try {
+                            Files.write(entryPoint, new byte[3]);
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                        return new ProcessedFile<>(entryPoint, new ImageMetadata(10, 10));
+                    }
+                };
+        var command = new ImageTransformCommand(JOB, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            var first = executor.submit(() -> limiter.transform(command, blocking));
+            assertThat(started.await(2, TimeUnit.SECONDS)).isTrue();
+
+            assertThatThrownBy(() -> limiter.transform(command, blocking))
+                    .isInstanceOf(WorkerBusyException.class)
+                    .hasMessageContaining("no free transform slot");
+
+            release.countDown();
+            assertThat(first.get(2, TimeUnit.SECONDS).outputs()).hasSize(1);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
     }
 
     private static PlannedImageOutput plannedOutput(String transformationName, ImageTransformationSpec spec) {

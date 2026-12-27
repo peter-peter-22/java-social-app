@@ -60,6 +60,9 @@ testing {
                 implementation(project(":media-worker-core"))
                 // The format proofs decode outputs with the format-specific vips loaders.
                 implementation(libs.vips.ffm.core)
+                // Read the output's EXIF/GPS directories: the metadata regression is not visible in
+                // dimensions alone.
+                implementation(libs.metadata.extractor)
 
                 implementation("org.springframework.boot:spring-boot-starter-test")
 

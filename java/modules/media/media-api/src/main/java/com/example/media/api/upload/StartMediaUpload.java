@@ -24,6 +24,8 @@ import java.util.List;
  * is written before finalization.
  *
  * <p>Each upload execution is represented by its original asset id in an {@link UploadJobContext}.
+ * The incoming transformation is mandatory for image and video uploads: its worker result replaces
+ * the uploaded original, so the public media is always re-encoded and stripped of source metadata.
  * The blocking path finalizes in-process; the async path publishes the context to the worker and
  * returns immediately. Terminal failures report to the outcome webhook when configured.</p>
  */
@@ -63,7 +65,10 @@ public class StartMediaUpload<
         pipeline.validateFile(file);
         var eagerNames = validatedEagerNames(request);
         var incomingName = validatedIncomingName(request);
-        if (incomingName != null && eagerNames.contains(incomingName))
+        if (incomingName == null)
+            throw new IllegalArgumentException(
+                    "an incoming transformation is required for image and video uploads");
+        if (eagerNames.contains(incomingName))
             throw new IllegalArgumentException(
                     "the incoming transformation must not be repeated as an eager transformation: " + incomingName);
 
