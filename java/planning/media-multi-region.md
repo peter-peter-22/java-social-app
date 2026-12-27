@@ -46,6 +46,12 @@ Out of scope: surviving a whole region loss, CDN/edge routing, direct browser→
   as a deliberate wire-format change; queue and DLQ names stay identical.
 - **Single-region mode uses the same schema and code** with one configured region (primary region only, no
   peers, no replication).
+- **Conditional staging writes; no copy no-replace guard.** Staging objects are created with
+  `PutObject`/`UploadObject` `If-None-Match: *` (verified on the pinned image, single-part and multipart).
+  Permanent media keys are fresh asset-id keys and never reused, so the pinned Silo ignoring `CopyObject`
+  destination `If-None-Match` is accepted; no pre-copy existence check is added (racy and unnecessary). The
+  pinned image has no `AbortIncompleteMultipartUpload` lifecycle action; incomplete staging uploads use the
+  global `api.stale_uploads_expiry` and `stale_uploads_cleanup_interval` settings.
 
 ## Verification gates (step 1)
 
@@ -54,7 +60,8 @@ Out of scope: surviving a whole region loss, CDN/edge routing, direct browser→
    Hibernate `ddl-auto: validate` and repository queries with the region column; upload PK implicit unique
    check behavior. Fallback: visible custom region column with read-only mapping or native queries in the
    registry adapter.
-2. MinIO: server-side copy no-overwrite and missing-source failure; versioning, async per-bucket replication,
+2. MinIO: conditional staging `PutObject`/`UploadObject` no-replacement guard (single and multipart),
+   server-side copy overwrite and missing-source failure; versioning, async per-bucket replication,
    delete-marker replication, lifecycle configuration; replication target configuration with pinned `mc`/
    admin API.
 3. Ed25519 token codec, key rotation (`kid` + previous public key), test signing in media end-to-end tests.
@@ -164,10 +171,12 @@ Work:
 
 - Contracts/ports: remove `ObjectLifetime`/`ObjectTag`; `ObjectStore` exposes `stagingPlacement()` and
   `homePlacement()`, takes refs without lifetime, and adds `promote(List<ObjectMove>)` (server-side staging→
-  media copy, missing source fails, no-overwrite guard, best-effort staging delete).
-- MinIO adapter/reconciliation: `staging` bucket with expire-all + abort-multipart lifecycle, `media` bucket
-  with versioning (replication wiring is step 5); no tag writes; local-only reconciliation; properties
-  (`staging`/`media` bucket names, expiry days, home region).
+  media copy, missing source fails, no no-replace guard because destination keys are unique asset-id keys,
+  best-effort staging delete).
+- MinIO adapter/reconciliation: `staging` bucket with expire-all lifecycle (the pinned image drops
+  `AbortIncompleteMultipartUpload`; configure `api.stale_uploads_expiry`/cleanup interval for incomplete
+  uploads), `media` bucket with versioning (replication wiring is step 5); no tag writes; local-only
+  reconciliation; properties (`staging`/`media` bucket names, expiry days, home region).
 - Workers: write results to the staging placement; fresh result asset ids per execution remain; no DB.
 - Media API:
   - `UploadPreparation`: no asset row; reserves original asset id, writes original to staging; builds the

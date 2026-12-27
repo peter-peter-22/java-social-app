@@ -16,3 +16,14 @@ The Minio client types, the tags, and the reconciliation stay inside this module
 services use the `ObjectStore` port only; the `ObjectLifetime` of the contract is the only
 lifecycle knob they get. Transient Minio failures are classified as
 `RecoverableObjectStoreException`, so the shared retry conditions retry them.
+
+## Bucket replication service verification
+
+`src/serviceVerificationTest` is the two-site black-box certificate suite for the pinned Silo and
+mc images: per-bucket versioning and two-way async replication of `media`, regional `staging`
+isolation and lifecycle, delete markers, server-side copy behavior and catch-up after a site
+restart. It is not part of `check`, needs Docker, and runs with
+`./gradlew :object-storage:serviceVerificationTest` in about 20 seconds.
+
+Rules this source set must keep following, and the results measured on the pinned images, are in
+`src/serviceVerificationTest/AGENTS.md`.
