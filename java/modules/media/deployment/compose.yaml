@@ -23,8 +23,9 @@ services:
       # The image worker has no database and runs no migrations. It only moves objects through Minio.
       MINIO_RECONCILIATION_ENABLED: "false"
       MINIO_HOME_REGION: "test"
-      MINIO_UPLOADS_CONFIGURATION_BUCKET_NAME: "uploads"
-      MINIO_UPLOADS_CONFIGURATION_EXPIRATION_DAYS: "1"
+      MINIO_STAGING_BUCKET_NAME: "staging"
+      MINIO_STAGING_EXPIRATION_DAYS: "1"
+      MINIO_MEDIA_BUCKET_NAME: "media"
       MINIO_REGIONS_0_ENDPOINT: "http://minio:9000"
       MINIO_REGIONS_0_ACCESS_KEY: "minioadmin"
       MINIO_REGIONS_0_SECRET_KEY: "minioadmin"
@@ -62,8 +63,9 @@ services:
       # No database and no migrations: the worker only moves objects through Minio.
       MINIO_RECONCILIATION_ENABLED: "false"
       MINIO_HOME_REGION: "test"
-      MINIO_UPLOADS_CONFIGURATION_BUCKET_NAME: "uploads"
-      MINIO_UPLOADS_CONFIGURATION_EXPIRATION_DAYS: "1"
+      MINIO_STAGING_BUCKET_NAME: "staging"
+      MINIO_STAGING_EXPIRATION_DAYS: "1"
+      MINIO_MEDIA_BUCKET_NAME: "media"
       MINIO_REGIONS_0_ENDPOINT: "http://minio:9000"
       MINIO_REGIONS_0_ACCESS_KEY: "minioadmin"
       MINIO_REGIONS_0_SECRET_KEY: "minioadmin"
@@ -119,6 +121,11 @@ services:
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
+      # The pinned image drops AbortIncompleteMultipartUpload from bucket lifecycle rules, so
+      # incomplete multipart uploads are cleaned by the server-global api settings. Complete
+      # staging objects expire through the staging bucket lifecycle (MINIO_STAGING_EXPIRATION_DAYS).
+      MINIO_API_STALE_UPLOADS_EXPIRY: "24h"
+      MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL: "6h"
     #    volumes:
     #      - minio_data:/data
     ports:

@@ -53,6 +53,7 @@
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/media/object-storage/java.object-storage.test.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/media/object-storage/java.object-storage.test.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-api/java.social-api.main.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-api/java.social-api.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-api/java.social-api.test.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-api/java.social-api.test.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-client/java.social-client.main.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-client/java.social-client.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-client/java.social-client.test.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-client/java.social-client.test.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-contract/java.social-contract.main.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-contract/java.social-contract.main.iml" />
       <module fileurl="file://$PROJECT_DIR$/.idea/modules/modules/social/social-contract/java.social-contract.test.iml" filepath="$PROJECT_DIR$/.idea/modules/modules/social/social-contract/java.social-contract.test.iml" />

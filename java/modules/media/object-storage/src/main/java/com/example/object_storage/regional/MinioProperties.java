@@ -1,5 +1,6 @@
 package com.example.object_storage.regional;
 
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -14,7 +15,8 @@ import java.util.List;
 public record MinioProperties(
         @NotBlank String homeRegion,
         @NotNull ReconciliationConfiguration reconciliation,
-        @NotNull UploadsConfiguration uploadsConfiguration,
+        @NotNull StagingConfiguration staging,
+        @NotNull MediaConfiguration media,
         @NotEmpty List<MinioRegion> regions
 ) {
     public record MinioRegion(
@@ -31,12 +33,20 @@ public record MinioProperties(
     }
 
     /**
-     * @param expirationDays This controls the max lifespan of the temporal objects and the uploads.
-     *                       Days are the smallest unit Minio can set for object expiration and upload expiration.
+     * The regional staging bucket: temporary upload and worker objects.
+     *
+     * @param expirationDays the max lifespan of a staged object; days are the smallest unit Minio
+     *                       can set for object expiration
      */
-    public record UploadsConfiguration(
-            @NotNull String bucketName,
-            @NotNull int expirationDays
+    public record StagingConfiguration(
+            @NotBlank String bucketName,
+            @Min(1) int expirationDays
+    ) {
+    }
+
+    /** The regional media bucket: the permanent objects of finalized assets (versioned). */
+    public record MediaConfiguration(
+            @NotBlank String bucketName
     ) {
     }
 }

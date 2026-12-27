@@ -17,10 +17,11 @@ come from it.
   use case and posts the result to `/api/completion/video`. Unrecoverable failures dead-letter to
   `media.worker.video-transform.failed`, where the API marks the attempt failed.
 
-Every execution allocates a fresh asset id and prefix for each output, so a retried or redelivered
-command never overwrites files from an earlier execution. An MP4 output reports the file as its
-entry point; an HLS output reports the master playlist as the entry point and every playlist and
-segment as an object.
+The worker writes its results to the staging placement the command names. Every execution allocates
+a fresh asset id and prefix for each output, so a retried or redelivered command never overwrites
+files from an earlier execution; a staging collision allocates a fresh id. An MP4 output reports
+the file as its entry point; an HLS output reports the master playlist as the entry point and every
+playlist and segment as an object.
 
 No database, no Liquibase, and no dependency on the media API or the registry. The API owns
 finalization, and it derives the result's delivery protocol from the encoding (`VIDEO` for MP4,

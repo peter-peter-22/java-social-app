@@ -2,9 +2,8 @@ package com.example.media.api.upload;
 
 import com.example.media.api.security.UploadPermissionValidator;
 import com.example.media.contract.asset.*;
-import com.example.media.contract.object.ObjectLifetime;
+import com.example.media.contract.object.ObjectAlreadyExistsException;
 import com.example.media.contract.object.ObjectRef;
-import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
@@ -12,21 +11,25 @@ import com.example.media.contract.worker.OriginalFile;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.InputStream;
 import java.util.List;
 
 /**
- * Shared validation, permission consumption, and original-object storage for every upload.
+ * Shared validation, permission consumption, and original-object staging for every upload.
+ *
+ * <p>No registry row is written before finalization: the upload only reserves a fresh original
+ * asset id and writes the original file to the staging placement. The original-file descriptor is
+ * carried in the job context so the finalize can register the kept original from the descriptor.</p>
  */
 @Service
 @RequiredArgsConstructor
 public class UploadPreparation {
-    private final AssetStore assetStore;
+    /** How many fresh original asset ids one preparation tries when the staging key exists. */
+    private static final int MAX_STAGING_COLLISION_ATTEMPTS = 3;
+
     private final ObjectStore objectStore;
     private final UploadPermissionValidator uploadPermissionValidator;
-    private final TransactionTemplate transactions;
 
     /** Pure validation, before transformation resolution or any reservation and storage calls. */
     ValidatedFile validate(StartMediaUpload.Request request, long bytes, @Nullable String contentType) {
@@ -44,10 +47,10 @@ public class UploadPreparation {
     }
 
     /**
-     * Consumes one use of the presented permission, registers the original finalizing asset, and
-     * stores the temporary original object. The returned plan carries the upload id (the
-     * permission's, or a fresh one in permission-less mode), the original-file descriptor, and the
-     * visibility for the finalize or worker context.
+     * Consumes one use of the presented permission, reserves a fresh original asset id, and
+     * writes the original object to the staging placement. No registry row is written. The
+     * returned plan carries the upload id (the permission's, or a fresh one in permission-less
+     * mode), the original-file descriptor, and the staging placement for the planned results.
      */
     PreparedUpload prepare(
             StartMediaUpload.Request request,
@@ -57,8 +60,6 @@ public class UploadPreparation {
             List<String> eagerNames,
             @Nullable String incomingName
     ) {
-        var placement = objectStore.homePlacement();
-        var originalId = AssetId.generate();
         var entryPoint = "original." + file.extension();
         var permission = uploadPermissionValidator.consume(
                 request.permission(),
@@ -69,18 +70,22 @@ public class UploadPreparation {
         var webhookEnabled = permission != null && permission.webhookEnabled();
         var originalFile = new OriginalFile(
                 protocol, file.contentType(), file.extension(), entryPoint, file.bytes());
-        var reservation = transactions.execute(_ -> {
-            assetStore.registerAsset(new NewAsset(
-                    originalId, placement, protocol, file.contentType(), entryPoint, file.extension(),
-                    false, file.bytes(), List.of(entryPoint)));
-            return new PreparedUpload(
-                    uploadId, originalId, originalFile, placement,
-                    placement.prefixOf(originalId).resolve(entryPoint),
-                    visibility, webhookEnabled);
-        });
-        // Remote storage stays outside the transaction; unfinished uploads retain the cleanup policy.
-        objectStore.put(reservation.source(), content, file.bytes(), file.contentType(), ObjectLifetime.TEMPORARY);
-        return reservation;
+        var stagingPlacement = objectStore.stagingPlacement();
+        for (int attempt = 1; ; attempt++) {
+            var originalId = AssetId.generate();
+            var source = stagingPlacement.prefixOf(originalId).resolve(entryPoint);
+            try {
+                objectStore.put(source, content, file.bytes(), file.contentType());
+                return new PreparedUpload(
+                        uploadId, originalId, originalFile, stagingPlacement, source,
+                        visibility, webhookEnabled);
+            } catch (ObjectAlreadyExistsException collision) {
+                // A fresh UUIDv4 colliding with an existing staging key is practically impossible;
+                // there is no registry row to update, so a fresh asset id is simply reserved again.
+                if (attempt >= MAX_STAGING_COLLISION_ATTEMPTS)
+                    throw collision;
+            }
+        }
     }
 
     record ValidatedFile(String extension, long bytes, String contentType) {
@@ -90,7 +95,7 @@ public class UploadPreparation {
             UploadId uploadId,
             AssetId originalAssetId,
             OriginalFile originalFile,
-            AssetPlacement placement,
+            AssetPlacement stagingPlacement,
             ObjectRef source,
             UploadVisibility visibility,
             boolean webhookEnabled

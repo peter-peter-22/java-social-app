@@ -10,9 +10,11 @@ goes through the JDK logger.
   in-memory fake.
 - `TransformMedia` is the algorithm every worker runs: download the source, read its metadata,
   transform it once per planned output, upload the produced files under a freshly allocated asset
-  prefix, and report the outputs in the command's order — that order is the wire contract with the
-  API. Every object is written `ObjectLifetime.TEMPORARY`; the API owns finalization. A fresh asset
-  id per execution is what makes a retry or a redelivery safe.
+  prefix to the staging placement the planned output names, and report the outputs in the command's
+  order — that order is the wire contract with the API. No registry row is written and no object is
+  tagged; the API owns finalization and promotion. A fresh asset id per execution is what makes a
+  retry or a redelivery safe; a staging collision allocates a fresh asset id and retries the
+  output.
 - `MediaOutput<M>` and `MediaTransformOutcome<M>` are the neutral result records; the worker's thin
   mapping service turns them into the contract's per-kind records (`CompletedImageOutput`,
   `CompletedVideoOutput`).
@@ -22,5 +24,5 @@ goes through the JDK logger.
 ## Tests
 
 `TransformMediaTest` locks the algorithm against a fake `MediaProcessing`: the output order, the
-fresh asset ids and object keys of a retried command, the temporary lifetime of the uploads, and the
-cleanup of the work directory on success and on failure.
+fresh asset ids and object keys of a retried command, the staging uploads (no tags), the fresh id
+of a staging collision, and the cleanup of the work directory on success and on failure.

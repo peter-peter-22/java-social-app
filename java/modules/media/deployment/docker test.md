@@ -17,8 +17,10 @@ this message when the ports are taken.
 ## Development workflow
 
 `build.bash` builds the images, `run.bash` starts the containers, then start the `media-api`
-application (set `MINIO_RECONCILIATION_ENABLED=true` so it provisions the uploads bucket) or run
-the test suite above.
+application (set `MINIO_RECONCILIATION_ENABLED=true` so it provisions the staging and media buckets)
+or run the test suite above. The `minio` container sets the server-global incomplete-upload
+settings (`MINIO_API_STALE_UPLOADS_EXPIRY`, `MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL`) because the
+pinned image drops `AbortIncompleteMultipartUpload` from bucket lifecycle rules.
 
 ## Transformation tests
 

@@ -1,7 +1,7 @@
 package com.example.media.api.upload;
 
 import com.example.media.contract.asset.*;
-import com.example.media.contract.object.ObjectLifetime;
+import com.example.media.contract.object.ObjectMove;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
@@ -15,6 +15,7 @@ import com.example.media.contract.worker.CompletedOutput;
 import com.example.media.contract.worker.TransformResult;
 import com.example.media.contract.worker.UploadJobContext;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -27,14 +28,30 @@ import java.util.List;
 /**
  * The complete-upload use case: finalize one upload job from a worker result or the stored original.
  *
+ * <p>Nothing is registered before finalization. The finalize has two transactions separated by the
+ * server-side promotion of the kept objects from the staging bucket to the media bucket:</p>
+ *
+ * <ol>
+ *   <li>tx1 registers the kept assets (the main asset — the incoming result when requested, the
+ *       original otherwise — and the eager variant results) with their metadata in the
+ *       {@link AssetStatus#FINALIZING} state;</li>
+ *   <li>promotion copies every kept object staging→media, proving that no staged object expired;</li>
+ *   <li>tx2 inserts the upload row under the job's upload id first, moves the kept assets to
+ *       {@link AssetStatus#READY}, and inserts the variant rows.</li>
+ * </ol>
+ *
  * <p>The finalize never pre-reads the upload row. The single global operation is the insert of the
  * upload row under the job's upload id (the primary key): the first insert wins, and a competing
- * insert fails with {@link UploadIdTakenException} and rolls the losing transaction back. The
- * loser then returns the existing upload idempotently; its result assets stay {@code FINALIZING}
- * and the periodic cleanup removes them. The job context supplies the plan, the visibility, and
- * the upload id. When a success webhook is enabled it is called before the finalize commit: a
- * rejected webhook is an unrecoverable upload failure and no upload row is written.</p>
+ * insert fails with {@link UploadIdTakenException} and rolls the losing tx2 back. The loser
+ * returns the existing upload idempotently; its tx1 assets stay {@code FINALIZING} and the periodic
+ * cleanup removes them together with their promoted objects. A failed promotion leaves the tx1 rows
+ * {@code FINALIZING} for the same cleanup, while the staging objects expire by the staging bucket
+ * lifecycle.</p>
+ *
+ * <p>The success webhook is a notification sent after the finalize commit, never a publication
+ * gate: a webhook rejection is logged and the committed upload stays finalized.</p>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CompleteMediaUpload {
@@ -86,55 +103,55 @@ public class CompleteMediaUpload {
             plannedTransformations.add(incomingTransformation);
         plannedTransformations.addAll(eagerTransformations);
 
-        var placement = objectStore.homePlacement();
+        var stagingPlacement = objectStore.stagingPlacement();
+        var homePlacement = objectStore.homePlacement();
         var resultIds = new HashSet<AssetId>();
         for (var output : outputs) {
             if (!resultIds.add(output.assetId()))
                 throw new IllegalStateException(
                         "the worker returned the same asset id twice for upload " + uploadId.value());
-            if (!placement.prefixOf(output.assetId()).equals(output.prefix()))
+            if (output.assetId().equals(originalAssetId))
+                throw new IllegalStateException(
+                        "the worker returned the original asset id as a result for upload " + uploadId.value());
+            if (!stagingPlacement.prefixOf(output.assetId()).equals(output.prefix()))
                 throw new IllegalStateException(
                         "the worker returned an unexpected prefix for asset " + output.assetId().value());
         }
-
-        for (int i = 0; i < outputs.size(); i++)
-            registerResultAsset(
-                    placement,
-                    outputs.get(i),
-                    AssetDeliveryProtocol.of(plannedTransformations.get(i).spec()));
-
-        if (sourceMetadata != null)
-            attachMetadata(originalAssetId, sourceMetadata);
 
         var mainAssetId = incomingOutput == null ? originalAssetId : incomingOutput.assetId();
         var keptIds = new ArrayList<AssetId>();
         keptIds.add(mainAssetId);
         for (var output : eagerOutputs)
             keptIds.add(output.assetId());
-        var keptRefs = new ArrayList<ObjectRef>();
-        if (incomingOutput == null) {
-            var originalAsset = assetStore.findAsset(originalAssetId)
-                    .orElseThrow(() -> new IllegalStateException(
-                            "the original asset of upload " + uploadId.value() + " is missing"));
-            for (var object : originalAsset.objects())
-                keptRefs.add(originalAsset.prefix().resolve(object));
-        }
-        for (var output : outputs)
-            for (var object : output.objects())
-                keptRefs.add(output.prefix().resolve(object));
 
-        // Removing the expiration is the existence check, so an expired file fails here.
-        objectStore.setLifetime(keptRefs, ObjectLifetime.PERMANENT);
+        // Tx1: register the kept assets and their metadata as FINALIZING. The original is only
+        // registered when it stays the main asset; an incoming result replaces it and the original
+        // staging object expires by the staging lifecycle.
+        transactions.executeWithoutResult(_ -> {
+            if (incomingOutput == null) {
+                registerOriginal(job, homePlacement);
+                if (sourceMetadata != null)
+                    attachMetadata(originalAssetId, sourceMetadata);
+            }
+            for (int i = 0; i < outputs.size(); i++)
+                registerResultAsset(
+                        homePlacement,
+                        outputs.get(i),
+                        AssetDeliveryProtocol.of(plannedTransformations.get(i).spec()));
+        });
 
-        // The success webhook is the publication gate: a rejection or exhausted retries fails the upload.
-        if (job.hasOutcomeWebhook())
-            socialOutcomeWebhook.success(job, null);
+        // Promotion copies the kept objects from staging to the media bucket. The copy is the
+        // existence check: a missing staging object fails the finalize, and the committed tx1 rows
+        // stay FINALIZING for the periodic cleanup.
+        objectStore.promote(promotionMoves(job, outputs, incomingOutput == null, stagingPlacement, homePlacement));
 
+        // Tx2: the upload row insert comes first: the upload id is its primary key, so a duplicate
+        // completion loses here and the whole losing transaction rolls back. The assets become
+        // READY and the variant rows are inserted in the same transaction.
+        Upload upload;
         try {
-            return transactions.execute(_ -> {
-                // The upload row insert comes first: the upload id is its primary key, so a
-                // duplicate completion loses here and the whole losing transaction rolls back.
-                var upload = uploadRegistry.registerUpload(
+            upload = transactions.execute(_ -> {
+                var registered = uploadRegistry.registerUpload(
                         new NewUpload(
                                 uploadId,
                                 mainAssetId,
@@ -147,19 +164,35 @@ public class CompleteMediaUpload {
                 for (int i = 0; i < eagerOutputs.size(); i++) {
                     var transformation = eagerTransformations.get(i);
                     variants.add(new NewVariant(
-                            new VariantId(upload.id(), transformation.id()),
+                            new VariantId(registered.id(), transformation.id()),
                             transformation.currentVersionId(),
                             eagerOutputs.get(i).assetId()));
                 }
                 uploadRegistry.registerVariants(variants);
-                return upload;
+                return registered;
             });
         } catch (UploadIdTakenException e) {
-            // Another completion won the upload id: the losing rows rolled back and its assets stay
-            // FINALIZING for the cleanup. Return the winner idempotently.
+            // Another completion won the upload id: the losing tx2 rolled back and its tx1 assets
+            // stay FINALIZING for the cleanup. Return the winner idempotently without notifying the
+            // webhook again.
             return uploadRegistry.findUpload(uploadId)
                     .orElseThrow(() -> new IllegalStateException(
                             "the upload id is taken but the upload row is missing: " + uploadId.value()));
+        }
+
+        // The success webhook is a post-commit notification, not a publication gate.
+        if (job.hasOutcomeWebhook())
+            notifySuccess(job);
+        return upload;
+    }
+
+    private void notifySuccess(UploadJobContext job) {
+        try {
+            socialOutcomeWebhook.success(job, null);
+        } catch (RuntimeException e) {
+            log.warn("Could not deliver the social success webhook for upload {}; the upload stays "
+                            + "finalized.",
+                    job.uploadId().value(), e);
         }
     }
 
@@ -175,6 +208,20 @@ public class CompleteMediaUpload {
     private static @Nullable String extensionOf(String entryPoint) {
         var dot = entryPoint.lastIndexOf('.');
         return dot < 0 ? null : entryPoint.substring(dot + 1);
+    }
+
+    private void registerOriginal(UploadJobContext job, AssetPlacement placement) {
+        var originalFile = job.originalFile();
+        assetStore.registerAsset(new NewAsset(
+                job.originalAssetId(),
+                placement,
+                originalFile.deliveryProtocol(),
+                originalFile.contentType(),
+                originalFile.entryPoint(),
+                originalFile.extension(),
+                false,
+                originalFile.bytes(),
+                List.of(originalFile.entryPoint())));
     }
 
     private void registerResultAsset(
@@ -193,6 +240,35 @@ public class CompleteMediaUpload {
                 output.bytes(),
                 output.objects()));
         attachMetadata(output.assetId(), output.metadata());
+    }
+
+    private static List<ObjectMove> promotionMoves(
+            UploadJobContext job,
+            List<? extends CompletedOutput<?>> outputs,
+            boolean keepOriginal,
+            AssetPlacement stagingPlacement,
+            AssetPlacement homePlacement
+    ) {
+        var moves = new ArrayList<ObjectMove>();
+        if (keepOriginal) {
+            var entryPoint = job.originalFile().entryPoint();
+            moves.add(move(stagingPlacement, homePlacement, job.originalAssetId(), entryPoint));
+        }
+        for (var output : outputs)
+            for (var object : output.objects())
+                moves.add(move(stagingPlacement, homePlacement, output.assetId(), object));
+        return moves;
+    }
+
+    private static ObjectMove move(
+            AssetPlacement stagingPlacement,
+            AssetPlacement homePlacement,
+            AssetId assetId,
+            String relativePath
+    ) {
+        ObjectRef source = stagingPlacement.prefixOf(assetId).resolve(relativePath);
+        ObjectRef destination = homePlacement.prefixOf(assetId).resolve(relativePath);
+        return new ObjectMove(source, destination);
     }
 
     private void attachMetadata(AssetId assetId, Object metadata) {

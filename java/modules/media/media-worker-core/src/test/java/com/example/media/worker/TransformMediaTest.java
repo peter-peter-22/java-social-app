@@ -10,7 +10,7 @@ import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.ImageMetadata;
 import com.example.media.contract.asset.VideoMetadata;
-import com.example.media.contract.object.ObjectLifetime;
+import com.example.media.contract.object.ObjectAlreadyExistsException;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.transformation.ImageEncoding;
@@ -38,7 +38,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -46,7 +48,7 @@ import static org.mockito.Mockito.verify;
 
 /**
  * The shared algorithm downloads the source, transforms it per planned output, uploads the produced
- * files under fresh prefixes as temporary objects, and reports them in the command's order. The
+ * files under fresh prefixes to the staging placement, and reports them in the command's order. The
  * processing is an in-memory fake: the real libvips and ffmpeg behavior is locked by each worker's
  * {@code integrationTest} suite.
  */
@@ -59,8 +61,8 @@ class TransformMediaTest {
     private static final UploadJobContext JOB = new UploadJobContext(UploadId.generate(), AssetId.generate(),
             new OriginalFile(AssetDeliveryProtocol.IMAGE, "image/jpeg", "jpg", "original.jpg", 42),
             List.of(), null, UploadVisibility.PUBLIC, false);
-    private static final ObjectRef SOURCE = new ObjectRef("eu-west", "uploads", "3f2b/original_jpg");
-    private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
+    private static final ObjectRef SOURCE = new ObjectRef("eu-west", "staging", "3f2b/original_jpg");
+    private static final AssetPlacement STAGING = new AssetPlacement("eu-west", "staging");
     private static final ImageTransformationSpec WEBP_50 =
             new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(50));
     private static final ImageTransformationSpec JPEG_80 =
@@ -81,7 +83,7 @@ class TransformMediaTest {
         // the outputs are reported in the command's order: the incoming result first
         var incomingResult = outcome.outputs().getFirst();
         assertThat(incomingResult.assetId()).isNotNull();
-        assertThat(incomingResult.prefix()).isEqualTo(PLACEMENT.prefixOf(incomingResult.assetId()));
+        assertThat(incomingResult.prefix()).isEqualTo(STAGING.prefixOf(incomingResult.assetId()));
         assertThat(incomingResult.entryPoint()).isEqualTo("default.webp");
         assertThat(incomingResult.objects()).containsExactly("default.webp");
         assertThat(incomingResult.bytes()).isEqualTo(3);
@@ -89,8 +91,7 @@ class TransformMediaTest {
         verify(objectStore).put(
                 eq(incomingResult.prefix().resolve("default.webp")),
                 any(Path.class),
-                eq("image/webp"),
-                eq(ObjectLifetime.TEMPORARY));
+                eq("image/webp"));
 
         var eagerResult = outcome.outputs().get(1);
         assertThat(eagerResult.entryPoint()).isEqualTo("default.jpg");
@@ -100,8 +101,7 @@ class TransformMediaTest {
         verify(objectStore).put(
                 eq(eagerResult.prefix().resolve("default.jpg")),
                 any(Path.class),
-                eq("image/jpeg"),
-                eq(ObjectLifetime.TEMPORARY));
+                eq("image/jpeg"));
     }
 
     /** A multi-file output must not label its initialization and media fragments as playlists. */
@@ -134,7 +134,7 @@ class TransformMediaTest {
             }
         };
         var command = new VideoTransformCommand(JOB, SOURCE,
-                List.of(new PlannedVideoOutput("hls", PLACEMENT, spec)));
+                List.of(new PlannedVideoOutput("hls", STAGING, spec)));
 
         var output = transformMedia.transform(command, hlsProcessing).outputs().getFirst();
 
@@ -145,7 +145,7 @@ class TransformMediaTest {
                 "video/mp4", "video/iso.segment", "application/octet-stream");
         for (int i = 0; i < paths.size(); i++)
             verify(objectStore).put(eq(output.prefix().resolve(paths.get(i))), any(Path.class),
-                    eq(types.get(i)), eq(ObjectLifetime.TEMPORARY));
+                    eq(types.get(i)));
     }
 
     /** The overwrite regression: retrying a command must never reuse an object key. */
@@ -163,8 +163,31 @@ class TransformMediaTest {
 
         var refs = ArgumentCaptor.forClass(ObjectRef.class);
         verify(objectStore, times(2)).put(
-                refs.capture(), any(Path.class), eq("image/webp"), eq(ObjectLifetime.TEMPORARY));
+                refs.capture(), any(Path.class), eq("image/webp"));
         assertThat(refs.getAllValues()).doesNotHaveDuplicates();
+    }
+
+    /**
+     * A staging collision (the conditional write refuses an existing key) allocates a fresh asset
+     * id and retries the output; the colliding prefix is never reported.
+     */
+    @Test
+    void aStagingCollisionAllocatesAFreshAssetId() {
+        var command = new ImageTransformCommand(JOB, SOURCE, List.of(plannedOutput(null, WEBP_50)));
+        doThrow(new ObjectAlreadyExistsException("staging key exists"))
+                .doNothing()
+                .when(objectStore).put(any(ObjectRef.class), any(Path.class), anyString());
+
+        var outcome = transformMedia.transform(command, processing);
+
+        var refs = ArgumentCaptor.forClass(ObjectRef.class);
+        verify(objectStore, times(2)).put(refs.capture(), any(Path.class), anyString());
+        assertThat(refs.getAllValues()).hasSize(2);
+        assertThat(refs.getAllValues()).doesNotHaveDuplicates();
+        var output = outcome.outputs().getFirst();
+        assertThat(output.prefix()).isEqualTo(STAGING.prefixOf(output.assetId()));
+        assertThat(output.prefix().resolve(output.entryPoint()))
+                .isEqualTo(refs.getAllValues().getLast());
     }
 
     @Test
@@ -185,7 +208,7 @@ class TransformMediaTest {
         assertThatThrownBy(() -> transformMedia.transform(command, processing))
                 .isInstanceOf(IllegalStateException.class);
 
-        verify(objectStore, never()).put(any(), any(), any(), any());
+        verify(objectStore, never()).put(any(), any(), any());
         assertThat(Files.exists(processing.lastOutputDir.get().getParent())).isFalse();
     }
 
@@ -222,13 +245,13 @@ class TransformMediaTest {
                 .hasMessageContaining("image/jpeg")
                 .hasMessageContaining("image/webp");
 
-        verify(objectStore, never()).put(any(), any(), any(), any());
+        verify(objectStore, never()).put(any(), any(), any());
         assertThat(lastOutputDir.get()).isNotNull();
         assertThat(Files.exists(lastOutputDir.get().getParent())).isFalse();
     }
 
     private static PlannedImageOutput plannedOutput(String transformationName, ImageTransformationSpec spec) {
-        return new PlannedImageOutput(transformationName, PLACEMENT, spec);
+        return new PlannedImageOutput(transformationName, STAGING, spec);
     }
 
     /** The in-memory stand-in for a native processing adapter: writes one encoded file per output. */

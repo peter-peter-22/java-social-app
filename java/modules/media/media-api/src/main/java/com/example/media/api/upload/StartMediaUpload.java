@@ -20,7 +20,8 @@ import java.util.List;
 
 /**
  * The start-upload use case for image and video: validate the request, consume a permission, write
- * the original to the object store, and hand the transformation to a worker.
+ * the original to the staging placement, and hand the transformation to a worker. No registry row
+ * is written before finalization.
  *
  * <p>Each upload execution is represented by its original asset id in an {@link UploadJobContext}.
  * The blocking path finalizes in-process; the async path publishes the context to the worker and
@@ -72,7 +73,7 @@ public class StartMediaUpload<
         var reservation = uploadPreparation.prepare(
                 request, file, content, pipeline.media().originalDeliveryProtocol(), eagerNames, incomingName);
         var uploadId = reservation.uploadId();
-        var placement = reservation.placement();
+        var placement = reservation.stagingPlacement();
         var source = reservation.source();
         var job = new UploadJobContext(
                 uploadId, reservation.originalAssetId(), reservation.originalFile(), eagerNames,

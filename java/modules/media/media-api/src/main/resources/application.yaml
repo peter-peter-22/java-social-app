@@ -101,7 +101,7 @@ media:
   # `finalizing-max-duration` is treated as a failed upload: it moves to the deleted status, its
   # objects are removed, and then its registration. Keep the duration well above the slowest
   # legitimate finalize (a video encode plus the completion call) and below the lifetime of a
-  # temporary object (`minio.uploads-configuration.expiration-days`), because it also decides
+  # staged object (`minio.staging.expiration-days`), because it also decides
   # whether a slow upload can still be finalized after its objects expired. `interval` is the pause
   # between the end of one cycle and the start of the next, `initial-delay` keeps startup quiet, and
   # one cycle works through at most `max-batches-per-run` pages of `batch-size` assets per step.

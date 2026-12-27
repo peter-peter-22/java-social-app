@@ -71,6 +71,11 @@ testing {
                 implementation("org.springframework.boot:spring-boot-starter-webmvc")
                 implementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 
+                // The end-to-end test inspects the staging and media buckets directly through the
+                // Minio client (lifecycle, versioning, tags, promoted objects); it never touches
+                // the API's registry or object-store beans.
+                implementation(libs.minio)
+
                 // The compose stack the end-to-end test boots (ComposeContainer, local compose mode).
                 implementation("org.testcontainers:testcontainers")
 

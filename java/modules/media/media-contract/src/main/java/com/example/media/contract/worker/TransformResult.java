@@ -6,8 +6,8 @@ import java.util.List;
 
 /**
  * What a worker produced for one upload execution, independent of the media kind.
- * Reports the job context and outputs only: the API registers rows, changes lifetimes, and
- * finalizes the upload.
+ * Reports the job context and outputs only: the API registers rows, promotes the kept objects to
+ * the media placement, and finalizes the upload.
  */
 public interface TransformResult<O extends CompletedOutput<?>> {
 

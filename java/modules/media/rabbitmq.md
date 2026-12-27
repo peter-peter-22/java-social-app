@@ -26,16 +26,16 @@ Declarations: the API declares exchange + both command queues + DLX + both faile
 
 - Blocking HTTP + completion client (`ApiCompletionClient`/`CompletionClientFactory`): transport failures + 5xx → `RecoverableException`, retried; 4xx → not retried.
 - Async listener (`WorkerRabbitConfiguration.workerListenerRetry`): same predicate; unrecoverable → reject to DLX.
-- Object store (`MinioObjectStore` → `RecoverableObjectStoreException extends RecoverableException`): IO/transport/5xx → retry; `NoSuchKey`/refused overwrite → plain `RuntimeException`, no retry.
+- Object store (`MinioObjectStore` → `RecoverableObjectStoreException extends RecoverableException`): IO/transport/5xx → retry; `NoSuchKey` → plain `RuntimeException`, no retry; a refused conditional staging overwrite → `ObjectAlreadyExistsException`, which the caller answers with a fresh asset id.
 
 ## Completion and idempotency
 
 - `WorkerCompletionController` answers: success incl. duplicates → 204 (stop retries); `IllegalStateException`/`AssetStatusConflictException`/`DataIntegrityViolationException`/`UploadOutcomeWebhookException` → 409 (the job can never accept, stop retries); `IllegalArgumentException` → 400 (wrong job context); else 500 (retry).
-- `CompleteMediaUpload.complete` is idempotent on the upload key: an existing upload is returned; a rejected success webhook fails the upload before any upload row is written.
+- `CompleteMediaUpload.complete` is idempotent on the upload id: an existing upload is returned. The finalize runs tx1 (register kept assets FINALIZING), promotion (server-side staging→media copy), tx2 (READY + upload row + variants), then sends the success webhook after the commit as a notification (a rejection is logged and does not unpublish the upload).
 - `FailMediaUpload` reports the terminal failure webhook when no upload exists; duplicate/losing jobs are no-ops. There are no attempt rows to update.
 
 ## Payload
 
-Commands and results travel as `MediaJson` (`JacksonJsonMessageConverter(MediaJson.create(), "com.example.media.contract.*")`, same shape as web + registry jsonb). Per-kind records: `ImageTransformCommand/Result`, `VideoTransformCommand/Result`. Command carries source `ObjectRef`, result placement, resolved outputs in wire order (incoming first, then eager in request order); worker reports outputs in the same order with fresh asset ids. `WorkerMedia` groups one kind's queue, failed queue, routing keys, and both HTTP paths; a new kind (e.g. live-stream) adds a constant + names, never renames existing ones.
+Commands and results travel as `MediaJson` (`JacksonJsonMessageConverter(MediaJson.create(), "com.example.media.contract.*")`, same shape as web + registry jsonb). Per-kind records: `ImageTransformCommand/Result`, `VideoTransformCommand/Result`. Command carries source `ObjectRef`, staging result placement, resolved outputs in wire order (incoming first, then eager in request order); worker reports outputs in the same order with fresh asset ids. `WorkerMedia` groups one kind's queue, failed queue, routing keys, and both HTTP paths; a new kind (e.g. live-stream) adds a constant + names, never renames existing ones.
 
-Practical use case (async image upload): `StartMediaUpload(async=true)` → publish → worker downloads, transforms, uploads TEMPORARY objects, posts result → `complete()` registers FINALIZING rows, makes kept objects permanent, calls the signed success webhook, commits READY + upload + variants. Slow/failed paths: retries use fresh prefixes (safe); exhausted/unrecoverable → DLX → failure webhook; timed-out FINALIZING → `AssetCleanup` → `DELETED`, late completions 409.
+Practical use case (async image upload): `StartMediaUpload(async=true)` → publish → worker downloads, transforms, uploads staging objects, posts result → `complete()` registers FINALIZING rows (tx1), promotes the kept objects staging→media, commits READY + upload + variants (tx2), then calls the signed success webhook. Slow/failed paths: retries use fresh prefixes (safe); exhausted/unrecoverable → DLX → failure webhook; timed-out FINALIZING → `AssetCleanup` → `DELETED` (media objects and rows), late completions 409.

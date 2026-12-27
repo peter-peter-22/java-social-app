@@ -1,14 +1,19 @@
 package com.example.object_storage;
 
 import com.example.media.contract.asset.AssetPlacement;
-import com.example.media.contract.object.ObjectLifetime;
+import com.example.media.contract.object.ObjectAlreadyExistsException;
+import com.example.media.contract.object.ObjectMove;
 import com.example.media.contract.object.ObjectPrefix;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.ObjectStore;
 import com.example.object_storage.regional.MinioConfig;
+import io.minio.GetBucketLifecycleArgs;
+import io.minio.GetBucketVersioningArgs;
 import io.minio.GetObjectTagsArgs;
-import io.minio.SetObjectTagsArgs;
+import io.minio.StatObjectArgs;
 import io.minio.errors.ErrorResponseException;
+import io.minio.messages.Status;
+import io.minio.messages.VersioningConfiguration;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,13 +34,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The port contract of {@link ObjectStore}, exercised against the Minio adapter.
- * The expiration tags are asserted through the Minio client because the tag names stay
- * inside this adapter; the application services only see {@link ObjectLifetime}.
+ * The staging bucket holds temporary upload and worker objects; promotion copies kept objects
+ * server-side into the versioned media bucket and deletes the staging object. Staging objects
+ * carry no tags: the staging lifetime is a bucket lifecycle rule, not a per-object tag.
  */
 @SpringBootTest
 @NullMarked
 public class MinioObjectStoreIT extends MinioIntegrationTest {
     private static final String CONTENT_TYPE = "text/plain";
+    private static final String STAGING_BUCKET = "staging";
+    private static final String MEDIA_BUCKET = "media";
 
     @Autowired
     private ObjectStore objectStore;
@@ -45,22 +53,38 @@ public class MinioObjectStoreIT extends MinioIntegrationTest {
     @TempDir
     Path tempDir;
 
-    private final ObjectPrefix prefix =
-            new ObjectPrefix("test", "uploads", UUID.randomUUID().toString());
-
     @Test
-    void homePlacementReadsTheConfiguredRegionAndBucket() {
-        assertThat(objectStore.homePlacement()).isEqualTo(new AssetPlacement("test", "uploads"));
+    void placementsReadTheConfiguredRegionAndBuckets() {
+        assertThat(objectStore.homePlacement()).isEqualTo(new AssetPlacement("test", MEDIA_BUCKET));
+        assertThat(objectStore.stagingPlacement()).isEqualTo(new AssetPlacement("test", STAGING_BUCKET));
     }
 
     @Test
-    void writesReadsAndDeletesAnObjectFromAStream() throws IOException {
-        var ref = prefix.resolve("original.jpg");
+    void reconciliationConfiguresTheStagingLifecycleAndTheMediaVersioning() throws Exception {
+        var lifecycle = minioConfig.getClient("test").getBucketLifecycle(
+                GetBucketLifecycleArgs.builder().bucket(STAGING_BUCKET).build());
+        assertThat(lifecycle).isNotNull();
+        assertThat(lifecycle.rules()).hasSize(1);
+        var rule = lifecycle.rules().getFirst();
+        assertThat(rule.status()).isEqualTo(Status.ENABLED);
+        assertThat(rule.expiration()).isNotNull();
+        assertThat(rule.expiration().days()).isEqualTo(1);
+        // The pinned image drops AbortIncompleteMultipartUpload; the global api stale upload
+        // settings clean incomplete multipart uploads instead.
+        assertThat(rule.abortIncompleteMultipartUpload()).isNull();
+        assertThat(minioConfig.getClient("test").getBucketVersioning(
+                GetBucketVersioningArgs.builder().bucket(MEDIA_BUCKET).build()).status())
+                .isEqualTo(VersioningConfiguration.Status.ENABLED);
+    }
+
+    @Test
+    void writesReadsAndDeletesAStagingObjectFromAStream() throws IOException {
+        var ref = stagingPrefix().resolve("original.jpg");
         var content = Files.readAllBytes(new ClassPathResource("test.txt").getFile().toPath());
 
         assertThat(objectStore.exists(ref)).isFalse();
         try (var data = new ByteArrayInputStream(content)) {
-            objectStore.put(ref, data, content.length, CONTENT_TYPE, ObjectLifetime.TEMPORARY);
+            objectStore.put(ref, data, content.length, CONTENT_TYPE);
         }
         assertThat(objectStore.exists(ref)).isTrue();
 
@@ -73,13 +97,13 @@ public class MinioObjectStoreIT extends MinioIntegrationTest {
     }
 
     @Test
-    void writesAndDownloadsAnObjectFromAFile() throws IOException {
-        var ref = prefix.resolve("original.jpg");
+    void writesAndDownloadsAStagingObjectFromAFile() throws IOException {
+        var ref = stagingPrefix().resolve("original.jpg");
         var source = new ClassPathResource("test.txt").getFile().toPath();
         var content = Files.readAllBytes(source);
         var target = tempDir.resolve("downloaded.txt");
 
-        objectStore.put(ref, source, CONTENT_TYPE, ObjectLifetime.TEMPORARY);
+        objectStore.put(ref, source, CONTENT_TYPE);
         assertThat(objectStore.exists(ref)).isTrue();
         objectStore.download(ref, target);
 
@@ -87,71 +111,97 @@ public class MinioObjectStoreIT extends MinioIntegrationTest {
     }
 
     @Test
-    void refusesToOverwriteAnExistingObject() throws IOException {
-        var ref = prefix.resolve("original.jpg");
+    void refusesToOverwriteAnExistingStagingObject() throws IOException {
+        var ref = stagingPrefix().resolve("original.jpg");
         var source = new ClassPathResource("test.txt").getFile().toPath();
-        objectStore.put(ref, source, CONTENT_TYPE, ObjectLifetime.TEMPORARY);
+        objectStore.put(ref, source, CONTENT_TYPE);
 
         try (var data = new ByteArrayInputStream(new byte[]{1})) {
-            assertThatThrownBy(() -> objectStore.put(ref, data, 1, CONTENT_TYPE, ObjectLifetime.TEMPORARY))
-                    .isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> objectStore.put(ref, data, 1, CONTENT_TYPE))
+                    .isInstanceOf(ObjectAlreadyExistsException.class);
         }
+        assertThatThrownBy(() -> objectStore.put(ref, source, CONTENT_TYPE))
+                .isInstanceOf(ObjectAlreadyExistsException.class);
     }
 
     @Test
-    void setLifetimeMovesTheExpirationTagOfEveryGivenObject() throws Exception {
-        var original = prefix.resolve("original.jpg");
-        var variant = prefix.resolve("profile.webp");
+    void stagingObjectsCarryNoTags() throws Exception {
+        var ref = stagingPrefix().resolve("original.jpg");
         var source = new ClassPathResource("test.txt").getFile().toPath();
-        objectStore.put(original, source, CONTENT_TYPE, ObjectLifetime.TEMPORARY);
-        objectStore.put(variant, source, CONTENT_TYPE, ObjectLifetime.TEMPORARY);
+        objectStore.put(ref, source, CONTENT_TYPE);
 
-        assertThat(tagsOf(original)).isEqualTo(Map.of("expires", "enabled"));
-        assertThat(tagsOf(variant)).isEqualTo(Map.of("expires", "enabled"));
-
-        objectStore.setLifetime(List.of(original, variant), ObjectLifetime.PERMANENT);
-
-        assertThat(tagsOf(original)).isEqualTo(Map.of("expires", "disabled"));
-        assertThat(tagsOf(variant)).isEqualTo(Map.of("expires", "disabled"));
+        assertThat(tagsOf(ref)).isEmpty();
     }
 
     @Test
-    void setLifetimeReplacesTheWholeTagSetOfAnObject() throws Exception {
-        var ref = prefix.resolve("original.jpg");
-        var source = new ClassPathResource("test.txt").getFile().toPath();
-        objectStore.put(ref, source, CONTENT_TYPE, ObjectLifetime.TEMPORARY);
-        // A tag beyond the lifetime tag, written through the Minio client directly.
-        minioConfig.getClient(ref.region()).setObjectTags(SetObjectTagsArgs.builder()
-                .bucket(ref.bucket())
-                .object(ref.key())
-                .tags(Map.of("expires", "enabled", "extra", "tag"))
-                .build());
-        assertThat(tagsOf(ref)).isEqualTo(Map.of("expires", "enabled", "extra", "tag"));
+    void promoteCopiesAStagingObjectToTheMediaBucketAndDeletesTheStagingObject() throws Exception {
+        var assetId = UUID.randomUUID().toString();
+        var source = new ObjectPrefix("test", STAGING_BUCKET, assetId).resolve("original.jpg");
+        var destination = new ObjectPrefix("test", MEDIA_BUCKET, assetId).resolve("original.jpg");
+        var content = Files.readAllBytes(new ClassPathResource("test.txt").getFile().toPath());
+        try (var data = new ByteArrayInputStream(content)) {
+            objectStore.put(source, data, content.length, CONTENT_TYPE);
+        }
 
-        objectStore.setLifetime(List.of(ref), ObjectLifetime.PERMANENT);
+        objectStore.promote(List.of(new ObjectMove(source, destination)));
 
-        // Pinned semantics: the Minio tag write replaces the tag set instead of merging into it,
-        // so the extra tag does not survive and the kept object carries exactly the lifetime tag.
-        assertThat(tagsOf(ref)).isEqualTo(Map.of("expires", "disabled"));
+        assertThat(objectStore.exists(source)).isFalse();
+        assertThat(objectStore.exists(destination)).isTrue();
+        try (var read = objectStore.get(destination)) {
+            assertThat(read.readAllBytes()).isEqualTo(content);
+        }
+        var stat = minioConfig.getClient("test").statObject(StatObjectArgs.builder()
+                .bucket(destination.bucket()).object(destination.key()).build());
+        assertThat(stat.contentType()).isEqualTo(CONTENT_TYPE);
+        assertThat(tagsOf(destination)).isEmpty();
     }
 
     @Test
-    void setLifetimeFailsWhenAnObjectIsMissing() throws IOException {
-        var present = prefix.resolve("original.jpg");
-        var missing = prefix.resolve("missing.jpg");
+    void promoteCopiesEveryObjectOfADirectoryAsset() throws Exception {
+        var assetId = UUID.randomUUID().toString();
+        var staging = new ObjectPrefix("test", STAGING_BUCKET, assetId);
+        var media = new ObjectPrefix("test", MEDIA_BUCKET, assetId);
         var source = new ClassPathResource("test.txt").getFile().toPath();
-        objectStore.put(present, source, CONTENT_TYPE, ObjectLifetime.TEMPORARY);
+        var first = staging.resolve("master.m3u8");
+        var second = staging.resolve("var-single/segment-0.m4s");
+        objectStore.put(first, source, "application/vnd.apple.mpegurl");
+        objectStore.put(second, source, "video/iso.segment");
 
-        // The finalize relies on this failure: making the kept objects permanent proves that they
-        // exist, so the application service does not stat every object before the commit.
-        assertThatThrownBy(() -> objectStore.setLifetime(List.of(present, missing), ObjectLifetime.PERMANENT))
+        objectStore.promote(List.of(
+                new ObjectMove(first, media.resolve("master.m3u8")),
+                new ObjectMove(second, media.resolve("var-single/segment-0.m4s"))));
+
+        assertThat(objectStore.exists(first)).isFalse();
+        assertThat(objectStore.exists(second)).isFalse();
+        assertThat(objectStore.exists(media.resolve("master.m3u8"))).isTrue();
+        assertThat(objectStore.exists(media.resolve("var-single/segment-0.m4s"))).isTrue();
+    }
+
+    @Test
+    void promoteFailsWhenTheStagingSourceIsMissingAndWritesNothing() {
+        var assetId = UUID.randomUUID().toString();
+        var missing = new ObjectPrefix("test", STAGING_BUCKET, assetId).resolve("missing.jpg");
+        var destination = new ObjectPrefix("test", MEDIA_BUCKET, assetId).resolve("missing.jpg");
+
+        assertThatThrownBy(() -> objectStore.promote(List.of(new ObjectMove(missing, destination))))
                 .isInstanceOfSatisfying(RuntimeException.class, failure -> assertThat(failure.getCause())
                         .isInstanceOfSatisfying(ErrorResponseException.class, cause -> assertThat(
                                 cause.errorResponse().code()).isEqualTo("NoSuchKey")));
+        assertThat(objectStore.exists(destination)).isFalse();
+    }
+
+    private static ObjectPrefix stagingPrefix() {
+        return new ObjectPrefix("test", STAGING_BUCKET, UUID.randomUUID().toString());
     }
 
     private Map<String, String> tagsOf(ObjectRef ref) throws Exception {
-        return minioConfig.getClient(ref.region()).getObjectTags(
-                GetObjectTagsArgs.builder().bucket(ref.bucket()).object(ref.key()).build()).get();
+        try {
+            return minioConfig.getClient(ref.region()).getObjectTags(
+                    GetObjectTagsArgs.builder().bucket(ref.bucket()).object(ref.key()).build()).get();
+        } catch (ErrorResponseException e) {
+            if ("NoSuchTagSet".equals(e.errorResponse().code()))
+                return Map.of();
+            throw e;
+        }
     }
 }

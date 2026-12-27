@@ -1,26 +1,28 @@
 package com.example.object_storage;
 
 import com.example.media.contract.asset.AssetPlacement;
-import com.example.media.contract.object.ObjectLifetime;
+import com.example.media.contract.object.ObjectAlreadyExistsException;
+import com.example.media.contract.object.ObjectMove;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.ObjectStore;
 import com.example.object_storage.regional.MinioConfig;
 import com.example.object_storage.regional.MinioProperties;
-import com.example.object_storage.tags.ObjectTag;
+import io.minio.CopyObjectArgs;
+import io.minio.CopySource;
+import io.minio.DownloadObjectArgs;
 import io.minio.GetObjectArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
-import io.minio.SetObjectTagsArgs;
 import io.minio.StatObjectArgs;
 import io.minio.UploadObjectArgs;
-import io.minio.DownloadObjectArgs;
 import io.minio.errors.ErrorResponseException;
 import io.minio.errors.InsufficientDataException;
 import io.minio.errors.InternalException;
 import io.minio.errors.InvalidResponseException;
 import io.minio.errors.ServerException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.stereotype.Repository;
 
@@ -32,14 +34,15 @@ import java.util.Map;
 
 /**
  * The Minio-backed {@link ObjectStore} of the clean media service.
- * The vendor types, the regions, the tags, and the reconciliation stay inside this adapter:
+ * The vendor types, the regions, the buckets, and the reconciliation stay inside this adapter:
  * every method translates the plain contract values to Minio calls against the client of the
- * referenced region, and {@link ObjectLifetime} is mapped to the expiration tag the bucket
- * lifecycle rule matches on. Application services see only the port.
+ * referenced region. Uploads and workers write conditional staging objects; finalization promotes
+ * the kept objects to the versioned media bucket with a server-side copy.
  */
 @Repository
 @RequiredArgsConstructor
 @NullMarked
+@Slf4j
 public class MinioObjectStore implements ObjectStore {
     private final MinioConfig minioConfig;
     private final MinioProperties minioProperties;
@@ -48,11 +51,18 @@ public class MinioObjectStore implements ObjectStore {
     public AssetPlacement homePlacement() {
         return new AssetPlacement(
                 minioProperties.homeRegion(),
-                minioProperties.uploadsConfiguration().bucketName());
+                minioProperties.media().bucketName());
     }
 
     @Override
-    public void put(ObjectRef ref, InputStream data, long bytes, String contentType, ObjectLifetime lifetime) {
+    public AssetPlacement stagingPlacement() {
+        return new AssetPlacement(
+                minioProperties.homeRegion(),
+                minioProperties.staging().bucketName());
+    }
+
+    @Override
+    public void put(ObjectRef ref, InputStream data, long bytes, String contentType) {
         // The port forbids overwrites: the conditional header makes Minio refuse an existing key.
         try {
             client(ref.region()).putObject(PutObjectArgs.builder()
@@ -60,27 +70,25 @@ public class MinioObjectStore implements ObjectStore {
                     .object(ref.key())
                     .stream(data, bytes, -1)
                     .contentType(contentType)
-                    .tags(tagOf(lifetime).asMap())
                     .extraHeaders(Map.of("If-None-Match", "*"))
                     .build());
         } catch (Exception e) {
-            throw failure("Failed to upload input stream", e);
+            throw putFailure("Failed to upload input stream", ref, e);
         }
     }
 
     @Override
-    public void put(ObjectRef ref, Path source, String contentType, ObjectLifetime lifetime) {
+    public void put(ObjectRef ref, Path source, String contentType) {
         try {
             client(ref.region()).uploadObject(UploadObjectArgs.builder()
                     .bucket(ref.bucket())
                     .object(ref.key())
                     .filename(source.toString())
                     .contentType(contentType)
-                    .tags(tagOf(lifetime).asMap())
                     .extraHeaders(Map.of("If-None-Match", "*"))
                     .build());
         } catch (Exception e) {
-            throw failure("Failed to upload file", e);
+            throw putFailure("Failed to upload file", ref, e);
         }
     }
 
@@ -110,25 +118,42 @@ public class MinioObjectStore implements ObjectStore {
     }
 
     /**
-     * Tags every object with the lifetime. The tag write is also the existence check: Minio rejects
-     * the tagging of a missing object with {@code NoSuchKey}, so the finalize fails on an object
-     * that expired before it could be made permanent.
-     *
-     * <p>Pinned semantics: the Minio tag write replaces the whole tag set of the object (asserted by
-     * {@code MinioObjectStoreIT}), so a kept object carries exactly the lifetime tag.</p>
+     * Promotes one object at a time with a server-side copy from the staging bucket to the media
+     * bucket. The copy is the existence check: a missing source fails with the Minio
+     * {@code NoSuchKey} error. The destination carries no no-replace guard because permanent media
+     * keys are fresh asset-id keys and are never reused. The staging object is deleted after a
+     * successful copy on a best-effort basis: a failed delete is logged and the staging lifecycle
+     * expires the object.
      */
     @Override
-    public void setLifetime(List<ObjectRef> refs, ObjectLifetime lifetime) {
-        for (var ref : refs) {
-            try {
-                client(ref.region()).setObjectTags(SetObjectTagsArgs.builder()
-                        .bucket(ref.bucket())
-                        .object(ref.key())
-                        .tags(tagOf(lifetime).asMap())
-                        .build());
-            } catch (Exception e) {
-                throw failure("Failed to set tags for object", e);
-            }
+    public void promote(List<ObjectMove> moves) {
+        for (var move : moves)
+            promote(move);
+    }
+
+    private void promote(ObjectMove move) {
+        var client = client(move.source().region());
+        try {
+            client.copyObject(CopyObjectArgs.builder()
+                    .bucket(move.destination().bucket())
+                    .object(move.destination().key())
+                    .source(CopySource.builder()
+                            .bucket(move.source().bucket())
+                            .object(move.source().key())
+                            .build())
+                    .build());
+        } catch (Exception e) {
+            throw failure("Failed to promote object", e);
+        }
+        try {
+            client.removeObject(RemoveObjectArgs.builder()
+                    .bucket(move.source().bucket())
+                    .object(move.source().key())
+                    .build());
+        } catch (Exception e) {
+            log.warn("Could not delete the promoted staging object {}/{}/{}; the staging lifecycle "
+                            + "expires it.",
+                    move.source().region(), move.source().bucket(), move.source().key(), e);
         }
     }
 
@@ -165,12 +190,29 @@ public class MinioObjectStore implements ObjectStore {
         return minioConfig.getClient(region);
     }
 
-    /** The tag names stay in the adapter; the port carries the lifetime only. */
-    private static ObjectTag tagOf(ObjectLifetime lifetime) {
-        return switch (lifetime) {
-            case TEMPORARY -> ObjectTag.EXPIRES;
-            case PERMANENT -> ObjectTag.PERMANENT;
-        };
+    /**
+     * Translates a failed conditional write: an existing key is the contract's
+     * {@link ObjectAlreadyExistsException} so the caller can allocate a fresh asset id, while every
+     * other failure keeps the transient/permanent classification.
+     */
+    private static RuntimeException putFailure(String message, ObjectRef ref, Exception cause) {
+        if (isPreconditionFailed(cause))
+            return new ObjectAlreadyExistsException(
+                    "the object already exists: " + ref.region() + "/" + ref.bucket() + "/" + ref.key());
+        return failure(message, cause);
+    }
+
+    private static boolean isPreconditionFailed(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ErrorResponseException errorResponse) {
+                if (errorResponse.errorResponse() != null
+                        && "PreconditionFailed".equals(errorResponse.errorResponse().code()))
+                    return true;
+                if (errorResponse.response() != null && errorResponse.response().code() == 412)
+                    return true;
+            }
+        }
+        return false;
     }
 
     /**

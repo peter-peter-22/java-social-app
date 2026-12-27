@@ -2,7 +2,9 @@ minio:
   reconciliation:
     enabled: true
   home-region: test
-  uploads-configuration:
-    bucket-name: uploads
+  staging:
+    bucket-name: staging
     expiration-days: 1
+  media:
+    bucket-name: media
   # The object storage of the "test" region is configured by the MinioIntegrationTest class.

@@ -13,6 +13,14 @@ import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadPermission;
 import com.example.media.contract.upload.UploadVisibility;
 import com.sun.net.httpserver.HttpServer;
+import io.minio.GetBucketLifecycleArgs;
+import io.minio.GetBucketVersioningArgs;
+import io.minio.GetObjectTagsArgs;
+import io.minio.ListObjectsArgs;
+import io.minio.MinioClient;
+import io.minio.errors.ErrorResponseException;
+import io.minio.messages.Status;
+import io.minio.messages.VersioningConfiguration;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,9 +45,13 @@ import java.security.GeneralSecurityException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -121,6 +133,8 @@ public class EndToEndTest {
     }
 
     private static final String ADMIN_KEY = "e2e-admin-key";
+    private static final String STAGING_BUCKET = "staging";
+    private static final String MEDIA_BUCKET = "media";
 
     @LocalServerPort
     int port;
@@ -138,6 +152,86 @@ public class EndToEndTest {
 
     @Test
     void contextLoads() {
+    }
+
+    /**
+     * The staging bucket expires every object, carries no per-object tags, and the media bucket is
+     * versioned. A failed upload leaves its staged original in the staging bucket untagged (the
+     * lifecycle expires it; no upload row exists: the status is still PENDING).
+     */
+    @Test
+    void stagingAndMediaBucketsAreConfiguredAndStagingObjectsStayUntagged() throws Exception {
+        registerTransformations();
+        var permission = webhookPermission(600);
+
+        var result = client.uploadImage(
+                request(permission, true), new byte[]{1, 2, 3}, "image.jpg", "image/jpeg");
+        assertThat(result.async()).isTrue();
+        awaitOutcome(permission.uploadId(), "FAILED", Duration.ofSeconds(90));
+        // Nothing was registered before finalization: the failed upload has no finalized row.
+        assertThat(status(permission.uploadId())).isEqualTo("PENDING");
+
+        try (var minio = minio()) {
+            var lifecycle = minio.getBucketLifecycle(
+                    GetBucketLifecycleArgs.builder().bucket(STAGING_BUCKET).build());
+            assertThat(lifecycle).isNotNull();
+            assertThat(lifecycle.rules()).hasSize(1);
+            var rule = lifecycle.rules().getFirst();
+            assertThat(rule.status()).isEqualTo(Status.ENABLED);
+            assertThat(rule.expiration()).isNotNull();
+            assertThat(rule.expiration().days()).isEqualTo(1);
+            // The pinned image drops AbortIncompleteMultipartUpload; the global api stale upload
+            // settings clean incomplete multipart uploads instead.
+            assertThat(rule.abortIncompleteMultipartUpload()).isNull();
+            assertThat(minio.getBucketVersioning(GetBucketVersioningArgs.builder()
+                            .bucket(MEDIA_BUCKET).build()).status())
+                    .isEqualTo(VersioningConfiguration.Status.ENABLED);
+
+            var stagingKeys = listKeys(minio, STAGING_BUCKET);
+            assertThat(stagingKeys).isNotEmpty();
+            for (var key : stagingKeys)
+                assertThat(tagsOf(minio, STAGING_BUCKET, key))
+                        .as("staging object %s must not carry tags", key)
+                        .isEmpty();
+        }
+    }
+
+    /**
+     * A completed upload is promoted: its kept objects live only in the media bucket (the staging
+     * copy is deleted) and carry no tags.
+     */
+    @Test
+    void aCompletedUploadExistsOnlyInTheMediaBucket() throws Exception {
+        var bytes = "completed upload content".getBytes(StandardCharsets.UTF_8);
+        var issued = adminClient.createUploadPermission(new MediaAdminClient.NewUploadPermission(
+                "txt", "text/plain", (long) bytes.length, List.of(), null,
+                UploadVisibility.PUBLIC, 600L, 1));
+
+        try (var minio = minio()) {
+            var mediaBefore = Set.copyOf(listKeys(minio, MEDIA_BUCKET));
+
+            var result = client.uploadRaw(
+                    new MediaClient.UploadRequest(issued.permission(), "txt", "text/plain",
+                            bytes.length, null, null, null),
+                    bytes, "document.txt", "text/plain");
+            assertThat(result.uploadId()).isEqualTo(issued.uploadId());
+            assertThat(result.version()).isNotNull();
+
+            var stagingAfter = Set.copyOf(listKeys(minio, STAGING_BUCKET));
+            var mediaAfter = Set.copyOf(listKeys(minio, MEDIA_BUCKET));
+            var promoted = new HashSet<>(mediaAfter);
+            promoted.removeAll(mediaBefore);
+            assertThat(promoted).isNotEmpty();
+            // The promoted keys live only in the media bucket: the staging copies are gone.
+            assertThat(stagingAfter).doesNotContainAnyElementsOf(promoted);
+            for (var key : promoted)
+                assertThat(tagsOf(minio, MEDIA_BUCKET, key))
+                        .as("promoted media object %s must not carry tags", key)
+                        .isEmpty();
+            // The completed upload is readable through the API (the original read path).
+            var read = client.readRawOriginal(issued.uploadId(), "txt", versionOf(result));
+            assertThat(read.content()).isEqualTo(bytes);
+        }
     }
 
     @Test
@@ -898,6 +992,34 @@ public class EndToEndTest {
             }
         }
         throw new AssertionError(message.get());
+    }
+
+    /** A Minio client for the compose stack's object storage (the fixed host port 9000). */
+    private static MinioClient minio() {
+        return MinioClient.builder()
+                .endpoint("http://localhost:9000")
+                .credentials("minioadmin", "minioadmin")
+                .build();
+    }
+
+    /** The object keys of a bucket, recursively. */
+    private static List<String> listKeys(MinioClient client, String bucket) throws Exception {
+        var keys = new ArrayList<String>();
+        for (var result : client.listObjects(ListObjectsArgs.builder().bucket(bucket).recursive(true).build()))
+            keys.add(result.get().objectName());
+        return keys;
+    }
+
+    /** The tags of an object; an untagged object answers an empty map. */
+    private static Map<String, String> tagsOf(MinioClient client, String bucket, String key) throws Exception {
+        try {
+            return client.getObjectTags(
+                    GetObjectTagsArgs.builder().bucket(bucket).object(key).build()).get();
+        } catch (ErrorResponseException e) {
+            if ("NoSuchTagSet".equals(e.errorResponse().code()))
+                return Map.of();
+            throw e;
+        }
     }
 
     /** A minted upload permission: the raw token and the upload id its claims authorize. */

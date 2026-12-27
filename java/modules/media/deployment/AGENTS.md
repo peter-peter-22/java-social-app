@@ -13,6 +13,10 @@ Starting the media API in addition makes the whole network work together, making
 - `video-worker` runs on the fixed host port `8084` (container `8093`) and consumes `media.worker.video-transform`. It mounts its own jar into the same dev image, because that image already installs ffmpeg next to libvips.
 - Both call the API's completion endpoint through the host gateway (`host.docker.internal`) after an async transform.
 
+## Object storage buckets
+- `minio-defaults.yaml` names the regional `staging` bucket (temporary upload/worker objects, expire-all lifecycle, unversioned) and the versioned `media` bucket (permanent objects of finalized assets). The workers receive the same names through `MINIO_STAGING_BUCKET_NAME`, `MINIO_STAGING_EXPIRATION_DAYS`, and `MINIO_MEDIA_BUCKET_NAME`.
+- Reconciliation runs only against the local region's site; the compose `minio` service sets the server-global `MINIO_API_STALE_UPLOADS_EXPIRY`/`MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL` settings because the pinned image drops `AbortIncompleteMultipartUpload` from bucket lifecycle rules.
+
 ## Tests
 - `./gradlew :media-api:integrationTest` (from the Gradle root) runs the end-to-end test: it builds both worker jars and this directory's dev image, boots this compose file with Testcontainers, and drives the API through the `media-client` module over HTTP only (the API boots in-process in the test; the edge is gone, so there are no CDN journeys).
 - `./test-transformations.bash` runs the image transformation output tests in the dev image (the tests need the native libvips library).

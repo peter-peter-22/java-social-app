@@ -15,12 +15,15 @@ missing upload is 404, bad input is 400, and an unexpected failure is 500. Drive
 `/api/admin/**` endpoints are guarded by `AdminKeyFilter`: the `media.admin-key` property is compared
 in constant time, and a blank key fails startup.
 
-`UploadPreparation` shares file validation (including desired size/content type), the transactional
-permission consumption, original asset registration, and temporary original-object storage across all upload kinds.
-The media pipeline then validates the file type for its kind: the image pipeline uses the shared
-`ImageInputFormats` catalog and the video pipeline uses `VideoInputFormats`, both on the resolved
-multipart extension/content type, independent of whether the request supplied a desired content
-type. Transformation resolution stays in `StartMediaUpload`, before preparation writes anything.
+`UploadPreparation` shares file validation (including desired size/content type), the permission
+consumption, and original-object staging across all upload kinds: the original is written to the
+staging placement under a reserved fresh asset id and no registry row is written before
+finalization (a staging collision reserves a fresh id). The returned plan carries the
+original-file descriptor and the staging placement. The media pipeline then validates the file
+type for its kind: the image pipeline uses the shared `ImageInputFormats` catalog and the video
+pipeline uses `VideoInputFormats`, both on the resolved multipart extension/content type,
+independent of whether the request supplied a desired content type. Transformation resolution
+stays in `StartMediaUpload`, before preparation writes anything.
 `StartRawUpload` accepts opaque bytes at `POST /api/upload/raw`: the extension is required but is not
 interpreted as a known format, and the multipart content type is stored unchanged (absent means
 `application/octet-stream`). It rejects transformations and `async=true`, then immediately calls
@@ -55,28 +58,33 @@ to `AssetStatus.DELETED`. The objects are a separate concern and stay until `Ass
 them, then the asset registrations can go. There are no process or attempt rows. Deleting the
 registry rows does not delete objects, so the transaction never spans a remote storage call.
 
-Uploads are first-write-wins: `CompleteMediaUpload` never pre-reads the upload row; it inserts the
-row under the job's upload id (the primary key) as the first operation of the finalize transaction,
-and a primary-key collision rolls the transaction back and returns the existing upload
-idempotently (the loser's result assets stay `FINALIZING` for the cleanup). The worker
-command/result carries the `UploadJobContext` (upload id, original asset id as execution identity,
-original-file descriptor, plan and visibility). Completion callbacks are guarded by the admin key.
-Before finalization, a configured success webhook notifies the social API; a rejected webhook fails
-the upload unrecoverably without publishing it. Terminal failures notify the same webhook
-best-effort. The administrative status endpoint lives under `/api/admin/upload/status/{uploadId}`
-and reports only finalized uploads.
+Uploads are first-write-wins: `CompleteMediaUpload` never pre-reads the upload row. Nothing is
+registered before finalization. The finalize runs tx1 (registers the kept assets and metadata
+`FINALIZING` in the media placement), then promotes the kept objects from staging to the media
+bucket with a server-side copy (a missing source fails the finalize and is the existence check),
+then tx2 (inserts the upload row under the job's upload id — the primary key — moves the assets to
+`READY`, and inserts the variant rows). A primary-key collision rolls tx2 back and returns the
+existing upload idempotently (the loser's tx1 assets stay `FINALIZING` for the cleanup). A failed
+promotion also leaves the tx1 rows `FINALIZING`; the cleanup removes their media objects and rows,
+while the staging objects expire by the staging lifecycle. The success webhook is sent after the
+tx2 commit as a notification, never a publication gate; terminal failures notify the same webhook
+best-effort. The worker command/result carries the `UploadJobContext` (upload id, original asset id
+as execution identity, original-file descriptor, plan and visibility). Completion callbacks are
+guarded by the admin key. The administrative status endpoint lives under
+`/api/admin/upload/status/{uploadId}` and reports only finalized uploads.
 
 `AssetCleanup` is the periodic cleanup of both cases, triggered by `AssetCleanupScheduler`: a
 `@Scheduled` task with `media.cleanup.interval`/`initial-delay` that exists only while
 `media.cleanup.enabled` is true. It moves the assets that stayed finalizing past
-`media.cleanup.finalizing-max-duration` to deleted, then deletes the objects and the registrations
-of the deleted assets in pages of `media.cleanup.batch-size`, up to
-`media.cleanup.max-batches-per-run` pages per cycle. The object calls stay outside every transaction,
+`media.cleanup.finalizing-max-duration` to deleted, then deletes the media-bucket objects and the
+registrations of the deleted assets in pages of `media.cleanup.batch-size`, up to
+`media.cleanup.max-batches-per-run` pages per cycle. Staging objects are never registered and are
+left to the staging bucket lifecycle. The object calls stay outside every transaction,
 and a failed deletion keeps the asset marked for the next cycle. The status updates are guarded with
 the expected status, so the cleanup and the completion can race without corrupting the lifecycle, and
 `CompleteMediaUpload` cannot finalize an asset that the cleanup already deleted.
 
-The blocking worker adapters retry recoverable transport and worker 5xx failures. Every worker execution allocates fresh result asset ids, so a retry writes to new object keys; the API registers the reported assets at completion. The finalize derives each result's delivery protocol from the resolved encoding (`AssetDeliveryProtocol.of`), so an MP4 result is `VIDEO`, an HLS playlist is `HLS_CMAF`, and an image is `IMAGE`, and it attaches the metadata type the worker reported. Async worker callbacks carry the echoed `UploadJobContext` and are authenticated with the admin key.
+The blocking worker adapters retry recoverable transport and worker 5xx failures. Every worker execution allocates fresh result asset ids, so a retry writes to new staging object keys; the API registers the reported assets at completion. The worker writes results to the staging placement carried by the planned outputs; a staging collision allocates a fresh asset id. The finalize derives each result's delivery protocol from the resolved encoding (`AssetDeliveryProtocol.of`), so an MP4 result is `VIDEO`, an HLS playlist is `HLS_CMAF`, and an image is `IMAGE`, and it attaches the metadata type the worker reported. Async worker callbacks carry the echoed `UploadJobContext` and are authenticated with the admin key.
 
 The application scans `com.example.media.api`. The driven adapters — the JPA registry and the Minio object store — are wired in `MediaPersistenceConfiguration`, which scans `com.example.media.registry` and `com.example.object_storage` and enables the registry's JPA repositories. Keep the scans narrow; do not blanket-scan `com.example`.
 
@@ -90,5 +98,8 @@ over HTTP only — no in-process ports, no registry internals. Images and video 
 a short MP4 fixture with the `veryfast` preset and a much longer await budget, because an encode is
 slow. The read journeys also fetch a variant object by its path relative to the variant: the image
 variant's single file, the MP4 variant's single file, and an HLS variant's master playlist, track
-playlist, and segment.
+playlist, and segment. Bucket journeys inspect the Minio compose stack directly (never the API's
+beans): the staging bucket has an expire-all lifecycle with no per-object tags, the media bucket is
+versioned, a failed upload leaves its staged original untagged, and a completed upload's kept
+objects exist only in the media bucket.
 

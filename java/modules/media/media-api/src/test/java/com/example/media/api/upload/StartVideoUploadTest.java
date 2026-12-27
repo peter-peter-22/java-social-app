@@ -1,14 +1,11 @@
 package com.example.media.api.upload;
 
 import com.example.media.api.security.UploadPermissionValidator;
-import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.AsyncVideoTransformer;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.port.TransformationCatalog;
 import com.example.media.contract.port.VideoTransformer;
 import org.junit.jupiter.api.Test;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.time.Clock;
@@ -20,7 +17,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class StartVideoUploadTest {
-    private final AssetStore assetStore = mock();
     private final TransformationCatalog transformationCatalog = mock();
     private final ObjectStore objectStore = mock();
     private final VideoTransformer videoTransformer = mock();
@@ -31,8 +27,7 @@ class StartVideoUploadTest {
     private final StartVideoUpload useCase = new StartVideoUpload(
             transformationCatalog, videoTransformer, asyncVideoTransformer,
             completeMediaUpload, failMediaUpload,
-            new UploadPreparation(assetStore, objectStore, uploadPermissionValidator,
-                    new TransactionTemplate(mock(PlatformTransactionManager.class))),
+            new UploadPreparation(objectStore, uploadPermissionValidator),
             Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
 
     @Test
@@ -56,7 +51,7 @@ class StartVideoUploadTest {
     }
 
     private void verifyNoCalls() {
-        verifyNoInteractions(assetStore, transformationCatalog, objectStore,
+        verifyNoInteractions(transformationCatalog, objectStore,
                 videoTransformer, asyncVideoTransformer, uploadPermissionValidator,
                 completeMediaUpload, failMediaUpload);
     }

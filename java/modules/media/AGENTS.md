@@ -73,18 +73,19 @@ accept any extension and desired content type.
 ## Upload flow
 
 Raw uploads use `POST /api/upload/raw` and `GET /api/get/raw/{uploadId}/{version}.{extension}`.
-They share upload validation, permission consumption, original asset registration, and temporary
-object storage with image/video uploads, then finalize the original immediately in-process. They
-have protocol `RAW`, preserve the multipart content type, and register no image/video metadata or
-variants. Transformations and `async=true` are rejected. No raw worker or worker message exists.
+They share upload validation, permission consumption, original-object staging, and the finalize
+with image/video uploads, then finalize the original immediately in-process (no registry row exists
+before that finalize). They have protocol `RAW`, preserve the multipart content type, and register
+no image/video metadata or variants. Transformations and `async=true` are rejected. No raw worker
+or worker message exists.
 
 Blocking and async share the same bytes path; only the control message changes.
 
 0. The main application mints a stateless upload permission (`POST /api/admin/upload-permission`): the service generates the upload id (UUIDv4) and returns it with the signed `up3_` token. No permission row exists.
-1. The API verifies the Ed25519 signature and claims, reserves one regional Hazelcast use keyed by the upload id (entry TTL equals the signature expiry, maximum three uses), and uses the permission's upload id and visibility. It inserts the original asset in the finalizing state and writes the file to object storage with the expiration tag. The asset id is the object prefix, so keys cannot collide. A request without a permission is rejected unless `media.upload-permission.required=false`; a failed upload keeps its spent use.
-2. The API resolves named transformations, builds the `UploadJobContext` (upload id, original asset id as execution identity, original-file descriptor, names, visibility, webhook flag), and sends the worker a command with the source object location, result placement, and resolved operations — no repository entities or reserved result asset ids.
-3. The worker downloads the source, transforms it, allocates a fresh asset id and prefix for every output of that execution, uploads the results with expiration tags, and echoes the job context. It does not insert rows, change tags to permanent, or finalize.
-4. The API inserts the result assets in the finalizing state, removes the expiration tags, calls the optional signed social success webhook when enabled (a rejection or exhausted retry fails the upload without publishing it), then commits one transaction: assets become ready, the upload row (primary key = the job upload id) and variant rows are inserted. The finalize never pre-reads the upload row: the upload-row primary-key insert is the one uniqueness check; a competing insert rolls back and the existing upload is returned idempotently. If that transaction fails, the objects expire and cleanup applies.
+1. The API verifies the Ed25519 signature and claims, reserves one regional Hazelcast use keyed by the upload id (entry TTL equals the signature expiry, maximum three uses), and uses the permission's upload id and visibility. It reserves a fresh original asset id and writes the file to the staging placement; no registry row exists yet. The asset id is the object prefix, so keys cannot collide (a staging collision reserves a fresh id). A request without a permission is rejected unless `media.upload-permission.required=false`; a failed upload keeps its spent use.
+2. The API resolves named transformations, builds the `UploadJobContext` (upload id, original asset id as execution identity, original-file descriptor, names, visibility, webhook flag), and sends the worker a command with the source object location, staging result placement, and resolved operations — no repository entities or reserved result asset ids.
+3. The worker downloads the source, transforms it, allocates a fresh asset id and prefix for every output of that execution, uploads the staging results, and echoes the job context. It does not insert rows, promote objects, or finalize.
+4. The API finalizes in two transactions separated by promotion: tx1 registers the kept assets and their metadata in the finalizing state; a server-side copy promotes the kept objects from staging to the media bucket (a missing source fails the finalize and is the existence check); tx2 inserts the upload row (primary key = the job upload id) and variant rows and moves the assets to ready. The finalize never pre-reads the upload row: the upload-row primary-key insert is the one uniqueness check; a competing insert rolls back and the existing upload is returned idempotently. The success webhook is sent after the commit as a notification. If tx1 or promotion fails, the staging objects expire by the staging lifecycle and the finalizing rows are removed by the cleanup.
 5. Blocking waits for the worker HTTP call, then runs step 4 before responding. Async publishes the same command, and the worker calls the admin-key-guarded completion endpoint to run step 4.
 
 Failure policy (`upload-lifecycle.md` has the lifecycle rules): retry recoverable worker failures; when retries are exhausted or an error is unrecoverable, the failure path reports the terminal outcome to the optional social failure webhook. Fresh result asset ids per execution make retries safe for blocking and async delivery. There are no upload process or attempt rows; the administrative status endpoint under `/api/admin/upload/status/{uploadId}` reports only finalized uploads, and client-visible async status is owned by the social receipt.
@@ -95,12 +96,17 @@ Failure policy (`upload-lifecycle.md` has the lifecycle rules): retry recoverabl
 `AssetCleanupScheduler`, configured by `media.cleanup.*`). Two steps, both batched and idempotent:
 
 - Assets that stayed `FINALIZING` past `media.cleanup.finalizing-max-duration` are failed uploads (a
-  crashed API, a lost async completion, a worker that never called back). They move to `DELETED`.
-  The duration stays below the temporary-object lifetime, so a slow upload cannot be finalized after
-  its objects expired.
-- Assets in `DELETED` (marked by the cleanup or by the admin upload deletion) lose their objects
-  first and their registrations after that. A failed deletion keeps the row `DELETED` and the next
-  cycle retries it; the page cursor moves past the failed asset, so it never holds up the newer ones.
+  crashed API, a lost async completion, a worker that never called back, a failed promotion). They
+  move to `DELETED`. The duration stays below the staging lifetime, so a slow upload cannot be
+  finalized after its staged objects expired.
+- Assets in `DELETED` (marked by the cleanup or by the admin upload deletion) lose their media
+  objects first and their registrations after that. A failed deletion keeps the row `DELETED` and
+  the next cycle retries it; the page cursor moves past the failed asset, so it never holds up the
+  newer ones.
+
+Cleanup deletes media-bucket objects only: staging objects of failed uploads are never registered
+and expire through the staging bucket lifecycle (incomplete multipart uploads through the
+server-global `api` stale-upload settings).
 
 The status moves are guarded (`AssetStore.setStatus(ids, expected, target)`): a transition applies
 only to assets that are still in the expected status. `CompleteMediaUpload` moves `FINALIZING -> READY`

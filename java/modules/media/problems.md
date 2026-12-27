@@ -24,6 +24,7 @@ The upload-permission use budget (maximum three uses) is a regional Hazelcast ma
 expire with the signature. A full regional memory loss or a token used in another region can allow
 up to the budget again; this is accepted as an insignificant abuse threat. The counter is not
 replicated across regions. Async upload outcomes are delivered to the social API through an
-optional webhook; delivery is retried but not guaranteed, so a rare social receipt can remain
-ISSUED or READY until future cleanup. Cleanup of READY-unconfirmed and ISSUED-with-lost-webhook
-receipts is deferred.
+optional webhook after the finalize commit; delivery is retried but not guaranteed (a rejection is
+logged and leaves the finalized upload published), so a rare social receipt can remain ISSUED or
+READY until future cleanup. Cleanup of READY-unconfirmed and ISSUED-with-lost-webhook receipts is
+deferred.

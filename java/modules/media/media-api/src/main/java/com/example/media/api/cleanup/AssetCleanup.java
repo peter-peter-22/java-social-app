@@ -29,7 +29,9 @@ import java.util.List;
  *
  * <p><strong>Delete the marked assets.</strong> The assets in {@link AssetStatus#DELETED} — marked
  * by this cleanup or by {@link com.example.media.api.upload.DeleteUpload} — are read in batches:
- * their objects are deleted first, then their registrations. The object calls stay outside every
+ * their permanent media objects are deleted first, then their registrations. The objects live in
+ * the media bucket recorded by the asset's placement; staging objects of failed uploads are never
+ * registered and expire by the staging bucket lifecycle. The object calls stay outside every
  * transaction, so the database never waits on object storage.</p>
  *
  * <p>Both steps are idempotent and batched. Two runners may select the same asset; the guarded
@@ -119,8 +121,9 @@ public class AssetCleanup {
     }
 
     /**
-     * Step two: deletes the objects and then the registrations of the {@link AssetStatus#DELETED}
-     * assets, page by page.
+     * Step two: deletes the media objects and then the registrations of the {@link AssetStatus#DELETED}
+     * assets, page by page. The asset's placement points at the media bucket; staging objects of a
+     * failed upload are never registered and expire by the staging lifecycle.
      */
     private Deletion deleteMarkedAssets() {
         var deleted = 0;

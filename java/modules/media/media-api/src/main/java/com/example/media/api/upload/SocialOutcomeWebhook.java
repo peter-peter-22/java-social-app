@@ -28,9 +28,10 @@ import java.time.Clock;
 import java.time.Duration;
 
 /**
- * Sends terminal upload outcomes to the configured social webhook. Success webhook failures are
- * unrecoverable upload failures; failure webhook failures are logged and do not change the already
- * failed outcome.
+ * Sends terminal upload outcomes to the configured social webhook. The success webhook is a
+ * post-commit notification, never a publication gate: its delivery failure is logged by the
+ * finalize and leaves the finalized upload published. Failure webhook failures are logged and do
+ * not change the already failed outcome.
  */
 @Slf4j
 @Service
@@ -78,7 +79,10 @@ public class SocialOutcomeWebhook {
         retryTemplate = new RetryTemplate(policy);
     }
 
-    /** Reports a finalized upload; any rejection or retry exhaustion fails the upload. */
+    /**
+     * Reports a finalized upload after the finalize commit. A rejection or retry exhaustion throws
+     * {@link UploadOutcomeWebhookException}; the finalize logs it and leaves the upload published.
+     */
     public void success(UploadJobContext context, @Nullable String version) {
         if (!shouldSend(context))
             return;

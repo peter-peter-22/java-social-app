@@ -110,6 +110,7 @@
       <module name="com.example.java.media-worker-spring.test" options="-parameters" />
       <module name="com.example.java.object-storage" options="-parameters" />
       <module name="com.example.java.object-storage.main" options="-parameters" />
+      <module name="com.example.java.object-storage.serviceVerificationTest" options="-parameters" />
       <module name="com.example.java.object-storage.test" options="-parameters" />
       <module name="com.example.java.object-storage.testFixtures" options="-parameters" />
       <module name="com.example.java.social-client.test" options="-parameters" />
@@ -118,6 +119,7 @@
       <module name="com.example.java.video-worker.test" options="-parameters" />
       <module name="java.cockroach-db" options="-parameters" />
       <module name="java.cockroach-db.main" options="-parameters" />
+      <module name="java.cockroach-db.serviceVerificationTest" options="-parameters" />
       <module name="java.cockroach-db.test" options="-parameters" />
       <module name="java.cockroach-db.testFixtures" options="-parameters" />
       <module name="java.image-transformer" options="-parameters -parameters" />
@@ -143,6 +145,7 @@
       <module name="java.media-client.test" options="-parameters" />
       <module name="java.media-registry" options="-parameters" />
       <module name="java.media-registry.main" options="-parameters" />
+      <module name="java.media-registry.serviceVerificationTest" options="-parameters" />
       <module name="java.media-registry.test" options="-parameters" />
       <module name="java.media-worker-spring" options="-parameters" />
       <module name="java.media-worker-spring.main" options="-parameters" />

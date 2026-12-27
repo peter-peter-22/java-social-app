@@ -7,8 +7,9 @@ The worker is a thin adapter over the shared runtime: `TransformImage` maps the 
 libvips `MediaProcessing` adapter, and the controller/listener are annotation-only subclasses of
 `media-worker-spring`'s generic adapters. Everything the two workers do the same way lives there.
 
-Every execution allocates a fresh asset id and prefix for each output, so a retried or redelivered
-command never overwrites files from an earlier execution.
+The worker writes its results to the staging placement the command names. Every execution allocates
+a fresh asset id and prefix for each output, so a retried or redelivered command never overwrites
+files from an earlier execution; a staging collision allocates a fresh id.
 
 No database, no Liquibase, and no dependency on the media API or the registry. The API owns finalization.
 

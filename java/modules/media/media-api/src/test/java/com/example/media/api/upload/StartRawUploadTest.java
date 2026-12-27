@@ -2,7 +2,7 @@ package com.example.media.api.upload;
 
 import com.example.media.api.security.UploadPermissionValidator;
 import com.example.media.contract.asset.*;
-import com.example.media.contract.object.ObjectLifetime;
+import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.*;
 import com.example.media.contract.upload.*;
 import com.example.media.contract.worker.UploadJobContext;
@@ -10,8 +10,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -23,16 +21,14 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class StartRawUploadTest {
-    private final AssetStore assets = mock();
     private final ObjectStore objects = mock();
     private final UploadPermissionValidator permissions = mock();
     private final CompleteMediaUpload completion = mock();
     private final FailMediaUpload failures = mock();
     private final StartRawUpload useCase = new StartRawUpload(
-            new UploadPreparation(assets, objects, permissions,
-                    new TransactionTemplate(mock(PlatformTransactionManager.class))), completion, failures);
+            new UploadPreparation(objects, permissions), completion, failures);
     private static final UploadId UPLOAD_ID = UploadId.generate();
-    private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
+    private static final AssetPlacement STAGING = new AssetPlacement("eu-west", "staging");
 
     @ParameterizedTest
     @CsvSource({"zip, application/zip", "pdf, application/pdf", "txt, text/plain", "opaque, application/x-custom"})
@@ -44,22 +40,24 @@ class StartRawUploadTest {
 
         assertThat(result.upload()).isSameAs(upload);
         assertThat(result.async()).isFalse();
-        var asset = ArgumentCaptor.forClass(NewAsset.class);
-        verify(assets).registerAsset(asset.capture());
-        var stored = asset.getValue();
-        assertThat(stored.deliveryProtocol()).isEqualTo(AssetDeliveryProtocol.RAW);
-        assertThat(stored.contentType()).isEqualTo(contentType);
-        assertThat(stored.objects()).containsExactly("original." + extension);
-        verify(objects).put(stored.placement().prefixOf(stored.id()).resolve(stored.entryPoint()),
-                content, 3, contentType, ObjectLifetime.TEMPORARY);
         var job = ArgumentCaptor.forClass(UploadJobContext.class);
         verify(completion).completeOriginal(job.capture());
+        var prepared = job.getValue();
         // A permission-less upload generates its upload id at upload start.
-        assertThat(job.getValue().uploadId()).isNotNull();
-        assertThat(job.getValue().uploadId().value()).isEqualTo(result.uploadId().value());
-        assertThat(job.getValue().originalAssetId()).isEqualTo(stored.id());
-        assertThat(job.getValue().originalFile().extension()).isEqualTo(extension);
-        assertThat(job.getValue().originalFile().contentType()).isEqualTo(contentType);
+        assertThat(prepared.uploadId()).isNotNull();
+        assertThat(prepared.uploadId().value()).isEqualTo(result.uploadId().value());
+        assertThat(prepared.originalFile().deliveryProtocol()).isEqualTo(AssetDeliveryProtocol.RAW);
+        assertThat(prepared.originalFile().contentType()).isEqualTo(contentType);
+        assertThat(prepared.originalFile().extension()).isEqualTo(extension);
+        assertThat(prepared.originalFile().entryPoint()).isEqualTo("original." + extension);
+        assertThat(prepared.originalFile().bytes()).isEqualTo(3);
+        // The original is written to the staging placement; no asset row is registered before finalize.
+        var expectedSource = STAGING.prefixOf(prepared.originalAssetId())
+                .resolve("original." + extension);
+        assertThat(expectedSource.bucket()).isEqualTo("staging");
+        var ref = ArgumentCaptor.forClass(ObjectRef.class);
+        verify(objects).put(ref.capture(), eq(content), eq(3L), eq(contentType));
+        assertThat(ref.getValue()).isEqualTo(expectedSource);
         assertThat(content.readAllBytes()).containsExactly(1, 2, 3);
     }
 
@@ -72,7 +70,7 @@ class StartRawUploadTest {
         for (var request : requests)
             assertThatThrownBy(() -> useCase.start(request, new ByteArrayInputStream(new byte[3]), 3, "text/plain"))
                     .isInstanceOf(IllegalArgumentException.class);
-        verifyNoInteractions(assets, objects, permissions, completion, failures);
+        verifyNoInteractions(objects, permissions, completion, failures);
     }
 
     @Test
@@ -98,23 +96,23 @@ class StartRawUploadTest {
         assertThatThrownBy(() -> useCase.start(request("txt", null, null),
                 new ByteArrayInputStream(new byte[3]), 3, "text/plain"))
                 .isInstanceOf(UploadPermissionDeniedException.class);
-        verifyNoInteractions(assets, completion, failures);
-        verify(objects, never()).put(any(), any(), anyLong(), any(), any());
+        verifyNoInteractions(completion, failures);
+        verifyNoInteractions(objects);
     }
 
     @Test
     void storageFailureNeverCompletesTheUpload() {
         stubUpload();
         doThrow(new IllegalStateException("storage down")).when(objects)
-                .put(any(), any(InputStream.class), anyLong(), any(), any());
+                .put(any(), any(InputStream.class), anyLong(), any());
         assertThatThrownBy(() -> useCase.start(request("txt", null, null),
                 new ByteArrayInputStream(new byte[3]), 3, "text/plain"))
                 .isInstanceOf(IllegalStateException.class);
-        verifyNoInteractions(completion);
+        verifyNoInteractions(completion, failures);
     }
 
     private Upload stubUpload() {
-        when(objects.homePlacement()).thenReturn(PLACEMENT);
+        when(objects.stagingPlacement()).thenReturn(STAGING);
         var upload = new Upload(UPLOAD_ID, AssetId.generate(),
                 UploadVisibility.PUBLIC, Instant.now());
         when(completion.completeOriginal(any())).thenReturn(upload);

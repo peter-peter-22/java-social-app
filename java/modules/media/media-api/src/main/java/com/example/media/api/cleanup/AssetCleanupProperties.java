@@ -12,9 +12,9 @@ import java.time.Duration;
  * <p>{@link #finalizingMaxDuration()} is the maximum finalization duration: an asset that stays in
  * {@link com.example.media.contract.asset.AssetStatus#FINALIZING} longer than this is a failed
  * upload and is moved to {@code DELETED}. It must be comfortably longer than the slowest legitimate
- * finalize (a video encode plus the completion call) and shorter than the lifetime of a temporary
- * object ({@code minio.uploads-configuration.expiration-days}), because it also decides whether a
- * slow upload can still be finalized after its objects expired.</p>
+ * finalize (a video encode plus the completion call) and shorter than the lifetime of a staged
+ * object ({@code minio.staging.expiration-days}), because it also decides whether a slow upload
+ * can still be finalized after its objects expired.</p>
  *
  * <p>{@link #batchSize()} bounds one page of one step, and {@link #maxBatchesPerRun()} bounds the
  * work of one cycle, so a backlog is drained over several cycles instead of in one long run. The
