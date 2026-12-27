@@ -4,7 +4,7 @@ import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.asset.AssetStatus;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.UploadRegistry;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.stereotype.Service;
@@ -34,15 +34,15 @@ public class DeleteUpload {
 
     /**
      * Deletes the upload of the key with its variants and marks their assets deleted.
-     * The upload row goes away immediately, freeing the key for a new upload; objects follow via cleanup.
+     * The upload row goes away immediately; objects follow via cleanup.
      *
-     * @throws UploadNotFoundException when no upload is finalized under the key (404)
+     * @throws UploadNotFoundException when no upload is finalized under the id (404)
      */
-    public void delete(UploadKey key) {
+    public void delete(UploadId uploadId) {
         transactions.executeWithoutResult(_ -> {
-            var upload = uploadRegistry.findUpload(key)
+            var upload = uploadRegistry.findUpload(uploadId)
                     .orElseThrow(() -> new UploadNotFoundException(
-                            "could not find upload with key: " + key.value()));
+                            "could not find upload with id: " + uploadId.value()));
             var assetIds = new ArrayList<AssetId>();
             assetIds.add(upload.assetId());
             uploadRegistry.findVariants(upload.id()).forEach(variant -> assetIds.add(variant.assetId()));

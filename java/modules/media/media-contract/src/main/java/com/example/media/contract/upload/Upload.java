@@ -11,6 +11,9 @@ import java.util.Objects;
  * A finalized upload: the durable result of a successful attempt.
  * References its asset by id instead of embedding it; joins are a query-side concern.
  *
+ * <p>The upload id is the upload's primary key and its only identity; there is no client-chosen
+ * key.</p>
+ *
  * <p>{@code incomingTransformationVersionId} pins the transformation that produced the main
  * asset when the upload requested an incoming transformation. It is null for an untransformed
  * original, so historical display metadata can identify the exact transformation version without
@@ -18,7 +21,6 @@ import java.util.Objects;
  */
 public record Upload(
         UploadId id,
-        UploadKey key,
         AssetId assetId,
         UploadVisibility visibility,
         @Nullable TransformationVersionId incomingTransformationVersionId,
@@ -26,7 +28,6 @@ public record Upload(
 ) {
     public Upload {
         Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(key, "key");
         Objects.requireNonNull(assetId, "assetId");
         Objects.requireNonNull(visibility, "visibility");
         Objects.requireNonNull(createdAt, "createdAt");
@@ -35,12 +36,11 @@ public record Upload(
     /** An upload whose main asset is the untransformed original. */
     public Upload(
             UploadId id,
-            UploadKey key,
             AssetId assetId,
             UploadVisibility visibility,
             Instant createdAt
     ) {
-        this(id, key, assetId, visibility, null, createdAt);
+        this(id, assetId, visibility, null, createdAt);
     }
 
     /**

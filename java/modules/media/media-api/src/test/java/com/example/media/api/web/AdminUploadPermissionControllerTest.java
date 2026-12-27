@@ -1,13 +1,14 @@
 package com.example.media.api.web;
 
+import com.example.media.api.MediaJsonConfiguration;
 import com.example.media.api.security.UploadPermissionService;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadPermission;
-import com.example.media.contract.upload.UploadPermissionId;
 import com.example.media.contract.upload.UploadVisibility;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
@@ -35,13 +36,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * token, so it must be {@code no-store}.
  */
 @WebMvcTest(AdminUploadPermissionController.class)
+@Import(MediaJsonConfiguration.class)
 @TestPropertySource(properties = "media.admin-key=test-key")
 class AdminUploadPermissionControllerTest {
 
-    private static final UUID PERMISSION_ID = UUID.fromString("6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11");
+    private static final UUID UPLOAD_UUID = UUID.fromString("6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11");
+    private static final UploadId UPLOAD_ID = new UploadId(UPLOAD_UUID);
     private static final UploadPermission PERMISSION = new UploadPermission(
-            new UploadPermissionId(PERMISSION_ID), new UploadKey("cover_123"), "jpg",
-            "image/jpeg", 10485760L, List.of("profile", "thumb"), "optimize",
+            UPLOAD_ID, "jpg", "image/jpeg", 10485760L, List.of("profile", "thumb"), "optimize",
             UploadVisibility.PRIVATE, Instant.parse("2026-11-25T12:10:00Z"), 1, true);
 
     @Autowired
@@ -56,9 +58,9 @@ class AdminUploadPermissionControllerTest {
     @Test
     void issuesAPermission() throws Exception {
         when(uploadPermissionService.issue(any()))
-                .thenReturn(new UploadPermissionService.IssuedPermission(PERMISSION, "up2_token"));
+                .thenReturn(new UploadPermissionService.IssuedPermission(PERMISSION, "up3_token"));
 
-        var request = new AdminUploadPermissionRequest("cover_123", "jpg", "image/jpeg", 10485760L,
+        var request = new AdminUploadPermissionRequest("jpg", "image/jpeg", 10485760L,
                 List.of("profile", "thumb"), "optimize", UploadVisibility.PRIVATE, 600L, 1, true);
 
         mockMvc.perform(post("/api/admin/upload-permission")
@@ -68,15 +70,13 @@ class AdminUploadPermissionControllerTest {
                 .andExpect(status().isOk())
                 // The body carries the credential itself: it must not be cached.
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
-                .andExpect(jsonPath("$.permissionId").value(PERMISSION_ID.toString()))
-                .andExpect(jsonPath("$.uploadKey").value("cover_123"))
-                .andExpect(jsonPath("$.permission").value("up2_token"))
+                .andExpect(jsonPath("$.uploadId").value(UPLOAD_UUID.toString()))
+                .andExpect(jsonPath("$.permission").value("up3_token"))
                 .andExpect(jsonPath("$.expiresAt").value("2026-11-25T12:10:00Z"))
                 .andExpect(jsonPath("$.maxUses").value(1));
 
         verify(uploadPermissionService).issue(argThat(mapped ->
-                mapped.uploadKey().equals("cover_123")
-                        && mapped.extension().equals("jpg")
+                mapped.extension().equals("jpg")
                         && mapped.eagerTransformations().equals(List.of("profile", "thumb"))
                         && mapped.visibility() == UploadVisibility.PRIVATE
                         && mapped.expiresInSeconds().equals(600L)

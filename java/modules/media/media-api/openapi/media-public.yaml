@@ -162,7 +162,7 @@ paths:
             \ up, or another attempt)."
         "500":
           description: Unexpected failure.
-  /api/get/video/{uploadKey}/{version}.{extension}:
+  /api/get/video/{uploadId}/{version}.{extension}:
     get:
       tags:
       - read
@@ -173,12 +173,13 @@ paths:
         \ no-referrer."
       operationId: readOriginal
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
-        description: The upload key.
+        description: The upload id.
         required: true
         schema:
           type: string
+          format: uuid
       - name: version
         in: path
         description: "The file asset version (epoch millis): one URL per version is\
@@ -242,7 +243,7 @@ paths:
             \ up, or another attempt)."
         "500":
           description: Unexpected failure.
-  /api/get/raw/{uploadKey}/{version}.{extension}:
+  /api/get/image/{uploadId}/{version}.{extension}:
     get:
       tags:
       - read
@@ -253,12 +254,13 @@ paths:
         \ no-referrer."
       operationId: readOriginal_1
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
-        description: The upload key.
+        description: The upload id.
         required: true
         schema:
           type: string
+          format: uuid
       - name: version
         in: path
         description: "The file asset version (epoch millis): one URL per version is\
@@ -322,7 +324,7 @@ paths:
             \ up, or another attempt)."
         "500":
           description: Unexpected failure.
-  /api/get/image/{uploadKey}/{version}.{extension}:
+  /api/get/raw/{uploadId}/{version}.{extension}:
     get:
       tags:
       - read
@@ -333,12 +335,13 @@ paths:
         \ no-referrer."
       operationId: readOriginal_2
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
-        description: The upload key.
+        description: The upload id.
         required: true
         schema:
           type: string
+          format: uuid
       - name: version
         in: path
         description: "The file asset version (epoch millis): one URL per version is\
@@ -402,7 +405,7 @@ paths:
             \ up, or another attempt)."
         "500":
           description: Unexpected failure.
-  /api/get/image/{uploadKey}/{transformation}/{version}/{relativePath}:
+  /api/get/image/{uploadId}/{transformation}/{version}/{relativePath}:
     get:
       tags:
       - read
@@ -412,11 +415,13 @@ paths:
         \ relative to the master playlist's URL."
       operationId: readVariantFile
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
+        description: The upload id.
         required: true
         schema:
           type: string
+          format: uuid
       - name: transformation
         in: path
         description: The registered transformation name.
@@ -480,7 +485,7 @@ paths:
             \ up, or another attempt)."
         "500":
           description: Unexpected failure.
-  /api/get/video/{uploadKey}/{transformation}/{version}/{relativePath}:
+  /api/get/video/{uploadId}/{transformation}/{version}/{relativePath}:
     get:
       tags:
       - read
@@ -490,11 +495,13 @@ paths:
         \ relative to the master playlist's URL."
       operationId: readVariantFile_1
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
+        description: The upload id.
         required: true
         schema:
           type: string
+          format: uuid
       - name: transformation
         in: path
         description: The registered transformation name.
@@ -558,7 +565,7 @@ paths:
             \ up, or another attempt)."
         "500":
           description: Unexpected failure.
-  /api/get/image/{uploadKey}/{transformation}/{version}.{extension}:
+  /api/get/image/{uploadId}/{transformation}/{version}.{extension}:
     get:
       tags:
       - read
@@ -568,11 +575,13 @@ paths:
         variant need their own tokens.
       operationId: readVariant
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
+        description: The upload id.
         required: true
         schema:
           type: string
+          format: uuid
       - name: transformation
         in: path
         description: The registered transformation name.
@@ -636,7 +645,7 @@ paths:
             \ up, or another attempt)."
         "500":
           description: Unexpected failure.
-  /api/get/video/{uploadKey}/{transformation}/{version}.{extension}:
+  /api/get/video/{uploadId}/{transformation}/{version}.{extension}:
     get:
       tags:
       - read
@@ -646,11 +655,13 @@ paths:
         variant need their own tokens.
       operationId: readVariant_1
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
+        description: The upload id.
         required: true
         schema:
           type: string
+          format: uuid
       - name: transformation
         in: path
         description: The registered transformation name.
@@ -719,8 +730,9 @@ components:
     UploadResponse:
       type: object
       properties:
-        uploadKey:
+        uploadId:
           type: string
+          format: uuid
         createdAt:
           type: string
           format: date-time

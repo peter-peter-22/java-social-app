@@ -12,12 +12,12 @@ Three deployables.
 - `media-client` is the client SDK: two REST facades (`MediaAdminClient`, `MediaClient`) over the shared media JSON shape. The end-to-end test drives the stack through it. The TypeScript browser client in `../typescript` is deprecated and will be generated from the future OpenAPI definition instead (`../typescript/media-client/AGENTS.md`).
 - Shared code is plain Java in `media-contract` and `media-json`, not a Spring service library. The JSON shape of the contract types is defined by the mixins in `media-json`; the domain carries no serialization framework. The worker runtime is shared as `media-worker-core` (no framework) plus `media-worker-spring` (the transport adapters), never as a shared deployable.
 - The video codec catalogue, the ffmpeg encoder behind each codec, the client support and the measured effect of the settings: `video-worker/video-codecs.md`.
-- The finalized upload manifest (`GET /api/admin/upload/{uploadKey}/manifest`) exposes only display facts: original/variants, transformation names/version ids, asset versions, protocols, content types/extensions, and metadata. Social snapshots it at attachment confirmation. It never exposes object paths, placement, credentials, or asset ids.
-- An incoming transformation's version id is pinned on the finalized upload row, so the manifest can identify the historical version that produced the original. The permission id is also pinned on the upload row for the manifest.
+- The finalized upload manifest (`GET /api/admin/upload/{uploadId}/manifest`) exposes only display facts: original/variants, transformation names/version ids, asset versions, protocols, content types/extensions, and metadata. Social snapshots it at attachment confirmation. It never exposes object paths, placement, credentials, or asset ids.
+- An incoming transformation's version id is pinned on the finalized upload row, so the manifest can identify the historical version that produced the original.
 
 ## Glossary
 
-- Upload: a file uploaded to the service. It has a unique upload key.
+- Upload: a file uploaded to the service. It has one identity, the upload id (a UUID): generated at permission issuance (or at upload start in permission-less mode) and carried through the permission claims, the job context, the upload row primary key, the manifest, the outcome webhook, and every read, status, and admin path.
 - Transformation: a process that takes an upload and outputs a variant.
 - Variant: the output of a transformation. Can consist of a single file or multiple files.
 - Named transformation: transformation parameters registered with a unique name.
@@ -25,7 +25,7 @@ Three deployables.
 - Incoming transformation: overwrites the original upload when completed; applied together with the eager transformations, which use the original upload, not the incoming result.
 - Async transformation: the eager+incoming transformations can be blocking or async (queued).
 - Asset: objects registered in the database with a directory-like structure. Every asset has an entry point highlighting one of its objects; some assets hold a single object, some hold several (directory assets).
-- Upload permission: a stateless HMAC-signed token carrying the upload key, parameters, constraints, transformations, visibility, expiry, use budget, permission id, and optional webhook flag. Regional Hazelcast tracks uses per permission id (entry TTL equals the signature expiry, maximum three uses); the permission table is not used. Async terminal outcomes are reported to an optional signed social webhook; the social API owns the client-visible receipt status.
+- Upload permission: a stateless Ed25519-signed token (`up3_`, claims keyed by the upload id) carrying the upload id, constraints, transformations, visibility, expiry, use budget, and optional webhook flag. The issuer holds the Ed25519 private key (the 32-byte seed) and every verifier holds the public keys (current and previous for a key rotation). Regional Hazelcast tracks uses per upload id (entry TTL equals the signature expiry, maximum three uses); the permission table is not used. Async terminal outcomes are reported to an optional signed social webhook; the social API owns the client-visible receipt status.
 - Download token (signature): a stateless HMAC-SHA256-signed credential for one private file version, presented as the `e`, `s`, `k` query parameters; also grants every object of that file asset.
 
 ## Docs
@@ -72,7 +72,7 @@ accept any extension and desired content type.
 
 ## Upload flow
 
-Raw uploads use `POST /api/upload/raw` and `GET /api/get/raw/{uploadKey}/{version}.{extension}`.
+Raw uploads use `POST /api/upload/raw` and `GET /api/get/raw/{uploadId}/{version}.{extension}`.
 They share upload validation, permission consumption, original asset registration, and temporary
 object storage with image/video uploads, then finalize the original immediately in-process. They
 have protocol `RAW`, preserve the multipart content type, and register no image/video metadata or
@@ -80,14 +80,14 @@ variants. Transformations and `async=true` are rejected. No raw worker or worker
 
 Blocking and async share the same bytes path; only the control message changes.
 
-0. The main application mints a stateless upload permission (`POST /api/admin/upload-permission`) and hands the signed `up2_` token to the client. The permission id is returned once and recorded by the caller; no permission row exists.
-1. The API verifies the signature and claims, reserves one regional Hazelcast use keyed by permission id (entry TTL equals the signature expiry, maximum three uses), and uses the permission's upload key and visibility. It inserts the original asset in the finalizing state and writes the file to object storage with the expiration tag. The asset id is the object prefix, so keys cannot collide. A request without a permission is rejected unless `media.upload-permission.required=false`; a failed upload keeps its spent use.
-2. The API resolves named transformations, builds the `UploadJobContext` (original asset id as execution identity, upload key, names, visibility, permission id, webhook flag), and sends the worker a command with the source object location, result placement, and resolved operations — no repository entities or reserved result asset ids.
+0. The main application mints a stateless upload permission (`POST /api/admin/upload-permission`): the service generates the upload id (UUIDv4) and returns it with the signed `up3_` token. No permission row exists.
+1. The API verifies the Ed25519 signature and claims, reserves one regional Hazelcast use keyed by the upload id (entry TTL equals the signature expiry, maximum three uses), and uses the permission's upload id and visibility. It inserts the original asset in the finalizing state and writes the file to object storage with the expiration tag. The asset id is the object prefix, so keys cannot collide. A request without a permission is rejected unless `media.upload-permission.required=false`; a failed upload keeps its spent use.
+2. The API resolves named transformations, builds the `UploadJobContext` (upload id, original asset id as execution identity, original-file descriptor, names, visibility, webhook flag), and sends the worker a command with the source object location, result placement, and resolved operations — no repository entities or reserved result asset ids.
 3. The worker downloads the source, transforms it, allocates a fresh asset id and prefix for every output of that execution, uploads the results with expiration tags, and echoes the job context. It does not insert rows, change tags to permanent, or finalize.
-4. The API inserts the result assets in the finalizing state, removes the expiration tags, calls the optional signed social success webhook when enabled (a rejection or exhausted retry fails the upload without publishing it), then commits one transaction: assets become ready, the upload row (with the permission id) and variant rows are inserted. First write under the upload key wins; an existing upload is returned idempotently. If that transaction fails, the objects expire and cleanup applies.
+4. The API inserts the result assets in the finalizing state, removes the expiration tags, calls the optional signed social success webhook when enabled (a rejection or exhausted retry fails the upload without publishing it), then commits one transaction: assets become ready, the upload row (primary key = the job upload id) and variant rows are inserted. The finalize never pre-reads the upload row: the upload-row primary-key insert is the one uniqueness check; a competing insert rolls back and the existing upload is returned idempotently. If that transaction fails, the objects expire and cleanup applies.
 5. Blocking waits for the worker HTTP call, then runs step 4 before responding. Async publishes the same command, and the worker calls the admin-key-guarded completion endpoint to run step 4.
 
-Failure policy (`upload-lifecycle.md` has the lifecycle rules): retry recoverable worker failures; when retries are exhausted or an error is unrecoverable, the failure path reports the terminal outcome to the optional social failure webhook. Fresh result asset ids per execution make retries safe for blocking and async delivery. There are no upload process or attempt rows; the administrative status endpoint under `/api/admin/upload/status/{uploadKey}` reports only finalized uploads, and client-visible async status is owned by the social receipt.
+Failure policy (`upload-lifecycle.md` has the lifecycle rules): retry recoverable worker failures; when retries are exhausted or an error is unrecoverable, the failure path reports the terminal outcome to the optional social failure webhook. Fresh result asset ids per execution make retries safe for blocking and async delivery. There are no upload process or attempt rows; the administrative status endpoint under `/api/admin/upload/status/{uploadId}` reports only finalized uploads, and client-visible async status is owned by the social receipt.
 
 ## Periodic asset cleanup
 
@@ -116,19 +116,18 @@ instance.
 
 ## Reads, visibility, and download tokens
 
-An upload is `PUBLIC` or `PRIVATE`; the visibility is chosen by the upload permission and stored on the finalized upload. The upload key is restricted to `[A-Za-z0-9_-]{1,100}`, so it
-is one unambiguous URL segment and one unambiguous HMAC input. Read URLs carry one file's cache version (that file asset's `createdAt.toEpochMilli()` as a decimal
+An upload is `PUBLIC` or `PRIVATE`; the visibility is chosen by the upload permission and stored on the finalized upload. The upload id is a UUID, so it
+is one unambiguous URL segment and one unambiguous token input. Read URLs carry one file's cache version (that file asset's `createdAt.toEpochMilli()` as a decimal
 string) as the last path segment before the cosmetic extension: a public read ignores it and serves
 anyone, and a private read requires it together with the signed download token for that file. A new
 file is a new asset, so its URLs change and caches miss; a replace must therefore create new asset
 rows, never mutate the old ones in place.
 
-The private-read token is stateless: base64url HMAC-SHA256 over `"m1\nread\n" + keyId + "\n" +
-uploadId + "\n" + uploadKey + "\n" + version + "\n" + expires` (`DownloadTokenService` issues
+The private-read token is stateless: base64url HMAC-SHA256 over `"m2\nread\n" + keyId + "\n" +
+uploadId + "\n" + version + "\n" + expires` (`DownloadTokenService` issues
 and verifies it; the admin endpoint is `POST /api/admin/download-permission` with an optional
 `transformation`). The upload id and the file version are signed, so a token minted for one upload
-row or one file version cannot read another; deleting and re-uploading the same key rejects the old
-token even on a version collision. One token opens every object of one file asset (an HLS variant
+row or one file version cannot read another; deleting the upload row rejects the old token. One token opens every object of one file asset (an HLS variant
 needs this); the original and each variant need their own tokens. There is intentionally no
 revocation: a token stays valid until it expires; keep the TTL short. A key rotation is an overlap:
 new tokens are signed with the current key and the previous key still verifies (`deployment/AGENTS.md`
@@ -170,7 +169,7 @@ webhooks, and the full CDN. A new media kind is another deployable that selects 
 constant and supplies its processing adapter.
 
 The API reads every object of a variant: a variant object is addressed by its path relative to the
-variant (`/api/get/{image|video}/{uploadKey}/{transformation}/{version}/{relativePath}`), so an HLS
+variant (`/api/get/{image|video}/{uploadId}/{transformation}/{version}/{relativePath}`), so an HLS
 player can fetch the master playlist, the track playlists, and the segments from the one URL path.
 Reads go to the API directly: `/api/get/{image|video}/...` covers originals, variant entries, and
 variant objects by relative path.

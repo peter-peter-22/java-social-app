@@ -31,7 +31,6 @@ async function admin(path: string, body: unknown): Promise<Response> {
 }
 
 test('upload and read through the generated client', { skip: !reachable }, async () => {
-  const uploadKey = 'smoke' + Date.now();
   const client = new MediaRestClient();
 
   const registered = await admin('/api/admin/transformation', {
@@ -45,37 +44,36 @@ test('upload and read through the generated client', { skip: !reachable }, async
   assert.equal(registered.status, 200);
 
   const issued = await admin('/api/admin/upload-permission', {
-    uploadKey,
     extension: 'jpg',
     eagerTransformations: ['smoke-profile'],
     visibility: 'PUBLIC',
     maxUses: 1,
   });
   assert.equal(issued.status, 200);
-  const { permission } = (await issued.json()) as { permission: string };
+  const { permission, uploadId } = (await issued.json()) as { permission: string; uploadId: string };
 
   const fixture = new Blob(
     [await readFile(fileURLToPath(new URL('../../e2e-fixtures/image.jpg', import.meta.url)))],
     { type: 'image/jpeg' },
   );
   const result = await client.uploadImage(
-    { permission, uploadKey, extension: 'jpg', eagerTransformations: ['smoke-profile'], async: false },
+    { permission, extension: 'jpg', eagerTransformations: ['smoke-profile'], async: false },
     fixture,
     'image.jpg',
   );
 
-  assert.equal(result.uploadKey, uploadKey);
+  assert.equal(result.uploadId, uploadId);
   assert.equal(result.async, false);
   assert.ok(result.version);
 
-  const original = await client.readImageOriginal(uploadKey, result.version as string, 'jpg');
+  const original = await client.readImageOriginal(uploadId, result.version as string, 'jpg');
   assert.ok(original.content.size > 0);
 
-  const variant = await client.readImageVariant(uploadKey, 'smoke-profile', result.version as string, 'jpg');
+  const variant = await client.readImageVariant(uploadId, 'smoke-profile', result.version as string, 'jpg');
   assert.ok(variant.content.size > 0);
 
   const file = await client.readImageVariantFile(
-    uploadKey,
+    uploadId,
     'smoke-profile',
     result.version as string,
     'default.jpg',
@@ -85,7 +83,6 @@ test('upload and read through the generated client', { skip: !reachable }, async
 });
 
 test('private upload and read through the generated client', { skip: !reachable }, async () => {
-  const uploadKey = 'smoke-private' + Date.now();
   const client = new MediaRestClient();
 
   const registered = await admin('/api/admin/transformation', {
@@ -99,33 +96,32 @@ test('private upload and read through the generated client', { skip: !reachable 
   assert.equal(registered.status, 200);
 
   const issued = await admin('/api/admin/upload-permission', {
-    uploadKey,
     extension: 'jpg',
     eagerTransformations: ['smoke-private-profile'],
     visibility: 'PRIVATE',
     maxUses: 1,
   });
   assert.equal(issued.status, 200);
-  const { permission } = (await issued.json()) as { permission: string };
+  const { permission, uploadId } = (await issued.json()) as { permission: string; uploadId: string };
 
   const fixture = new Blob(
     [await readFile(fileURLToPath(new URL('../../e2e-fixtures/image.jpg', import.meta.url)))],
     { type: 'image/jpeg' },
   );
   const result = await client.uploadImage(
-    { permission, uploadKey, extension: 'jpg', eagerTransformations: ['smoke-private-profile'], async: false },
+    { permission, extension: 'jpg', eagerTransformations: ['smoke-private-profile'], async: false },
     fixture,
     'image.jpg',
   );
-  assert.equal(result.uploadKey, uploadKey);
+  assert.equal(result.uploadId, uploadId);
 
   // Without a download token the private read is closed.
   await assert.rejects(
-    client.readImageOriginal(uploadKey, result.version as string, 'jpg'),
+    client.readImageOriginal(uploadId, result.version as string, 'jpg'),
     (error: unknown) => error instanceof MediaRestError && error.status === 403,
   );
 
-  const download = await admin('/api/admin/download-permission', { uploadKey });
+  const download = await admin('/api/admin/download-permission', { uploadId });
   assert.equal(download.status, 200);
   const token = (await download.json()) as {
     version: string;
@@ -135,9 +131,9 @@ test('private upload and read through the generated client', { skip: !reachable 
   };
   const credential = { expires: token.expires, signature: token.signature, keyId: token.keyId };
 
-  const original = await client.readImageOriginal(uploadKey, token.version, 'jpg', credential);
+  const original = await client.readImageOriginal(uploadId, token.version, 'jpg', credential);
   assert.ok(original.content.size > 0);
 
-  const variant = await client.readImageVariant(uploadKey, 'smoke-private-profile', token.version, 'jpg', credential);
+  const variant = await client.readImageVariant(uploadId, 'smoke-private-profile', token.version, 'jpg', credential);
   assert.ok(variant.content.size > 0);
 });

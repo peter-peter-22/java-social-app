@@ -1,6 +1,5 @@
 package com.example.social.registry;
 
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadReceipt;
 import com.example.social.contract.media.UploadReceiptStatus;
 import com.example.social.contract.port.UploadReceiptRegistry;
@@ -33,8 +32,8 @@ public class JpaUploadReceiptRegistry implements UploadReceiptRegistry {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<UploadReceipt> findByUploadKey(UploadKey uploadKey) {
-        return receipts.findByUploadKey(uploadKey.value()).map(UploadReceiptEntity::toModel);
+    public Optional<UploadReceipt> findByUploadId(UUID uploadId) {
+        return receipts.findByUploadId(uploadId).map(UploadReceiptEntity::toModel);
     }
 
     @Override

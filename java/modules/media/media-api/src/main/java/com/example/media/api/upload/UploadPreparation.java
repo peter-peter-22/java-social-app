@@ -6,9 +6,9 @@ import com.example.media.contract.object.ObjectLifetime;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
-import com.example.media.contract.upload.UploadKey;
-import com.example.media.contract.upload.UploadPermissionId;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.OriginalFile;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -30,7 +30,6 @@ public class UploadPreparation {
 
     /** Pure validation, before transformation resolution or any reservation and storage calls. */
     ValidatedFile validate(StartMediaUpload.Request request, long bytes, @Nullable String contentType) {
-        var key = request.uploadKey() == null ? null : new UploadKey(request.uploadKey());
         var extension = request.extension();
         if (extension == null || extension.isBlank())
             throw new IllegalArgumentException("the extension of the upload is required");
@@ -41,13 +40,14 @@ public class UploadPreparation {
         var resolvedContentType = contentType == null ? Asset.defaultContentType() : contentType;
         if (request.desiredContentType() != null && !request.desiredContentType().equals(resolvedContentType))
             throw new IllegalArgumentException("the file content type does not match the expected value");
-        return new ValidatedFile(key, extension, bytes, resolvedContentType);
+        return new ValidatedFile(extension, bytes, resolvedContentType);
     }
 
     /**
      * Consumes one use of the presented permission, registers the original finalizing asset, and
-     * stores the temporary original object. The returned plan carries the permission identity and
-     * the visibility for the finalize or worker context.
+     * stores the temporary original object. The returned plan carries the upload id (the
+     * permission's, or a fresh one in permission-less mode), the original-file descriptor, and the
+     * visibility for the finalize or worker context.
      */
     PreparedUpload prepare(
             StartMediaUpload.Request request,
@@ -63,37 +63,36 @@ public class UploadPreparation {
         var permission = uploadPermissionValidator.consume(
                 request.permission(),
                 new UploadPermissionValidator.Constraints(
-                        request.uploadKey(), file.extension(), file.contentType(), file.bytes(), eagerNames, incomingName));
-        var key = permission == null ? file.key() : permission.uploadKey();
-        if (key == null)
-            throw new IllegalArgumentException("the upload key is required");
+                        file.extension(), file.contentType(), file.bytes(), eagerNames, incomingName));
+        var uploadId = permission == null ? UploadId.generate() : permission.uploadId();
         var visibility = permission == null ? UploadVisibility.PUBLIC : permission.visibility();
-        var permissionId = permission == null ? null : permission.id();
         var webhookEnabled = permission != null && permission.webhookEnabled();
+        var originalFile = new OriginalFile(
+                protocol, file.contentType(), file.extension(), entryPoint, file.bytes());
         var reservation = transactions.execute(_ -> {
             assetStore.registerAsset(new NewAsset(
                     originalId, placement, protocol, file.contentType(), entryPoint, file.extension(),
                     false, file.bytes(), List.of(entryPoint)));
             return new PreparedUpload(
-                    key, originalId, placement,
+                    uploadId, originalId, originalFile, placement,
                     placement.prefixOf(originalId).resolve(entryPoint),
-                    visibility, permissionId, webhookEnabled);
+                    visibility, webhookEnabled);
         });
         // Remote storage stays outside the transaction; unfinished uploads retain the cleanup policy.
         objectStore.put(reservation.source(), content, file.bytes(), file.contentType(), ObjectLifetime.TEMPORARY);
         return reservation;
     }
 
-    record ValidatedFile(@Nullable UploadKey key, String extension, long bytes, String contentType) {
+    record ValidatedFile(String extension, long bytes, String contentType) {
     }
 
     record PreparedUpload(
-            UploadKey key,
+            UploadId uploadId,
             AssetId originalAssetId,
+            OriginalFile originalFile,
             AssetPlacement placement,
             ObjectRef source,
             UploadVisibility visibility,
-            @Nullable UploadPermissionId uploadPermissionId,
             boolean webhookEnabled
     ) {
     }

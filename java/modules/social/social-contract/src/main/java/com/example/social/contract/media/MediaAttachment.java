@@ -5,21 +5,22 @@ import org.jspecify.annotations.Nullable;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
- * One attached upload: its original asset, every variant captured at confirmation, and the
- * presentation hint. The snapshot is immutable, so historical reads keep the variant list and
- * transformation versions that existed when the attachment was confirmed.
+ * One attached upload: its upload id, its original asset, every variant captured at confirmation,
+ * and the presentation hint. The snapshot is immutable, so historical reads keep the variant list
+ * and transformation versions that existed when the attachment was confirmed.
  */
 public record MediaAttachment(
-        UploadKey uploadKey,
+        UUID uploadId,
         DisplayFormat displayFormat,
         MediaAsset original,
         @Nullable TransformationReference originalTransformation,
         List<MediaVariant> variants
 ) {
     public MediaAttachment {
-        Objects.requireNonNull(uploadKey, "uploadKey");
+        Objects.requireNonNull(uploadId, "uploadId");
         Objects.requireNonNull(displayFormat, "displayFormat");
         Objects.requireNonNull(original, "original");
         Objects.requireNonNull(variants, "variants");

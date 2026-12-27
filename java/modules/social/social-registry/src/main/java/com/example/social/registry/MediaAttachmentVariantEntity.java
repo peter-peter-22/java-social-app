@@ -45,9 +45,9 @@ public class MediaAttachmentVariantEntity {
     @Column(name = "duration_ms")
     private @Nullable Long durationMs;
 
-    public static MediaAttachmentVariantEntity from(String uploadKey, MediaVariant variant) {
+    public static MediaAttachmentVariantEntity from(UUID uploadId, MediaVariant variant) {
         return MediaAttachmentVariantEntity.builder()
-                .id(new Id(uploadKey, variant.transformationName()))
+                .id(new Id(uploadId, variant.transformationName()))
                 .transformationVersionId(UUID.fromString(variant.transformationVersionId()))
                 .assetVersion(variant.asset().version())
                 .deliveryProtocol(variant.asset().deliveryProtocol())
@@ -72,26 +72,26 @@ public class MediaAttachmentVariantEntity {
     @NoArgsConstructor
     @SuperBuilder
     public static class Id implements Serializable {
-        @Column(name = "upload_key", length = 100)
-        private String uploadKey;
+        @Column(name = "upload_id")
+        private UUID uploadId;
         @Column(name = "transformation_name", length = 50)
         private String transformationName;
 
-        public Id(String uploadKey, String transformationName) {
-            this.uploadKey = uploadKey;
+        public Id(UUID uploadId, String transformationName) {
+            this.uploadId = uploadId;
             this.transformationName = transformationName;
         }
 
         @Override
         public boolean equals(Object other) {
             return other instanceof Id id
-                    && Objects.equals(uploadKey, id.uploadKey)
+                    && Objects.equals(uploadId, id.uploadId)
                     && Objects.equals(transformationName, id.transformationName);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(uploadKey, transformationName);
+            return Objects.hash(uploadId, transformationName);
         }
     }
 }

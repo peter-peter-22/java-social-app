@@ -10,10 +10,11 @@ import com.example.social.contract.media.VideoMetadata;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
+import java.util.UUID;
 
 /** The reusable display view of one attached upload. */
 public record MediaAttachmentResponse(
-        String uploadKey,
+        UUID uploadId,
         String displayFormat,
         OriginalMediaResponse original,
         List<MediaVariantResponse> variants
@@ -24,7 +25,7 @@ public record MediaAttachmentResponse(
 
     public static MediaAttachmentResponse of(MediaAttachment attachment) {
         return new MediaAttachmentResponse(
-                attachment.uploadKey().value(),
+                attachment.uploadId(),
                 attachment.displayFormat().name(),
                 new OriginalMediaResponse(
                         MediaAssetResponse.of(attachment.original()),

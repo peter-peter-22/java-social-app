@@ -62,6 +62,6 @@ class StartVideoUploadTest {
     }
 
     private static StartMediaUpload.Request request(String extension) {
-        return new StartMediaUpload.Request(null, "clip", extension, null, null, null, null, null);
+        return new StartMediaUpload.Request(null, extension, null, null, null, null, null);
     }
 }

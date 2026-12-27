@@ -46,6 +46,18 @@ final class MediaComposeStack {
      */
     static final long DOWNLOAD_TOKEN_CLOCK_SKEW_SECONDS = 0;
 
+    /**
+     * The Ed25519 keys of the upload permission test stack: the current key signs and the previous
+     * public key still verifies, as during a key rotation. The keys are raw RFC 8032 keys, base64:
+     * a 32-byte seed and a 32-byte compressed public point.
+     */
+    static final String UPLOAD_PERMISSION_KEY_ID = "e2e-k2";
+    static final String UPLOAD_PERMISSION_PRIVATE_KEY = "76epIVeSKAyBJstc1GuC46MIIe3XN/22kEVzR1dVTTQ=";
+    static final String UPLOAD_PERMISSION_PUBLIC_KEY = "sNgto8fv7lgvwsjnAYjQuZELiXsd8vCi72wmwb5S6+4=";
+    static final String PREVIOUS_UPLOAD_PERMISSION_KEY_ID = "e2e-k1";
+    static final String PREVIOUS_UPLOAD_PERMISSION_PRIVATE_KEY = "NF3FytNmZds8BliKP5WERNHMqksrqciXEkqvDKW8bMA=";
+    static final String PREVIOUS_UPLOAD_PERMISSION_PUBLIC_KEY = "YzvrnCEOL0ce2+el6nMRTMocNxWXsn4X8ZG41lXoyLU=";
+
     private static ComposeContainer compose;
 
     private MediaComposeStack() {

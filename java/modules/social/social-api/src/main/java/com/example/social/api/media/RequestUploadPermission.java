@@ -2,8 +2,8 @@ package com.example.social.api.media;
 
 import com.example.media.client.MediaAdminClient;
 import com.example.media.contract.format.SupportedFileType;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadPurpose;
 import com.example.social.contract.media.UploadReceipt;
 import com.example.social.contract.media.UploadReceiptStatus;
@@ -35,7 +35,7 @@ public class RequestUploadPermission {
 
     public record Issued(
             UUID receiptId,
-            String uploadKey,
+            UploadId uploadId,
             String permission,
             Instant expiresAt,
             UploadPolicy policy,
@@ -53,7 +53,6 @@ public class RequestUploadPermission {
         MediaAdminClient.IssuedUploadPermission issued;
         try {
             issued = media.createUploadPermission(new MediaAdminClient.NewUploadPermission(
-                    null,
                     extension,
                     allowed.contentType(),
                     policy.maxBytes(),
@@ -73,8 +72,7 @@ public class RequestUploadPermission {
                 UUID.randomUUID(),
                 ownerId,
                 request.purpose(),
-                UUID.fromString(issued.permissionId()),
-                new UploadKey(issued.uploadKey()),
+                issued.uploadId().value(),
                 allowed.contentType(),
                 extension,
                 UploadReceiptStatus.ISSUED,
@@ -83,7 +81,7 @@ public class RequestUploadPermission {
                 null));
         return new Issued(
                 receipt.id(),
-                issued.uploadKey(),
+                issued.uploadId(),
                 issued.permission(),
                 issued.expiresAt(),
                 policy,

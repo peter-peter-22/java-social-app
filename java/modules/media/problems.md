@@ -8,17 +8,14 @@ execute.
 The version in the upload read URLs refers to the asset version of the upload/variant
 that is derived from the creation date of the asset to ensure one immutable cache per read URL.
 
-The download authentication is issued to upload key + upload id + version.
-This is over-complicated, and it requires separate download tokens per variants.
-Keeping the upload id (+expiration and key id) alone in the download token should be sufficient.
+The download authentication is issued to upload id + version (+ expiration and key id).
+Binding the version is over-complicated, and it requires separate download tokens per variant file.
+Keeping the upload id alone in the download token should be sufficient.
 Here is why:
 - The authentication is in the media-api that can see the upload id.
-- The upload visibility is decided per upload id. 
-- The upload permissions are immutable, only a new upload with the same key could get a new visibility.
-- The upload ID changes when the upload with a key is replaced. (Unless there is a UUID collision that is rare.)
-
-Therefore, one upload ID is one unique group of assets with immutable visibility.
-New or replaced variants have the same visibility as the upload id.
+- The upload visibility is decided per upload id.
+- The upload id is one unique group of assets with immutable visibility; the upload permissions are immutable.
+- The upload id is never reused, so a token for a deleted upload can never match another upload.
 
 Revision is deferred until the final CDN architecture is visible or until this behavior is complicating the development.
 

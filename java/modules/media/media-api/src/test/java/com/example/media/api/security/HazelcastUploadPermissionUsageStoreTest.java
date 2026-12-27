@@ -1,7 +1,7 @@
 package com.example.media.api.security;
 
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadPermissionExhaustedException;
-import com.example.media.contract.upload.UploadPermissionId;
 import com.hazelcast.config.Config;
 import com.hazelcast.core.Hazelcast;
 import org.junit.jupiter.api.Test;
@@ -21,7 +21,7 @@ class HazelcastUploadPermissionUsageStoreTest {
         var instance = Hazelcast.newHazelcastInstance(config);
         try {
             var store = new HazelcastUploadPermissionUsageStore(instance);
-            var id = new UploadPermissionId(UUID.randomUUID());
+            var id = UploadId.generate();
             for (int i = 0; i < 3; i++)
                 store.consume(id, 3, Duration.ofMinutes(10));
 

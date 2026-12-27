@@ -5,7 +5,7 @@ import com.example.media.api.read.ReadOriginal;
 import com.example.media.api.read.ReadVariant;
 import com.example.media.api.read.StoredFile;
 import com.example.media.api.security.DownloadCredential;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
 
 /**
  * The client's read endpoints for every media kind. They only map HTTP: the path becomes the use
@@ -69,12 +71,12 @@ public class MediaReadController {
                     @ApiResponse(responseCode = "403", description = "Private file without a valid download credential.")
             })
     @GetMapping(path = {
-            "/get/image/{uploadKey}/{version:[0-9]+}.{extension}",
-            "/get/video/{uploadKey}/{version:[0-9]+}.{extension}",
-            "/get/raw/{uploadKey}/{version:[0-9]+}.{extension}"
+            "/get/image/{uploadId}/{version:[0-9]+}.{extension}",
+            "/get/video/{uploadId}/{version:[0-9]+}.{extension}",
+            "/get/raw/{uploadId}/{version:[0-9]+}.{extension}"
     })
     ResponseEntity<InputStreamResource> readOriginal(
-            @Parameter(description = "The upload key.", in = ParameterIn.PATH) @PathVariable String uploadKey,
+            @Parameter(description = "The upload id.", in = ParameterIn.PATH) @PathVariable UUID uploadId,
             @Parameter(description = "The file asset version (epoch millis): one URL per version is immutable.",
                     in = ParameterIn.PATH) @PathVariable String version,
             @Parameter(description = "Cosmetic extension; the stored content type is answered.",
@@ -89,7 +91,7 @@ public class MediaReadController {
             @RequestParam(name = "k", required = false) @Nullable String keyId
     ) {
         return toResponse(readOriginal.read(
-                new UploadKey(uploadKey), version, credential(expires, signature, keyId)));
+                new UploadId(uploadId), version, credential(expires, signature, keyId)));
     }
 
     @Operation(
@@ -104,11 +106,11 @@ public class MediaReadController {
                     @ApiResponse(responseCode = "403", description = "Private file without a valid download credential.")
             })
     @GetMapping(path = {
-            "/get/image/{uploadKey}/{transformation}/{version:[0-9]+}.{extension}",
-            "/get/video/{uploadKey}/{transformation}/{version:[0-9]+}.{extension}"
+            "/get/image/{uploadId}/{transformation}/{version:[0-9]+}.{extension}",
+            "/get/video/{uploadId}/{transformation}/{version:[0-9]+}.{extension}"
     })
     ResponseEntity<InputStreamResource> readVariant(
-            @Parameter(in = ParameterIn.PATH) @PathVariable String uploadKey,
+            @Parameter(description = "The upload id.", in = ParameterIn.PATH) @PathVariable UUID uploadId,
             @Parameter(description = "The registered transformation name.", in = ParameterIn.PATH)
             @PathVariable String transformation,
             @Parameter(in = ParameterIn.PATH) @PathVariable String version,
@@ -119,7 +121,7 @@ public class MediaReadController {
             @Parameter(in = ParameterIn.QUERY) @RequestParam(name = "k", required = false) @Nullable String keyId
     ) {
         return toResponse(readVariant.read(
-                new UploadKey(uploadKey), transformation, version, credential(expires, signature, keyId)));
+                new UploadId(uploadId), transformation, version, credential(expires, signature, keyId)));
     }
 
     /**
@@ -138,11 +140,11 @@ public class MediaReadController {
                     @ApiResponse(responseCode = "403", description = "Private file without a valid download credential.")
             })
     @GetMapping(path = {
-            "/get/image/{uploadKey}/{transformation}/{version:[0-9]+}/{*relativePath}",
-            "/get/video/{uploadKey}/{transformation}/{version:[0-9]+}/{*relativePath}"
+            "/get/image/{uploadId}/{transformation}/{version:[0-9]+}/{*relativePath}",
+            "/get/video/{uploadId}/{transformation}/{version:[0-9]+}/{*relativePath}"
     })
     ResponseEntity<InputStreamResource> readVariantFile(
-            @Parameter(in = ParameterIn.PATH) @PathVariable String uploadKey,
+            @Parameter(description = "The upload id.", in = ParameterIn.PATH) @PathVariable UUID uploadId,
             @Parameter(description = "The registered transformation name.", in = ParameterIn.PATH)
             @PathVariable String transformation,
             @Parameter(in = ParameterIn.PATH) @PathVariable String version,
@@ -153,7 +155,7 @@ public class MediaReadController {
             @Parameter(in = ParameterIn.QUERY) @RequestParam(name = "k", required = false) @Nullable String keyId
     ) {
         return toResponse(readVariant.readFile(
-                new UploadKey(uploadKey), transformation, version, relativePath(relativePath),
+                new UploadId(uploadId), transformation, version, relativePath(relativePath),
                 credential(expires, signature, keyId)));
     }
 

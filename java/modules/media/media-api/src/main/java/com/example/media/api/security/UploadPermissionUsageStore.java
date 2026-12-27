@@ -1,10 +1,10 @@
 package com.example.media.api.security;
 
-import com.example.media.contract.upload.UploadPermissionId;
+import com.example.media.contract.upload.UploadId;
 
 import java.time.Duration;
 
-/** The regional use budget of upload permissions. Implementations must be atomic per permission. */
+/** The regional use budget of upload permissions. Implementations must be atomic per upload. */
 public interface UploadPermissionUsageStore {
 
     /**
@@ -12,5 +12,5 @@ public interface UploadPermissionUsageStore {
      * {@link com.example.media.contract.upload.UploadPermissionExhaustedException} when the budget
      * is exhausted. The entry expires after {@code ttl}.
      */
-    void consume(UploadPermissionId permissionId, int maxUses, Duration ttl);
+    void consume(UploadId uploadId, int maxUses, Duration ttl);
 }

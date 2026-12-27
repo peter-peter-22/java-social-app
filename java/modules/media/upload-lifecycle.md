@@ -13,7 +13,7 @@ The goal of the defined upload lifecycle mechanisms is to ensure that there are 
 - They are registered to the database before their lifespan becomes permanent.
 - The uploads have a limited max duration.
 - The final upload registration is atomic and cannot overwrite.
-- The upload permissions are stateless HMAC signatures with a regional Hazelcast use budget (maximum three uses, entries expire with the signature).
+- The upload permissions are stateless Ed25519 signatures (each carries one upload id) with a regional Hazelcast use budget (maximum three uses, entries expire with the signature).
 - All files and transformations get a unique asset.
 - Every worker execution allocates fresh result asset ids, so a retried transformation never reuses a key.
 - The registered assets are immutable; a result asset is inserted and never reused or updated.
@@ -44,8 +44,8 @@ The chance of the overlapping UUIDv4s is expected to be very small, this probabl
 ### Fail during upload
 The upload can be retried from the client (for example the browser).
 The original and result asset registrations may be present in the FINALIZING state and are cleaned
-up periodically. There are no upload process or attempt rows; the first finalizing insert under an
-upload key wins.
+up periodically. There are no upload process or attempt rows; the upload id is the upload row's primary
+key and the first finalizing insert wins (a duplicate finalize returns the existing upload).
 
 ### What happens to failed upload jobs
 The job context is carried only by the worker message/result; no durable attempt row exists. A
@@ -91,7 +91,7 @@ Unrecoverable errors, such as a 4xx answer from the worker, are not retried.
 The message queue retries it. Every delivery is a new worker execution with fresh asset ids, so a
 redelivery after a partial write is safe.
 Exceeding the retry count or reaching an unrecoverable error reports the terminal failure to the configured social webhook.
-Completion is idempotent on the upload key/job context; the first finalizing write wins.
+Completion is idempotent on the upload id/job context; the first finalizing insert wins.
 
 ### A file expires during finalization
 Removing the expiration of the missing file fails, so no rows are committed. The files tagged

@@ -7,7 +7,7 @@ import com.example.media.contract.asset.Asset;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.port.UploadRegistry;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
@@ -40,44 +40,44 @@ public class ReadVariant {
 
     /** Delivers the entry point of the named variant. */
     public StoredFile read(
-            UploadKey key,
+            UploadId uploadId,
             String transformationName,
             @Nullable String version,
             @Nullable DownloadCredential credential
     ) {
-        var variant = resolve(key, transformationName, version, credential);
+        var variant = resolve(uploadId, transformationName, version, credential);
         return StoredFile.open(variant.asset(), objectStore, variant.visibility());
     }
 
     /** Delivers one registered object of the named variant by its path relative to the variant's prefix. */
     public StoredFile readFile(
-            UploadKey key,
+            UploadId uploadId,
             String transformationName,
             @Nullable String version,
             String relativePath,
             @Nullable DownloadCredential credential
     ) {
-        var variant = resolve(key, transformationName, version, credential);
+        var variant = resolve(uploadId, transformationName, version, credential);
         return StoredFile.open(variant.asset(), relativePath, objectStore, variant.visibility());
     }
 
     /** Loads the variant's asset and then applies the upload's visibility and file-version rules. */
     private VariantAsset resolve(
-            UploadKey key,
+            UploadId uploadId,
             String transformationName,
             @Nullable String version,
             @Nullable DownloadCredential credential
     ) {
-        var upload = uploadRegistry.findUpload(key)
+        var upload = uploadRegistry.findUpload(uploadId)
                 .orElseThrow(() -> new UploadNotFoundException(
-                        "could not find upload with key: " + key.value()));
-        var variant = uploadRegistry.findVariant(key, transformationName)
+                        "could not find upload with id: " + uploadId.value()));
+        var variant = uploadRegistry.findVariant(uploadId, transformationName)
                 .orElseThrow(() -> new VariantNotFoundException(
-                        "could not find variant " + transformationName + " of upload " + key.value()));
+                        "could not find variant " + transformationName + " of upload " + uploadId.value()));
         var asset = assetStore.findAsset(variant.assetId())
                 .orElseThrow(() -> new IllegalStateException(
-                        "the asset of variant " + transformationName + " of upload " + key.value() + " is missing"));
-        downloadTokenService.authorizeVariant(upload, asset, key, version, credential);
+                        "the asset of variant " + transformationName + " of upload " + uploadId.value() + " is missing"));
+        downloadTokenService.authorizeVariant(upload, asset, version, credential);
         return new VariantAsset(asset, upload.visibility());
     }
 

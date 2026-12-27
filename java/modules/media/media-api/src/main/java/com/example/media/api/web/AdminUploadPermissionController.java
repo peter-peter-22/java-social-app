@@ -19,8 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
  * The admin's upload-permission endpoint, guarded by the {@link AdminKeyFilter}. It only maps HTTP:
  * the body becomes the use case's request and the issued permission becomes the response.
  *
- * <p>The response carries the raw token, so it is {@code Cache-Control: no-store}; a credential must
- * not be cached. Bad input is 400, an unexpected failure is 500.</p>
+ * <p>The issuer holds the Ed25519 private key; the controller mints the permission's fresh upload
+ * id and returns the id together with the signed token. The response carries the raw token, so it
+ * is {@code Cache-Control: no-store}; a credential must not be cached. Bad input is 400, an
+ * unexpected failure is 500.</p>
  */
 @RestController
 @RequestMapping("/api/admin")
@@ -32,18 +34,17 @@ public class AdminUploadPermissionController {
 
     @Operation(
             summary = "Issue an upload permission",
-            description = "Mints one stateless HMAC-signed up2_ bearer token carrying the constraints, "
-                    + "expiry, permission id, and use budget; no database row is stored, so the caller "
-                    + "must keep the returned token and permission id. The answer is Cache-Control: "
-                    + "no-store; never log the token.",
+            description = "Mints one stateless Ed25519-signed up3_ bearer token carrying the upload "
+                    + "id, constraints, expiry, visibility, and use budget; no database row is stored, "
+                    + "so the caller must keep the returned token and upload id. The answer is "
+                    + "Cache-Control: no-store; never log the token.",
             security = @SecurityRequirement(name = "adminKey"),
             responses = {
-                    @ApiResponse(responseCode = "200", description = "The issued permission with its raw token.")
+                    @ApiResponse(responseCode = "200", description = "The issued permission with its upload id and raw token.")
             })
     @PostMapping(path = "/upload-permission", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<AdminUploadPermissionResponse> issue(@RequestBody AdminUploadPermissionRequest body) {
         var issued = uploadPermissionService.issue(new UploadPermissionService.Request(
-                body.uploadKey(),
                 body.extension(),
                 body.contentType(),
                 body.maxBytes(),
@@ -57,8 +58,7 @@ public class AdminUploadPermissionController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(new AdminUploadPermissionResponse(
-                        permission.id().value().toString(),
-                        permission.uploadKey().value(),
+                        permission.uploadId(),
                         issued.token(),
                         permission.expiresAt(),
                         permission.maxUses()));

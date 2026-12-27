@@ -9,14 +9,6 @@ databaseChangeLog:
       relativeToChangelogFile: true
 
   - includeAll:
-      path: changelog/upload_process
-      relativeToChangelogFile: true
-
-  - includeAll:
-      path: changelog/permissions
-      relativeToChangelogFile: true
-
-  - includeAll:
       path: changelog/image_metadata
       relativeToChangelogFile: true
 
@@ -35,9 +27,4 @@ databaseChangeLog:
   # Runs after the transformation and upload tables exist: the upload pins the incoming version.
   - includeAll:
       path: changelog/upload_transformation
-      relativeToChangelogFile: true
-
-  # Removes the process/attempt/permission tables after their columns are transferred to upload.
-  - includeAll:
-      path: changelog/upload_state
       relativeToChangelogFile: true

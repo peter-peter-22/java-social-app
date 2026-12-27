@@ -1,6 +1,6 @@
 # Social service
 
-This tree is the social service (the "main application"): it owns users, posts, and the confirmed display snapshots of media uploads. Media files stay in the media service (`../media/AGENTS.md`): social issues an upload receipt through `media-client`, validates the finalized media manifest over HTTP at publish/update time, and then stores an immutable snapshot (`uploadKey`, original, variants, versions, protocols, metadata). Reads never call the media service.
+This tree is the social service (the "main application"): it owns users, posts, and the confirmed display snapshots of media uploads. Media files stay in the media service (`../media/AGENTS.md`): social issues an upload receipt through `media-client`, validates the finalized media manifest over HTTP at publish/update time, and then stores an immutable snapshot (`uploadId`, original, variants, versions, protocols, metadata). Reads never call the media service.
 
 ## Design
 
@@ -16,7 +16,7 @@ Three modules plus one deployable (mirrors the media layout, worker-free in v1).
 
 - User: an account that authors posts.
 - Post: text authored by a user. Replies and quotes are posts with reply/quote pointers (`ReplyPost`, `QuotePost`); a plain repost is an edge (`post_repost`), not a post. The persisted row and the JSON body are flat (`kind` + pointer columns) and the adapters map them to the post form.
-- Upload receipt: the social record of one issued media permission: owner, purpose, upload key, media permission id, source file facts, and the single-use `ISSUED` -> `CONFIRMED` transition.
+- Upload receipt: the social record of one issued media permission: owner, purpose, upload id (the one identity of the media upload, claimed by the permission and the upload row primary key), source file facts, and the single-use `ISSUED` -> `CONFIRMED` transition.
 - Post attachment: one confirmed media upload in display order. The attachment snapshot contains its original and every variant captured at confirmation, so historical reads keep the transformation-version list.
 - `displayFormat`: social presentation (`IMAGE`, `VIDEO`, `GIF`). It is separate from the media delivery protocol; a GIF attachment still delivers `VIDEO`/`HLS_CMAF`.
 

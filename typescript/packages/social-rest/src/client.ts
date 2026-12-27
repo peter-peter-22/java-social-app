@@ -35,7 +35,7 @@ export interface UploadRequirements {
 /** The one-time media permission token and the social receipt used when publishing. */
 export interface IssuedUploadPermission {
   receiptId: string;
-  uploadKey: string;
+  uploadId: string;
   permission: string;
   expiresAt: string;
   upload: UploadRequirements;
@@ -72,7 +72,7 @@ export interface MediaVariant {
  * VIDEO/HLS_CMAF and the future displayer must not infer GIF behavior from the protocol.
  */
 export interface MediaAttachment {
-  uploadKey: string;
+  uploadId: string;
   displayFormat: DisplayFormat;
   original: {
     asset: MediaAsset;
@@ -140,7 +140,7 @@ const variantSchema: z.ZodType<MediaVariant> = z.object({
 });
 
 export const attachmentSchema: z.ZodType<MediaAttachment> = z.object({
-  uploadKey: z.string(),
+  uploadId: z.string(),
   displayFormat: z.enum(['IMAGE', 'VIDEO', 'GIF']),
   original: z.object({
     asset: assetSchema,
@@ -182,7 +182,7 @@ const requirementsSchema: z.ZodType<UploadRequirements> = z.object({
 
 export const issuedPermissionSchema: z.ZodType<IssuedUploadPermission> = z.object({
   receiptId: z.uuid(),
-  uploadKey: z.string(),
+  uploadId: z.string(),
   permission: z.string(),
   expiresAt: z.string(),
   upload: requirementsSchema,
@@ -190,14 +190,14 @@ export const issuedPermissionSchema: z.ZodType<IssuedUploadPermission> = z.objec
 
 export interface UploadReceiptStatus {
   receiptId: string;
-  uploadKey: string;
+  uploadId: string;
   status: 'ISSUED' | 'READY' | 'CONFIRMED' | 'FAILED';
   expiresAt: string;
 }
 
 export const uploadReceiptStatusSchema: z.ZodType<UploadReceiptStatus> = z.object({
   receiptId: z.uuid(),
-  uploadKey: z.string(),
+  uploadId: z.string(),
   status: z.enum(['ISSUED', 'READY', 'CONFIRMED', 'FAILED']),
   expiresAt: z.string(),
 });

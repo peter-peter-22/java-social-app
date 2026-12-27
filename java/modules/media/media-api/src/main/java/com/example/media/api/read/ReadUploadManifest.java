@@ -3,7 +3,7 @@ package com.example.media.api.read;
 import com.example.media.api.upload.UploadNotFoundException;
 import com.example.media.contract.manifest.UploadManifest;
 import com.example.media.contract.port.UploadRegistry;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.stereotype.Service;
@@ -15,9 +15,9 @@ import org.springframework.stereotype.Service;
 public class ReadUploadManifest {
     private final UploadRegistry uploadRegistry;
 
-    public UploadManifest read(UploadKey key) {
-        return uploadRegistry.findManifest(key)
+    public UploadManifest read(UploadId uploadId) {
+        return uploadRegistry.findManifest(uploadId)
                 .orElseThrow(() -> new UploadNotFoundException(
-                        "no finalized, ready upload with key: " + key.value()));
+                        "no finalized, ready upload with id: " + uploadId.value()));
     }
 }

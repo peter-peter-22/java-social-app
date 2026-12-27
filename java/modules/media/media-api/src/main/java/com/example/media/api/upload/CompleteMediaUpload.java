@@ -27,10 +27,13 @@ import java.util.List;
 /**
  * The complete-upload use case: finalize one upload job from a worker result or the stored original.
  *
- * <p>The first insert under an upload key wins; an existing upload is returned idempotently. The
- * job context supplies the plan and permission identity. When a success webhook is enabled it is
- * called before the finalize commit: a rejected webhook is an unrecoverable upload failure and no
- * upload row is written.</p>
+ * <p>The finalize never pre-reads the upload row. The single global operation is the insert of the
+ * upload row under the job's upload id (the primary key): the first insert wins, and a competing
+ * insert fails with {@link UploadIdTakenException} and rolls the losing transaction back. The
+ * loser then returns the existing upload idempotently; its result assets stay {@code FINALIZING}
+ * and the periodic cleanup removes them. The job context supplies the plan, the visibility, and
+ * the upload id. When a success webhook is enabled it is called before the finalize commit: a
+ * rejected webhook is an unrecoverable upload failure and no upload row is written.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -63,18 +66,14 @@ public class CompleteMediaUpload {
 
     private Upload complete(
             UploadJobContext job, List<? extends CompletedOutput<?>> outputs, @Nullable Object sourceMetadata) {
-        // First write wins; a duplicate completion of the winning job is idempotent.
-        var existing = uploadRegistry.findUpload(job.uploadKey());
-        if (existing.isPresent())
-            return existing.get();
-
+        var uploadId = job.uploadId();
         var originalAssetId = job.originalAssetId();
         var eagerNames = job.eagerTransformationNames();
         var incomingName = job.incomingTransformationName();
         var plannedCount = eagerNames.size() + (incomingName == null ? 0 : 1);
         if (outputs.size() != plannedCount)
             throw new IllegalStateException("the worker returned %d outputs for %d planned outputs of upload %s"
-                    .formatted(outputs.size(), plannedCount, job.uploadKey().value()));
+                    .formatted(outputs.size(), plannedCount, uploadId.value()));
 
         var incomingTransformation = incomingName == null ? null : resolveAll(List.of(incomingName)).getFirst();
         CompletedOutput<?> incomingOutput = incomingName == null ? null : outputs.getFirst();
@@ -92,7 +91,7 @@ public class CompleteMediaUpload {
         for (var output : outputs) {
             if (!resultIds.add(output.assetId()))
                 throw new IllegalStateException(
-                        "the worker returned the same asset id twice for upload " + job.uploadKey().value());
+                        "the worker returned the same asset id twice for upload " + uploadId.value());
             if (!placement.prefixOf(output.assetId()).equals(output.prefix()))
                 throw new IllegalStateException(
                         "the worker returned an unexpected prefix for asset " + output.assetId().value());
@@ -116,7 +115,7 @@ public class CompleteMediaUpload {
         if (incomingOutput == null) {
             var originalAsset = assetStore.findAsset(originalAssetId)
                     .orElseThrow(() -> new IllegalStateException(
-                            "the original asset of upload " + job.uploadKey().value() + " is missing"));
+                            "the original asset of upload " + uploadId.value() + " is missing"));
             for (var object : originalAsset.objects())
                 keptRefs.add(originalAsset.prefix().resolve(object));
         }
@@ -131,28 +130,37 @@ public class CompleteMediaUpload {
         if (job.hasOutcomeWebhook())
             socialOutcomeWebhook.success(job, null);
 
-        return transactions.execute(_ -> {
-            assetStore.setStatus(keptIds, AssetStatus.FINALIZING, AssetStatus.READY);
-            var upload = uploadRegistry.registerUpload(
-                    new NewUpload(
-                            job.uploadKey(),
-                            mainAssetId,
-                            job.visibility(),
-                            incomingTransformation == null
-                                    ? null
-                                    : incomingTransformation.currentVersionId(),
-                            job.uploadPermissionId()));
-            var variants = new ArrayList<NewVariant>();
-            for (int i = 0; i < eagerOutputs.size(); i++) {
-                var transformation = eagerTransformations.get(i);
-                variants.add(new NewVariant(
-                        new VariantId(upload.id(), transformation.id()),
-                        transformation.currentVersionId(),
-                        eagerOutputs.get(i).assetId()));
-            }
-            uploadRegistry.registerVariants(variants);
-            return upload;
-        });
+        try {
+            return transactions.execute(_ -> {
+                // The upload row insert comes first: the upload id is its primary key, so a
+                // duplicate completion loses here and the whole losing transaction rolls back.
+                var upload = uploadRegistry.registerUpload(
+                        new NewUpload(
+                                uploadId,
+                                mainAssetId,
+                                job.visibility(),
+                                incomingTransformation == null
+                                        ? null
+                                        : incomingTransformation.currentVersionId()));
+                assetStore.setStatus(keptIds, AssetStatus.FINALIZING, AssetStatus.READY);
+                var variants = new ArrayList<NewVariant>();
+                for (int i = 0; i < eagerOutputs.size(); i++) {
+                    var transformation = eagerTransformations.get(i);
+                    variants.add(new NewVariant(
+                            new VariantId(upload.id(), transformation.id()),
+                            transformation.currentVersionId(),
+                            eagerOutputs.get(i).assetId()));
+                }
+                uploadRegistry.registerVariants(variants);
+                return upload;
+            });
+        } catch (UploadIdTakenException e) {
+            // Another completion won the upload id: the losing rows rolled back and its assets stay
+            // FINALIZING for the cleanup. Return the winner idempotently.
+            return uploadRegistry.findUpload(uploadId)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "the upload id is taken but the upload row is missing: " + uploadId.value()));
+        }
     }
 
     private List<NamedTransformation> resolveAll(List<String> names) {

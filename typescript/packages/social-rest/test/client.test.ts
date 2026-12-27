@@ -37,7 +37,7 @@ const post = {
   createdAt: '2026-12-10T12:00:00Z',
   attachments: [
     {
-      uploadKey: 'gif_1',
+      uploadId: 'gif_1',
       displayFormat: 'GIF',
       original: {
         asset: {
@@ -72,7 +72,7 @@ const post = {
 test('requests an upload permission with bearer auth', async () => {
   const answer = {
     receiptId: '11111111-1111-4111-8111-111111111111',
-    uploadKey: 'gif_1',
+    uploadId: 'gif_1',
     permission: 'up1_secret',
     expiresAt: '2026-12-10T12:15:00Z',
     upload: {
@@ -172,7 +172,7 @@ test('reads the upload receipt status with bearer auth', async () => {
   const receiptId = '11111111-1111-4111-8111-111111111111';
   const seen = await capture(
     () => new SocialRestClient('access-token').uploadReceiptStatus('access-token', receiptId),
-    { receiptId, uploadKey: 'gif_1', status: 'READY', expiresAt: '2026-12-10T12:15:00Z' },
+    { receiptId, uploadId: 'gif_1', status: 'READY', expiresAt: '2026-12-10T12:15:00Z' },
   );
 
   assert.equal(seen.length, 1);

@@ -1,5 +1,6 @@
 package com.example.media.client;
 
+import com.example.media.contract.upload.UploadId;
 import com.example.media.json.MediaJson;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.jspecify.annotations.NullMarked;
@@ -40,7 +41,6 @@ public final class MediaClient {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record UploadRequest(
             @Nullable String permission,
-            @Nullable String uploadKey,
             @Nullable String extension,
             @Nullable String desiredContentType,
             @Nullable Integer desiredBytes,
@@ -50,8 +50,8 @@ public final class MediaClient {
     ) {
     }
 
-    /** The accepted upload: {@code async} is true when the transformations are queued. */
-    public record UploadResult(String uploadKey, Instant createdAt, boolean async, @Nullable String version) {
+    /** The accepted upload, identified by its upload id: {@code async} is true when the transformations are queued. */
+    public record UploadResult(UploadId uploadId, Instant createdAt, boolean async, @Nullable String version) {
     }
 
     /**
@@ -110,14 +110,14 @@ public final class MediaClient {
     }
 
     /** Reads a raw original at its cache version. The extension is cosmetic. */
-    public DownloadedImage readRawOriginal(String uploadKey, String extension, String version) {
-        return readRawOriginal(uploadKey, extension, version, null);
+    public DownloadedImage readRawOriginal(UploadId uploadId, String extension, String version) {
+        return readRawOriginal(uploadId, extension, version, null);
     }
 
     /** Reads a raw original, optionally with a private-upload download credential. */
     public DownloadedImage readRawOriginal(
-            String uploadKey, String extension, String version, @Nullable DownloadCredential credential) {
-        return read("/api/get/raw/%s/%s.%s".formatted(uploadKey, version, extension), credential);
+            UploadId uploadId, String extension, String version, @Nullable DownloadCredential credential) {
+        return read("/api/get/raw/%s/%s.%s".formatted(uploadId.value(), version, extension), credential);
     }
 
     private UploadResult upload(
@@ -148,8 +148,8 @@ public final class MediaClient {
      * Reads the original file of an upload at one cache version. The version and the extension are
      * path segments; the extension is cosmetic, like on the server.
      */
-    public DownloadedImage readOriginal(String uploadKey, String extension, String version) {
-        return readOriginal(uploadKey, extension, version, null);
+    public DownloadedImage readOriginal(UploadId uploadId, String extension, String version) {
+        return readOriginal(uploadId, extension, version, null);
     }
 
     /**
@@ -157,70 +157,70 @@ public final class MediaClient {
      * public read ignores the credential; the version is then only a cache key.
      */
     public DownloadedImage readOriginal(
-            String uploadKey,
+            UploadId uploadId,
             String extension,
             String version,
             @Nullable DownloadCredential credential
     ) {
-        return read("/api/get/image/%s/%s.%s".formatted(uploadKey, version, extension), credential);
+        return read("/api/get/image/%s/%s.%s".formatted(uploadId.value(), version, extension), credential);
     }
 
     /** Reads the named variant of an upload at one cache version; the extension is cosmetic. */
     public DownloadedImage readVariant(
-            String uploadKey,
+            UploadId uploadId,
             String transformation,
             String extension,
             String version
     ) {
-        return readVariant(uploadKey, transformation, extension, version, null);
+        return readVariant(uploadId, transformation, extension, version, null);
     }
 
     /** Reads the named variant, optionally with the download credential a private upload requires. */
     public DownloadedImage readVariant(
-            String uploadKey,
+            UploadId uploadId,
             String transformation,
             String extension,
             String version,
             @Nullable DownloadCredential credential
     ) {
-        return read("/api/get/image/%s/%s/%s.%s".formatted(uploadKey, transformation, version, extension),
+        return read("/api/get/image/%s/%s/%s.%s".formatted(uploadId.value(), transformation, version, extension),
                 credential);
     }
 
     /** Reads the original file of a video upload at one cache version; the extension is cosmetic. */
-    public DownloadedImage readVideo(String uploadKey, String extension, String version) {
-        return readVideo(uploadKey, extension, version, null);
+    public DownloadedImage readVideo(UploadId uploadId, String extension, String version) {
+        return readVideo(uploadId, extension, version, null);
     }
 
     /** Reads the original video file, optionally with the download credential a private upload requires. */
     public DownloadedImage readVideo(
-            String uploadKey,
+            UploadId uploadId,
             String extension,
             String version,
             @Nullable DownloadCredential credential
     ) {
-        return read("/api/get/video/%s/%s.%s".formatted(uploadKey, version, extension), credential);
+        return read("/api/get/video/%s/%s.%s".formatted(uploadId.value(), version, extension), credential);
     }
 
     /** Reads the named variant of a video upload at one cache version. */
     public DownloadedImage readVideoVariant(
-            String uploadKey,
+            UploadId uploadId,
             String transformation,
             String extension,
             String version
     ) {
-        return readVideoVariant(uploadKey, transformation, extension, version, null);
+        return readVideoVariant(uploadId, transformation, extension, version, null);
     }
 
     /** Reads the named video variant, optionally with the download credential a private upload requires. */
     public DownloadedImage readVideoVariant(
-            String uploadKey,
+            UploadId uploadId,
             String transformation,
             String extension,
             String version,
             @Nullable DownloadCredential credential
     ) {
-        return read("/api/get/video/%s/%s/%s.%s".formatted(uploadKey, transformation, version, extension),
+        return read("/api/get/video/%s/%s/%s.%s".formatted(uploadId.value(), transformation, version, extension),
                 credential);
     }
 
@@ -230,23 +230,23 @@ public final class MediaClient {
      * name rather than a cosmetic suffix.
      */
     public DownloadedImage readVariantFile(
-            String uploadKey,
+            UploadId uploadId,
             String transformation,
             String version,
             String relativePath
     ) {
-        return readVariantFile(uploadKey, transformation, version, relativePath, null);
+        return readVariantFile(uploadId, transformation, version, relativePath, null);
     }
 
     /** Reads one object of the named image variant, optionally with the credential of a private upload. */
     public DownloadedImage readVariantFile(
-            String uploadKey,
+            UploadId uploadId,
             String transformation,
             String version,
             String relativePath,
             @Nullable DownloadCredential credential
     ) {
-        return read("/api/get/image/%s/%s/%s/%s".formatted(uploadKey, transformation, version, relativePath),
+        return read("/api/get/image/%s/%s/%s/%s".formatted(uploadId.value(), transformation, version, relativePath),
                 credential);
     }
 
@@ -256,23 +256,23 @@ public final class MediaClient {
      * paths relative to the URL of the master playlist.
      */
     public DownloadedImage readVideoVariantFile(
-            String uploadKey,
+            UploadId uploadId,
             String transformation,
             String version,
             String relativePath
     ) {
-        return readVideoVariantFile(uploadKey, transformation, version, relativePath, null);
+        return readVideoVariantFile(uploadId, transformation, version, relativePath, null);
     }
 
     /** Reads one object of the named video variant, optionally with the credential of a private upload. */
     public DownloadedImage readVideoVariantFile(
-            String uploadKey,
+            UploadId uploadId,
             String transformation,
             String version,
             String relativePath,
             @Nullable DownloadCredential credential
     ) {
-        return read("/api/get/video/%s/%s/%s/%s".formatted(uploadKey, transformation, version, relativePath),
+        return read("/api/get/video/%s/%s/%s/%s".formatted(uploadId.value(), transformation, version, relativePath),
                 credential);
     }
 

@@ -1,6 +1,7 @@
 package com.example.social.api;
 
 import com.example.media.client.MediaClient;
+import com.example.media.contract.upload.UploadId;
 import com.example.social.api.auth.EmailVerificationSender;
 import com.example.social.client.SocialClient;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -68,7 +70,7 @@ class PostUploadEndToEndTest {
                 accessToken, "the first attached post", List.of(postPermission.receiptId()));
 
         assertThat(post.attachments()).singleElement().satisfies(response -> {
-            assertThat(response.uploadKey()).isEqualTo(postPermission.uploadKey());
+            assertThat(response.uploadId()).isEqualTo(postPermission.uploadId());
             assertThat(response.displayFormat()).isEqualTo("IMAGE");
             assertThat(response.original().asset().metadata().kind()).isEqualTo("IMAGE");
             assertThat(response.original().sourceTransformation()).isNotNull();
@@ -91,15 +93,15 @@ class PostUploadEndToEndTest {
 
         assertThat(updated.username()).isEqualTo("E2E Renamed");
         assertThat(updated.profilePicture()).isNotNull();
-        assertThat(updated.profilePicture().uploadKey()).isEqualTo(picturePermission.uploadKey());
+        assertThat(updated.profilePicture().uploadId()).isEqualTo(picturePermission.uploadId());
         assertThat(updated.profileBanner()).isNull();
         assertOriginalAndVariantsReadable(updated.profilePicture());
 
         var read = social.getUser(accessToken, "e2e_media");
         assertThat(read.profilePicture()).isNotNull();
         assertThat(read.profilePicture().displayFormat()).isEqualTo("IMAGE");
-        assertThat(picture.uploadKey()).isEqualTo(picturePermission.uploadKey());
-        assertThat(postAttachment.uploadKey()).isEqualTo(postPermission.uploadKey());
+        assertThat(picture.uploadId().value().toString()).isEqualTo(picturePermission.uploadId());
+        assertThat(postAttachment.uploadId().value().toString()).isEqualTo(postPermission.uploadId());
     }
 
     private String captureVerificationToken(String expectedEmail) {
@@ -116,7 +118,6 @@ class PostUploadEndToEndTest {
         var result = media.uploadImage(
                 new MediaClient.UploadRequest(
                         permission.permission(),
-                        permission.uploadKey(),
                         requirements.extension(),
                         requirements.contentType(),
                         bytes.length,
@@ -126,7 +127,7 @@ class PostUploadEndToEndTest {
                 bytes,
                 "upload." + requirements.extension(),
                 requirements.contentType());
-        assertThat(result.uploadKey()).isEqualTo(permission.uploadKey());
+        assertThat(result.uploadId().value().toString()).isEqualTo(permission.uploadId());
         if (result.async()) {
             awaitUntil(() -> "READY".equals(
                             social.uploadReceiptStatus(accessToken, permission.receiptId()).status()),
@@ -138,16 +139,20 @@ class PostUploadEndToEndTest {
     private void assertOriginalAndVariantsReadable(SocialClient.MediaAttachmentResponse attachment) {
         var original = attachment.original().asset();
         var image = media.readOriginal(
-                attachment.uploadKey(), original.extension(), original.version());
+                uploadIdOf(attachment), original.extension(), original.version());
         assertThat(image.content()).isNotEmpty();
         for (var variant : attachment.variants()) {
             var downloaded = media.readVariant(
-                    attachment.uploadKey(),
+                    uploadIdOf(attachment),
                     variant.transformationName(),
                     variant.asset().extension(),
                     variant.asset().version());
             assertThat(downloaded.content()).isNotEmpty();
         }
+    }
+
+    private static UploadId uploadIdOf(SocialClient.MediaAttachmentResponse attachment) {
+        return new UploadId(UUID.fromString(attachment.uploadId()));
     }
 
     private static void awaitUntil(BooleanSupplier condition, Duration timeout) {

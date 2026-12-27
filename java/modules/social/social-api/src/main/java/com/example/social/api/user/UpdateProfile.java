@@ -105,7 +105,7 @@ public class UpdateProfile {
                         .findFirst()
                         .orElseThrow(() -> new IllegalStateException(
                                 "confirmed profile media is missing: " + change.receiptId()));
-                attachments.setProfileMedia(userId, purpose, confirmed.attachment().uploadKey());
+                attachments.setProfileMedia(userId, purpose, confirmed.attachment().uploadId());
             }
         }
     }

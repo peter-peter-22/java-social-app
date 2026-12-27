@@ -1,6 +1,7 @@
 package com.example.media.api.upload;
 
 import com.example.media.api.security.UploadPermissionValidator;
+import com.example.media.contract.asset.AssetDeliveryProtocol;
 import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.NewAsset;
@@ -9,6 +10,7 @@ import com.example.media.contract.transformation.*;
 import com.example.media.contract.upload.*;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
+import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -45,8 +47,10 @@ class StartImageUploadTest {
             new UploadPreparation(assetStore, objectStore, uploadPermissionValidator,
                     new TransactionTemplate(mock(PlatformTransactionManager.class))), CLOCK);
 
-    private static final UploadKey KEY = new UploadKey("cover");
+    private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
+    private static final OriginalFile ORIGINAL_FILE =
+            new OriginalFile(AssetDeliveryProtocol.IMAGE, "image/jpeg", "jpg", "original.jpg", 3);
     private static final ImageTransformationSpec OPTIMIZE_SPEC =
             new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(50));
     private static final NamedTransformation OPTIMIZE = new NamedTransformation(
@@ -62,21 +66,23 @@ class StartImageUploadTest {
         when(objectStore.homePlacement()).thenReturn(PLACEMENT);
         when(transformationCatalog.resolve("optimize")).thenReturn(OPTIMIZE);
         when(transformationCatalog.resolve("profile")).thenReturn(PROFILE);
-        var upload = new Upload(new UploadId(UUID.randomUUID()), KEY, AssetId.generate(),
-                UploadVisibility.PUBLIC, NOW);
+        var upload = new Upload(UPLOAD_ID, AssetId.generate(), UploadVisibility.PUBLIC, NOW);
         var result = new ImageTransformResult(
-                new UploadJobContext(AssetId.generate(), KEY, List.of(), null, UploadVisibility.PUBLIC, null, false),
+                new UploadJobContext(UploadId.generate(), AssetId.generate(), ORIGINAL_FILE,
+                        List.of(), null, UploadVisibility.PUBLIC, false),
                 List.of(), null);
         when(imageTransformer.transform(any())).thenReturn(result);
         var jobCaptor = ArgumentCaptor.forClass(UploadJobContext.class);
         when(completeMediaUpload.complete(jobCaptor.capture(), eq(result))).thenReturn(upload);
 
         var started = useCase.start(
-                new StartMediaUpload.Request(null, "cover", "jpg", null, null,
+                new StartMediaUpload.Request(null, "jpg", null, null,
                         List.of("profile"), "optimize", false),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
         assertThat(started.upload()).isSameAs(upload);
+        assertThat(jobCaptor.getValue().uploadId()).isNotNull();
+        assertThat(jobCaptor.getValue().originalFile()).isEqualTo(ORIGINAL_FILE);
         assertThat(jobCaptor.getValue().eagerTransformationNames()).containsExactly("profile");
         assertThat(jobCaptor.getValue().incomingTransformationName()).isEqualTo("optimize");
         var command = ArgumentCaptor.forClass(ImageTransformCommand.class);
@@ -95,7 +101,7 @@ class StartImageUploadTest {
         when(transformationCatalog.resolve("optimize")).thenReturn(OPTIMIZE);
 
         var started = useCase.start(
-                new StartMediaUpload.Request(null, "cover", "jpg", null, null, null, "optimize", true),
+                new StartMediaUpload.Request(null, "jpg", null, null, null, "optimize", true),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
         assertThat(started.async()).isTrue();
@@ -103,7 +109,7 @@ class StartImageUploadTest {
         assertThat(started.acceptedAt()).isEqualTo(NOW);
         var command = ArgumentCaptor.forClass(ImageTransformCommand.class);
         verify(asyncImageTransformer).transformAsync(command.capture());
-        assertThat(command.getValue().job().uploadKey()).isEqualTo(KEY);
+        assertThat(command.getValue().job().uploadId()).isEqualTo(started.uploadId());
         verify(completeMediaUpload, never()).complete(any(), any());
         verify(failMediaUpload, never()).fail(any());
     }
@@ -115,7 +121,7 @@ class StartImageUploadTest {
         doThrow(new IllegalStateException("broker down")).when(asyncImageTransformer).transformAsync(any());
 
         assertThatThrownBy(() -> useCase.start(
-                new StartMediaUpload.Request(null, "cover", "jpg", null, null, null, "optimize", true),
+                new StartMediaUpload.Request(null, "jpg", null, null, null, "optimize", true),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg"))
                 .isInstanceOf(IllegalStateException.class);
 
@@ -125,12 +131,11 @@ class StartImageUploadTest {
     @Test
     void withoutTransformationsSkipsTheWorker() {
         when(objectStore.homePlacement()).thenReturn(PLACEMENT);
-        var upload = new Upload(new UploadId(UUID.randomUUID()), KEY, AssetId.generate(),
-                UploadVisibility.PUBLIC, NOW);
+        var upload = new Upload(UPLOAD_ID, AssetId.generate(), UploadVisibility.PUBLIC, NOW);
         when(completeMediaUpload.completeOriginal(any())).thenReturn(upload);
 
         var started = useCase.start(
-                new StartMediaUpload.Request(null, "cover", "jpg", null, null, null, null, null),
+                new StartMediaUpload.Request(null, "jpg", null, null, null, null, null),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
         assertThat(started.upload()).isSameAs(upload);
@@ -139,23 +144,21 @@ class StartImageUploadTest {
     }
 
     @Test
-    void usesTheKeyVisibilityAndPermissionOfTheConsumedPermission() {
+    void usesTheUploadIdVisibilityAndWebhookOfTheConsumedPermission() {
         when(objectStore.homePlacement()).thenReturn(PLACEMENT);
-        var permissionId = new UploadPermissionId(UUID.randomUUID());
-        var permission = new UploadPermission(permissionId, KEY, "jpg", "image/jpeg", 1024L,
+        var permission = new UploadPermission(UPLOAD_ID, "jpg", "image/jpeg", 1024L,
                 List.of(), null, UploadVisibility.PRIVATE, NOW.plusSeconds(600), 1, true);
-        when(uploadPermissionValidator.consume(eq("up2_token"), any())).thenReturn(permission);
-        var upload = new Upload(new UploadId(UUID.randomUUID()), KEY, AssetId.generate(),
-                UploadVisibility.PRIVATE, NOW);
+        when(uploadPermissionValidator.consume(eq("up3_token"), any())).thenReturn(permission);
+        var upload = new Upload(UPLOAD_ID, AssetId.generate(), UploadVisibility.PRIVATE, NOW);
         when(completeMediaUpload.completeOriginal(any())).thenReturn(upload);
 
-        useCase.start(new StartMediaUpload.Request("up2_token", null, "jpg", null, null, null, null, null),
+        useCase.start(new StartMediaUpload.Request("up3_token", "jpg", null, null, null, null, null),
                 new ByteArrayInputStream(new byte[3]), 3, "image/jpeg");
 
         var job = ArgumentCaptor.forClass(UploadJobContext.class);
         verify(completeMediaUpload).completeOriginal(job.capture());
+        assertThat(job.getValue().uploadId()).isEqualTo(UPLOAD_ID);
         assertThat(job.getValue().visibility()).isEqualTo(UploadVisibility.PRIVATE);
-        assertThat(job.getValue().uploadPermissionId()).isEqualTo(permissionId);
         assertThat(job.getValue().webhookEnabled()).isTrue();
     }
 }

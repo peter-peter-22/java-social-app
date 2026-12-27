@@ -423,8 +423,9 @@ components:
         receiptId:
           type: string
           format: uuid
-        uploadKey:
+        uploadId:
           type: string
+          format: uuid
         permission:
           type: string
         expiresAt:
@@ -484,8 +485,9 @@ components:
     MediaAttachmentResponse:
       type: object
       properties:
-        uploadKey:
+        uploadId:
           type: string
+          format: uuid
         displayFormat:
           type: string
         original:
@@ -655,8 +657,9 @@ components:
         receiptId:
           type: string
           format: uuid
-        uploadKey:
+        uploadId:
           type: string
+          format: uuid
         status:
           type: string
           enum:

@@ -1,6 +1,6 @@
 # Social API
 
-Spring Boot application that owns user and post requests. It runs the social registry's migrations. Media files stay in the media service: posts reference finalized media uploads by `uploadKey` + `version` and the API resolves them through `media-client`, never through media server internals.
+Spring Boot application that owns user and post requests. It runs the social registry's migrations. Media files stay in the media service: posts reference finalized media uploads by `uploadId` + `version` and the API resolves them through `media-client`, never through media server internals.
 
 The JPA entities, CRUD repositories, `*Store` adapters, and the Liquibase changelogs live in `social-registry`; this module depends on it and runs the registry's migrations. The auth slice keeps the adapters entity-only for now; the post slice talks to the `PostRegistry` port (`JpaPostRegistry` in the registry). See `../social-registry/AGENTS.md`.
 

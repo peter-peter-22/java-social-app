@@ -8,7 +8,7 @@ import java.util.UUID;
 /** The client-visible status of one social upload receipt. */
 public record UploadReceiptStatusResponse(
         UUID receiptId,
-        String uploadKey,
+        UUID uploadId,
         UploadReceiptStatus status,
         Instant expiresAt
 ) {

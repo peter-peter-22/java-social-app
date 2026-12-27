@@ -68,7 +68,7 @@ public class RawUploadController {
     ) throws IOException {
         var result = startRawUpload.start(
                 new StartMediaUpload.Request(
-                        body.permission(), body.uploadKey(), body.extension(), body.desiredContentType(),
+                        body.permission(), body.extension(), body.desiredContentType(),
                         body.desiredBytes() == null ? null : body.desiredBytes().longValue(),
                         body.eagerTransformations(), body.incomingTransformation(), body.async()),
                 file.getInputStream(), file.getSize(), file.getContentType());
@@ -76,7 +76,7 @@ public class RawUploadController {
         var version = assetStore.findAsset(upload.assetId())
                 .map(com.example.media.contract.asset.Asset::version)
                 .orElseThrow(() -> new IllegalStateException(
-                        "the asset of upload " + result.key().value() + " is missing"));
-        return ResponseEntity.ok(new UploadResponse(result.key().value(), upload.createdAt(), false, version));
+                        "the asset of upload " + result.uploadId().value() + " is missing"));
+        return ResponseEntity.ok(new UploadResponse(result.uploadId(), upload.createdAt(), false, version));
     }
 }

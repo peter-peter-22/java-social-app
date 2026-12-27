@@ -13,7 +13,7 @@ import java.io.Serializable;
 import java.util.Objects;
 import java.util.UUID;
 
-/** The ordered {@code post_attachment} edge. An upload key can be attached to only one post. */
+/** The ordered {@code post_attachment} edge. An upload id can be attached to only one post. */
 @Getter
 @Entity
 @NoArgsConstructor
@@ -22,13 +22,13 @@ import java.util.UUID;
 public class PostAttachmentEntity {
     @EmbeddedId
     private Id id;
-    @Column(name = "upload_key", nullable = false, unique = true, length = 100)
-    private String uploadKey;
+    @Column(name = "upload_id", nullable = false, unique = true)
+    private UUID uploadId;
 
-    public static PostAttachmentEntity from(UUID postId, int position, String uploadKey) {
+    public static PostAttachmentEntity from(UUID postId, int position, UUID uploadId) {
         return PostAttachmentEntity.builder()
                 .id(new Id(postId, position))
-                .uploadKey(uploadKey)
+                .uploadId(uploadId)
                 .build();
     }
 

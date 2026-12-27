@@ -4,9 +4,11 @@ import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
+import com.example.media.contract.asset.AssetDeliveryProtocol;
 import com.example.media.contract.asset.AssetId;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.PlannedImageOutput;
@@ -29,7 +31,9 @@ class RabbitImageTransformerTest {
     private final RabbitImageTransformer adapter =
             new RabbitImageTransformer(rabbitTemplate, "media.worker.exchange", "image.transform");
 
-    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
+    private static final UploadJobContext JOB = new UploadJobContext(UploadId.generate(), AssetId.generate(),
+            new OriginalFile(AssetDeliveryProtocol.IMAGE, "image/jpeg", "jpg", "original.jpg", 42),
+            List.of(), null, UploadVisibility.PUBLIC, false);
     private static final ImageTransformCommand COMMAND = new ImageTransformCommand(
             JOB,
             new ObjectRef("eu-west", "uploads", "3f2b/original_jpg"),

@@ -12,7 +12,7 @@ import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.transformation.NewNamedTransformation;
 import com.example.media.contract.upload.NewUpload;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.media.contract.variant.NewVariant;
 import com.example.media.contract.variant.VariantId;
@@ -58,10 +58,10 @@ final class RegistryCrudProbe {
         assertThat(assetStore.findAsset(original).orElseThrow().image())
                 .isEqualTo(new ImageMetadata(1920, 1080));
 
-        var uploadKey = new UploadKey("verify-" + UUID.randomUUID());
+        var uploadId = UploadId.generate();
         var upload = uploadRegistry.registerUpload(
-                new NewUpload(uploadKey, original, UploadVisibility.PUBLIC, null));
-        assertThat(uploadRegistry.findUpload(uploadKey)).isPresent();
+                new NewUpload(uploadId, original, UploadVisibility.PUBLIC));
+        assertThat(uploadRegistry.findUpload(uploadId)).isPresent();
 
         var variantAsset = AssetId.generate();
         assetStore.registerAsset(new NewAsset(
@@ -80,11 +80,11 @@ final class RegistryCrudProbe {
                 transformation.currentVersionId(),
                 variantAsset)));
         assertThat(uploadRegistry.findVariants(upload.id())).hasSize(1);
-        assertThat(uploadRegistry.findVariant(uploadKey, transformation.name())).isPresent();
+        assertThat(uploadRegistry.findVariant(uploadId, transformation.name())).isPresent();
 
         uploadRegistry.deleteVariants(upload.id());
         uploadRegistry.deleteUpload(upload.id());
-        assertThat(uploadRegistry.findUpload(uploadKey)).isEmpty();
+        assertThat(uploadRegistry.findUpload(uploadId)).isEmpty();
         assetStore.deleteAssets(List.of(original, variantAsset));
         assertThat(assetStore.findAsset(original)).isEmpty();
     }

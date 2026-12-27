@@ -1,14 +1,15 @@
 --liquibase formatted sql
 
 --changeset me:1
+-- The upload id is the identity of the finalized upload and the primary key of its row: it is
+-- generated when the permission is issued (or at the upload start without a permission), carried
+-- through the job context, and inserted here by the finalize. There is no client-chosen upload key
+-- and no permission link; the primary key is the one global uniqueness check of a finalization.
 create table if not exists upload (
-    upload_key varchar(100) not null,
-    id uuid primary key default gen_random_uuid(),
+    id uuid primary key,
     asset_id uuid not null unique references stored_asset(id),
+    visibility varchar(20) not null default 'PUBLIC',
     created_at timestamptz not null default now()
 );
-
--- The upload key is taken only while the upload is accessible.
-create unique index if not exists upload_key_unique on upload (upload_key);
 
 --rollback drop table if exists upload;

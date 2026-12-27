@@ -1,10 +1,9 @@
 package com.example.media.api.security;
 
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadPermission;
 import com.example.media.contract.upload.UploadPermissionDeniedException;
 import com.example.media.contract.upload.UploadPermissionExpiredException;
-import com.example.media.contract.upload.UploadPermissionId;
 import com.example.media.contract.upload.UploadVisibility;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
@@ -12,38 +11,49 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Signs and verifies the stateless upload permission tokens. The token is
- * {@code up2_<base64url(claims)>.<base64url(HMAC-SHA256)>}; the claims carry every constraint,
- * expiry, use budget, permission id, and webhook flag. Verification is constant-time and supports
- * the same current/previous key rotation as the download tokens.
+ * Signs and verifies the stateless upload permission tokens with Ed25519.
+ *
+ * <p>The token is {@code up3_<base64url(claims)>.<base64url(signature)>}; the signature is the
+ * 64-byte Ed25519 signature over the {@code up3\n} domain prefix followed by the encoded claims.
+ * The claims are a newline-separated payload versioned by its first line; they carry the upload
+ * id, the constraints, the expiry, the use budget, the visibility, and the webhook flag (there is
+ * no upload key and no separate permission id). The key id travels inside the claims and selects
+ * the verifying public key before any signature work, so a key rotation is an overlap of the
+ * current and previous public keys.</p>
  */
 @Service
 @RequiredArgsConstructor
 @NullMarked
 public class UploadPermissionTokenService {
-    static final String TOKEN_PREFIX = "up2_";
-    private static final String REQUEST_PREFIX = "up2\n";
-    private static final String VERSION = "2";
+    static final String TOKEN_PREFIX = "up3_";
+    private static final String REQUEST_PREFIX = "up3\n";
+    private static final String VERSION = "3";
     private static final String NONE = "-";
-    private static final int LINE_COUNT = 13;
+    private static final int LINE_COUNT = 12;
 
     private final UploadPermissionProperties properties;
     private final Clock clock;
 
-    /** Creates the raw token for the verified permission claims. */
+    /** Creates the raw token for the verified permission claims with the current signing key. */
     public String sign(UploadPermission permission) {
+        if (!properties.issuanceEnabled())
+            throw new IllegalStateException(
+                    "this deployment has no upload permission signing key (media.upload-permission.private-key)");
         var payload = encode(permission, properties.keyId());
         var payload64 = HmacSupport.base64Url(payload.getBytes(StandardCharsets.UTF_8));
-        var signature = HmacSupport.signature(properties.secret(), REQUEST_PREFIX + payload64);
-        return TOKEN_PREFIX + payload64 + "." + signature;
+        var signature = Ed25519Keys.sign(
+                Ed25519Keys.privateKeyFromSeed(
+                        Base64.getDecoder().decode(properties.privateKey())),
+                (REQUEST_PREFIX + payload64).getBytes(StandardCharsets.UTF_8));
+        return TOKEN_PREFIX + payload64 + "." + HmacSupport.base64Url(signature);
     }
 
     /** Verifies the token and returns its claims. */
@@ -71,13 +81,19 @@ public class UploadPermissionTokenService {
         } catch (IllegalArgumentException e) {
             throw new UploadPermissionDeniedException("the upload permission token is malformed");
         }
-        var secret = properties.secretFor(keyId);
-        if (secret == null)
+        var publicKey = properties.publicKeyFor(keyId);
+        if (publicKey == null)
             throw new UploadPermissionDeniedException("the upload permission token uses an unknown key");
-        var expectedSignature = HmacSupport.signature(secret, REQUEST_PREFIX + payload64);
-        if (!MessageDigest.isEqual(
-                expectedSignature.getBytes(StandardCharsets.UTF_8),
-                presentedSignature.getBytes(StandardCharsets.UTF_8)))
+        byte[] signatureBytes;
+        try {
+            signatureBytes = HmacSupport.decodeBase64Url(presentedSignature);
+        } catch (IllegalArgumentException e) {
+            throw new UploadPermissionDeniedException("the upload permission signature is invalid");
+        }
+        if (!Ed25519Keys.verify(
+                Ed25519Keys.publicKeyFromRaw(Base64.getDecoder().decode(publicKey)),
+                (REQUEST_PREFIX + payload64).getBytes(StandardCharsets.UTF_8),
+                signatureBytes))
             throw new UploadPermissionDeniedException("the upload permission signature is invalid");
 
         UploadPermission permission;
@@ -96,8 +112,7 @@ public class UploadPermissionTokenService {
         var lines = List.of(
                 VERSION,
                 HmacSupport.base64UrlText(keyId),
-                HmacSupport.base64UrlText(permission.id().value().toString()),
-                HmacSupport.base64UrlText(permission.uploadKey().value()),
+                HmacSupport.base64UrlText(permission.uploadId().value().toString()),
                 HmacSupport.base64UrlText(permission.extension()),
                 optionalText(permission.contentType()),
                 permission.maxBytes() == null ? NONE : permission.maxBytes().toString(),
@@ -112,17 +127,16 @@ public class UploadPermissionTokenService {
 
     private static UploadPermission decode(String[] lines) {
         return new UploadPermission(
-                new UploadPermissionId(UUID.fromString(HmacSupport.decodeBase64UrlText(lines[2]))),
-                new UploadKey(HmacSupport.decodeBase64UrlText(lines[3])),
-                HmacSupport.decodeBase64UrlText(lines[4]),
-                decodeOptional(lines[5]),
-                NONE.equals(lines[6]) ? null : Long.valueOf(lines[6]),
-                decodeList(lines[12]),
-                decodeOptional(lines[11]),
-                UploadVisibility.valueOf(HmacSupport.decodeBase64UrlText(lines[7])),
-                Instant.ofEpochSecond(Long.parseLong(lines[8])),
-                Integer.parseInt(lines[9]),
-                parseBoolean(lines[10]));
+                new UploadId(UUID.fromString(HmacSupport.decodeBase64UrlText(lines[2]))),
+                HmacSupport.decodeBase64UrlText(lines[3]),
+                decodeOptional(lines[4]),
+                NONE.equals(lines[5]) ? null : Long.valueOf(lines[5]),
+                decodeList(lines[11]),
+                decodeOptional(lines[10]),
+                UploadVisibility.valueOf(HmacSupport.decodeBase64UrlText(lines[6])),
+                Instant.ofEpochSecond(Long.parseLong(lines[7])),
+                Integer.parseInt(lines[8]),
+                parseBoolean(lines[9]));
     }
 
     private static boolean parseBoolean(String value) {

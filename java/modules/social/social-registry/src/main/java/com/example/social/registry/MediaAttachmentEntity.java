@@ -7,7 +7,6 @@ import com.example.social.contract.media.MediaAttachment;
 import com.example.social.contract.media.MediaDeliveryProtocol;
 import com.example.social.contract.media.MediaMetadata;
 import com.example.social.contract.media.TransformationReference;
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.VideoMetadata;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -31,8 +30,8 @@ import java.util.UUID;
 @Table(name = "media_attachment")
 public class MediaAttachmentEntity {
     @Id
-    @Column(name = "upload_key", length = 100)
-    private String uploadKey;
+    @Column(name = "upload_id")
+    private UUID uploadId;
     @Column(name = "receipt_id", nullable = false, unique = true)
     private UUID receiptId;
     @Enumerated(EnumType.STRING)
@@ -62,7 +61,7 @@ public class MediaAttachmentEntity {
         var asset = attachment.original();
         var metadata = asset.metadata();
         return MediaAttachmentEntity.builder()
-                .uploadKey(attachment.uploadKey().value())
+                .uploadId(attachment.uploadId())
                 .receiptId(receiptId)
                 .displayFormat(attachment.displayFormat())
                 .originalVersion(asset.version())
@@ -83,7 +82,7 @@ public class MediaAttachmentEntity {
 
     public MediaAttachment toModel(List<MediaAttachmentVariantEntity> variants) {
         return new MediaAttachment(
-                new UploadKey(uploadKey),
+                uploadId,
                 displayFormat,
                 asset(originalVersion, originalDeliveryProtocol, originalContentType, originalExtension,
                         originalWidth, originalHeight, originalDurationMs),

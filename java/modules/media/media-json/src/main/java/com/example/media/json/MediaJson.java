@@ -3,6 +3,7 @@ package com.example.media.json;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.TransformationSpec;
 import com.example.media.contract.transformation.VideoEncoding;
+import com.example.media.contract.upload.UploadId;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -27,6 +28,7 @@ public final class MediaJson {
                 .addMixIn(TransformationSpec.class, TransformationSpecMixin.class)
                 .addMixIn(ImageEncoding.class, ImageEncodingMixin.class)
                 .addMixIn(VideoEncoding.class, VideoEncodingMixin.class)
+                .addMixIn(UploadId.class, UploadIdMixin.class)
                 // The nested video records are plain domain types too, so their non-null shape is
                 // pinned here instead of annotating the contract with Jackson.
                 .addMixIn(VideoEncoding.VideoSettings.class, NonNullMixin.class)

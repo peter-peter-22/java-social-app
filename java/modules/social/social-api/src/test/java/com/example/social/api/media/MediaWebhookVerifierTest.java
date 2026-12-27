@@ -24,7 +24,7 @@ class MediaWebhookVerifierTest {
 
     @Test
     void acceptsAWhitelistedSignedCaller() {
-        var body = "{\"uploadKey\":\"cover\"}".getBytes(StandardCharsets.UTF_8);
+        var body = "{\"uploadId\":\"11111111-1111-1111-1111-111111111111\"}".getBytes(StandardCharsets.UTF_8);
         var timestamp = Long.toString(NOW.getEpochSecond());
 
         verifier.verify("127.0.0.1", "k1", timestamp, sign(timestamp + "\n" + new String(body, StandardCharsets.UTF_8)), body);

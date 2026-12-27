@@ -1,6 +1,5 @@
 package com.example.social.api.media;
 
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadReceiptStatus;
 import com.example.social.contract.port.UploadReceiptRegistry;
 import lombok.RequiredArgsConstructor;
@@ -19,8 +18,7 @@ public class MediaOutcomeWebhookService {
 
     private final UploadReceiptRegistry receipts;
 
-    public record Outcome(String uploadKey, String permissionId, String outcome,
-                          @Nullable String version, long occurredAt) {
+    public record Outcome(UUID uploadId, String outcome, @Nullable String version, long occurredAt) {
     }
 
     public void apply(Outcome outcome) {
@@ -30,12 +28,9 @@ public class MediaOutcomeWebhookService {
             default -> throw new IllegalArgumentException("unknown media outcome: " + outcome.outcome());
         };
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            var receipt = receipts.findByUploadKey(new UploadKey(outcome.uploadKey()))
+            var receipt = receipts.findByUploadId(outcome.uploadId())
                     .orElseThrow(() -> new MediaReceiptNotFoundException(
-                            "unknown upload receipt for upload key: " + outcome.uploadKey()));
-            if (!receipt.mediaPermissionId().toString().equals(outcome.permissionId()))
-                throw new MediaAttachmentRejectedException(
-                        "the webhook permission does not match the receipt's upload permission");
+                            "unknown upload receipt for upload id: " + outcome.uploadId()));
             if (apply(receipt.id(), receipt.status(), success))
                 return;
         }

@@ -14,7 +14,6 @@ import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.port.UploadRegistry;
 import com.example.media.contract.upload.Upload;
 import com.example.media.contract.upload.UploadId;
-import com.example.media.contract.upload.UploadKey;
 import com.example.media.contract.upload.UploadVisibility;
 import org.junit.jupiter.api.Test;
 
@@ -22,7 +21,6 @@ import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,24 +39,24 @@ class ReadOriginalTest {
     private final ReadOriginal useCase =
             new ReadOriginal(uploadRegistry, assetStore, objectStore, downloadTokenService);
 
-    private static final UploadKey KEY = new UploadKey("cover");
+    private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final AssetId ASSET_ID = AssetId.generate();
 
     private final Asset asset = new Asset(ASSET_ID, new AssetPlacement("eu-west", "uploads"),
             AssetStatus.READY, AssetDeliveryProtocol.IMAGE, "image/webp", "original.webp", "webp",
             false, 3, List.of("original.webp"), null, null, Instant.now());
 
-    private final Upload upload = new Upload(new UploadId(UUID.randomUUID()), KEY, ASSET_ID,
+    private final Upload upload = new Upload(UPLOAD_ID, ASSET_ID,
             UploadVisibility.PUBLIC, Instant.now());
 
     @Test
     void deliversTheMainFileOfTheUpload() {
-        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
+        when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
         when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
         var content = new ByteArrayInputStream(new byte[3]);
         when(objectStore.get(any())).thenReturn(content);
 
-        var file = useCase.read(KEY, null, null);
+        var file = useCase.read(UPLOAD_ID, null, null);
 
         assertThat(file.contentType()).isEqualTo("image/webp");
         assertThat(file.fileName()).isEqualTo("original.webp");
@@ -66,32 +64,32 @@ class ReadOriginalTest {
         assertThat(file.visibility()).isEqualTo(UploadVisibility.PUBLIC);
         verify(objectStore).get(new ObjectRef("eu-west", "uploads", ASSET_ID.value() + "/original_webp"));
         // The read consults the download authorizer before serving.
-        verify(downloadTokenService).authorizeRead(upload, asset, KEY, null, null);
+        verify(downloadTokenService).authorizeRead(upload, asset, null, null);
     }
 
     @Test
     void missingUploadIsNotFound() {
-        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.empty());
+        when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> useCase.read(KEY, null, null)).isInstanceOf(UploadNotFoundException.class);
+        assertThatThrownBy(() -> useCase.read(UPLOAD_ID, null, null)).isInstanceOf(UploadNotFoundException.class);
     }
 
     @Test
     void missingAssetIsAnInvariantBreak() {
-        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
+        when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
         when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> useCase.read(KEY, "123", null)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> useCase.read(UPLOAD_ID, "123", null)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     void aDeniedReadPropagates() {
-        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(
-                new Upload(upload.id(), KEY, ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
+        when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(
+                new Upload(upload.id(), ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
         when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
         doThrow(new DownloadDeniedException("denied"))
-                .when(downloadTokenService).authorizeRead(any(), any(), any(), any(), any());
+                .when(downloadTokenService).authorizeRead(any(), any(), any(), any());
 
-        assertThatThrownBy(() -> useCase.read(KEY, "123", null)).isInstanceOf(DownloadDeniedException.class);
+        assertThatThrownBy(() -> useCase.read(UPLOAD_ID, "123", null)).isInstanceOf(DownloadDeniedException.class);
     }
 }

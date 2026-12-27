@@ -1,8 +1,10 @@
 package com.example.media.worker.spring;
 
+import com.example.media.contract.asset.AssetDeliveryProtocol;
 import com.example.media.contract.asset.AssetId;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.FailureClassifier;
 import com.example.media.contract.worker.ImageTransformResult;
@@ -60,7 +62,9 @@ class ApiCompletionClientTest {
     private final ApiCompletionClient<VideoTransformResult> videoClient = new ApiCompletionClient<>(
             restClientBuilder.build(), retryTemplate, WorkerMedia.VIDEO.completionPath(), "test-admin-key");
 
-    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
+    private static final UploadJobContext JOB = new UploadJobContext(UploadId.generate(), AssetId.generate(),
+            new OriginalFile(AssetDeliveryProtocol.IMAGE, "image/jpeg", "jpg", "original.jpg", 42),
+            List.of(), null, UploadVisibility.PUBLIC, false);
     private static final ImageTransformResult IMAGE_RESULT =
             new ImageTransformResult(JOB, List.of(), null);
     private static final VideoTransformResult VIDEO_RESULT =

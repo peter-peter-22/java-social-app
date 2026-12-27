@@ -17,8 +17,9 @@ import java.util.Objects;
  * against the upload, and reserves one regional use.
  *
  * <p>A request that does not match the claims is denied without spending a use; a request that
- * passes consumes one use and uploads under the permission's key and visibility. A request without
- * a token is allowed only when {@code media.upload-permission.required} is false.</p>
+ * passes consumes one use and uploads under the permission's upload id and visibility. A request
+ * without a token is allowed only when {@code media.upload-permission.required} is false; the
+ * upload then generates a fresh upload id at upload start.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -43,14 +44,11 @@ public class UploadPermissionValidator {
         var permission = tokenService.verify(token);
         validate(permission, constraints);
         var ttl = Duration.between(clock.instant(), permission.expiresAt()).plus(properties.clockSkew());
-        usageStore.consume(permission.id(), permission.maxUses(), ttl);
+        usageStore.consume(permission.uploadId(), permission.maxUses(), ttl);
         return permission;
     }
 
     private static void validate(UploadPermission permission, Constraints constraints) {
-        if (constraints.uploadKey() != null
-                && !permission.uploadKey().value().equals(constraints.uploadKey()))
-            throw denied("the upload key", constraints.uploadKey(), permission.uploadKey().value());
         if (!permission.extension().equals(constraints.extension()))
             throw denied("the extension", constraints.extension(), permission.extension());
         if (permission.contentType() != null && !permission.contentType().equals(constraints.contentType()))
@@ -76,7 +74,6 @@ public class UploadPermissionValidator {
 
     /** The upload values the signed permission must match. */
     public record Constraints(
-            @Nullable String uploadKey,
             String extension,
             String contentType,
             long bytes,

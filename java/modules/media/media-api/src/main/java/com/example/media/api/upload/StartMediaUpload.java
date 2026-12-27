@@ -3,7 +3,7 @@ package com.example.media.api.upload;
 import com.example.media.contract.port.TransformationCatalog;
 import com.example.media.contract.transformation.TransformationSpec;
 import com.example.media.contract.upload.Upload;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.worker.PlannedOutput;
 import com.example.media.contract.worker.TransformCommand;
 import com.example.media.contract.worker.TransformResult;
@@ -71,12 +71,12 @@ public class StartMediaUpload<
 
         var reservation = uploadPreparation.prepare(
                 request, file, content, pipeline.media().originalDeliveryProtocol(), eagerNames, incomingName);
-        var key = reservation.key();
+        var uploadId = reservation.uploadId();
         var placement = reservation.placement();
         var source = reservation.source();
         var job = new UploadJobContext(
-                reservation.originalAssetId(), key, eagerNames, incomingName,
-                reservation.visibility(), reservation.uploadPermissionId(), reservation.webhookEnabled());
+                uploadId, reservation.originalAssetId(), reservation.originalFile(), eagerNames,
+                incomingName, reservation.visibility(), reservation.webhookEnabled());
 
         var outputs = new ArrayList<O>();
         if (incoming != null)
@@ -86,7 +86,7 @@ public class StartMediaUpload<
 
         if (outputs.isEmpty()) {
             try {
-                return StartResult.blocking(key, completeMediaUpload.completeOriginal(job));
+                return StartResult.blocking(uploadId, completeMediaUpload.completeOriginal(job));
             } catch (RuntimeException e) {
                 failUploadJob(job);
                 throw e;
@@ -101,7 +101,7 @@ public class StartMediaUpload<
                 failUploadJob(job);
                 throw e;
             }
-            return StartResult.queued(key, clock.instant());
+            return StartResult.queued(uploadId, clock.instant());
         }
 
         R result;
@@ -112,7 +112,7 @@ public class StartMediaUpload<
             throw e;
         }
         try {
-            return StartResult.blocking(key, pipeline.complete(job, result));
+            return StartResult.blocking(uploadId, pipeline.complete(job, result));
         } catch (RuntimeException e) {
             failUploadJob(job);
             throw e;
@@ -123,7 +123,7 @@ public class StartMediaUpload<
         try {
             failMediaUpload.fail(job);
         } catch (RuntimeException cleanupFailure) {
-            log.warn("Could not report the upload failure for {}", job.uploadKey().value(), cleanupFailure);
+            log.warn("Could not report the upload failure for {}", job.uploadId().value(), cleanupFailure);
         }
     }
 
@@ -155,14 +155,14 @@ public class StartMediaUpload<
     private record PlannedUpload<S extends TransformationSpec>(String name, S spec) {
     }
 
-    public record StartResult(UploadKey key, @Nullable Upload upload, @Nullable Instant acceptedAt) {
+    public record StartResult(UploadId uploadId, @Nullable Upload upload, @Nullable Instant acceptedAt) {
 
-        static StartResult blocking(UploadKey key, Upload upload) {
-            return new StartResult(key, upload, null);
+        static StartResult blocking(UploadId uploadId, Upload upload) {
+            return new StartResult(uploadId, upload, null);
         }
 
-        static StartResult queued(UploadKey key, Instant acceptedAt) {
-            return new StartResult(key, null, acceptedAt);
+        static StartResult queued(UploadId uploadId, Instant acceptedAt) {
+            return new StartResult(uploadId, null, acceptedAt);
         }
 
         public boolean async() {
@@ -172,7 +172,6 @@ public class StartMediaUpload<
 
     public record Request(
             @Nullable String permission,
-            @Nullable String uploadKey,
             @Nullable String extension,
             @Nullable String desiredContentType,
             @Nullable Long desiredBytes,

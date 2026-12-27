@@ -8,16 +8,16 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * The social receipt of one issued media upload permission. It binds the upload key and media
- * permission to the owner and purpose, and records the one-way confirmation to an attachment.
- * The raw media permission token is never part of this record.
+ * The social receipt of one issued media upload permission. It binds the upload id to the owner
+ * and purpose, and records the one-way confirmation to an attachment. The upload id is the one
+ * identity of the media upload (the permission's claim and the upload row's primary key). The raw
+ * media permission token is never part of this record.
  */
 public record UploadReceipt(
         UUID id,
         UserId ownerId,
         UploadPurpose purpose,
-        UUID mediaPermissionId,
-        UploadKey uploadKey,
+        UUID uploadId,
         String sourceContentType,
         String sourceExtension,
         UploadReceiptStatus status,
@@ -29,8 +29,7 @@ public record UploadReceipt(
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(ownerId, "ownerId");
         Objects.requireNonNull(purpose, "purpose");
-        Objects.requireNonNull(mediaPermissionId, "mediaPermissionId");
-        Objects.requireNonNull(uploadKey, "uploadKey");
+        Objects.requireNonNull(uploadId, "uploadId");
         Objects.requireNonNull(sourceContentType, "sourceContentType");
         Objects.requireNonNull(sourceExtension, "sourceExtension");
         Objects.requireNonNull(status, "status");

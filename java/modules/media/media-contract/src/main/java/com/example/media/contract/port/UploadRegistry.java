@@ -16,30 +16,34 @@ import java.util.Optional;
  * transaction boundary belongs to the application service, not to this port: the use case orders
  * the asset-status updates, the object-store calls, and these writes into one commit. Methods
  * documented as atomic are safe to rely on even outside a wrapping transaction.</p>
+ *
+ * <p>The upload id is the upload's primary key: it is the one identity of an upload and the one
+ * global uniqueness check of a finalization. There is no pre-read before the finalize insert.</p>
  */
 public interface UploadRegistry {
 
     /**
-     * Registers the final upload of a job. Atomic on its own: the first insert under the upload
-     * key wins; a competing insert writes nothing and throws {@link UploadKeyTakenException}.
+     * Registers the final upload of a job. Atomic on its own: the upload id is the primary key, so
+     * the first insert wins; a competing insert writes nothing and throws
+     * {@link UploadIdTakenException}.
      *
-     * @throws UploadKeyTakenException when the key is already taken by another upload.
+     * @throws UploadIdTakenException when the upload id already has a finalized upload.
      */
-    Upload registerUpload(NewUpload insert) throws UploadKeyTakenException;
+    Upload registerUpload(NewUpload insert) throws UploadIdTakenException;
 
     /** Registers variant rows. Inserts only; a duplicate variant is an error and writes nothing. */
     void registerVariants(Collection<NewVariant> variants);
 
-    Optional<Upload> findUpload(UploadKey key);
+    Optional<Upload> findUpload(UploadId id);
 
     /**
-     * Returns the finalized display manifest of the key. Empty means the key has no finalized
+     * Returns the finalized display manifest of the upload id. Empty means the id has no finalized
      * upload, its main asset is not ready, or a variant is not ready: a partial manifest is never
      * returned. The manifest carries no object paths or credentials.
      */
-    Optional<UploadManifest> findManifest(UploadKey key);
+    Optional<UploadManifest> findManifest(UploadId id);
 
-    Optional<Variant> findVariant(UploadKey key, String transformationName);
+    Optional<Variant> findVariant(UploadId uploadId, String transformationName);
 
     /**
      * Returns the variants of the upload, so a deletion can mark their assets before the rows go

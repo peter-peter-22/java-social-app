@@ -4,6 +4,7 @@ import com.example.media.client.MediaAdminClient;
 import com.example.media.contract.manifest.ManifestAsset;
 import com.example.media.contract.manifest.ManifestOriginal;
 import com.example.media.contract.manifest.UploadManifest;
+import com.example.media.contract.upload.UploadId;
 import com.example.social.contract.media.DisplayFormat;
 import com.example.social.contract.media.ImageMetadata;
 import com.example.social.contract.media.MediaAsset;
@@ -12,7 +13,6 @@ import com.example.social.contract.media.MediaDeliveryProtocol;
 import com.example.social.contract.media.MediaMetadata;
 import com.example.social.contract.media.MediaVariant;
 import com.example.social.contract.media.TransformationReference;
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadPurpose;
 import com.example.social.contract.media.UploadReceipt;
 import com.example.social.contract.media.UploadReceiptStatus;
@@ -84,14 +84,14 @@ public class MediaConfirmation {
             throw new MediaUploadConflictException(
                     "the upload receipt cannot be confirmed in status " + receipt.status() + ": " + receipt.id());
 
-        var manifest = readManifest(receipt.uploadKey());
+        var manifest = readManifest(receipt.uploadId());
         validateManifest(receipt, manifest);
         return new PreparedAttachment(receipt.id(), map(receipt, manifest));
     }
 
-    private UploadManifest readManifest(UploadKey uploadKey) {
+    private UploadManifest readManifest(UUID uploadId) {
         try {
-            var manifest = media.readUploadManifest(uploadKey.value());
+            var manifest = media.readUploadManifest(new UploadId(uploadId));
             if (manifest == null)
                 throw new MediaServiceUnavailableException(
                         "the media service returned an empty upload manifest", null);
@@ -107,12 +107,8 @@ public class MediaConfirmation {
     }
 
     private static void validateManifest(UploadReceipt receipt, UploadManifest manifest) {
-        if (!receipt.uploadKey().value().equals(manifest.uploadKey()))
+        if (!receipt.uploadId().equals(manifest.uploadId().value()))
             throw new MediaAttachmentRejectedException("the media manifest names a different upload");
-        if (manifest.uploadPermissionId() == null
-                || !receipt.mediaPermissionId().toString().equals(manifest.uploadPermissionId()))
-            throw new MediaAttachmentRejectedException(
-                    "the media upload was not produced by the receipt's upload permission");
         if (manifest.visibility() != com.example.media.contract.upload.UploadVisibility.PUBLIC)
             throw new MediaAttachmentRejectedException("private uploads are not supported as attachments");
 
@@ -155,7 +151,7 @@ public class MediaConfirmation {
                         asset(variant.asset())))
                 .toList();
         return new MediaAttachment(
-                receipt.uploadKey(), displayFormat, asset(original.asset()), source, variants);
+                receipt.uploadId(), displayFormat, asset(original.asset()), source, variants);
     }
 
     private static MediaAsset asset(ManifestAsset asset) {

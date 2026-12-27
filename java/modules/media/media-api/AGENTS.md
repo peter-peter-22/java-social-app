@@ -27,15 +27,19 @@ interpreted as a known format, and the multipart content type is stored unchange
 `CompleteMediaUpload.completeOriginal` after storage and returns 200 with `async=false` and a version.
 Original-only image/video uploads use that same completion path. Raw assets have protocol `RAW`,
 no metadata rows, and no variants; they use no worker or queue. Reads use
-`GET /api/get/raw/{uploadKey}/{version}.{extension}` and the shared original read/auth/cache behavior.
+`GET /api/get/raw/{uploadId}/{version}.{extension}` and the shared original read/auth/cache behavior.
 
 Upload permission issuance and enforcement live in the `security` package: the token is a stateless
-`up2_` HMAC-signed credential carrying the constraints, expiry, permission id, use budget and optional
+Ed25519-signed `up3_` credential carrying the upload id, constraints, expiry, use budget and optional
 webhook flag; the TTL and use budget are clamped to `media.upload-permission.*` (maximum three uses).
-An omitted upload key is generated server-side. `UploadPermissionValidator` verifies the token,
-validates its claims against the request and reserves one use in the regional Hazelcast map keyed by
-permission id with an entry TTL equal to the signature expiry. A denial is 403; a request that fails
-the check spends no use.
+Issuance generates the upload id (UUIDv4) and returns it with the token; the issuer holds the
+Ed25519 private key (`media.upload-permission.private-key`, the 32-byte seed) and every verifier
+holds the public keys of the current `key-id` and the optional previous rotation pair
+(`media.upload-permission.public-key`/`previous-public-key`). A permission-less upload generates
+its upload id at upload start. `UploadPermissionValidator` verifies the token, validates its claims
+against the request and reserves one use in the regional Hazelcast map keyed by the upload id with
+an entry TTL equal to the signature expiry. A denial is 403; a request that fails the check spends
+no use.
 
 Download tokens live in the same package: `DownloadTokenService` binds one file version of one
 upload row (`uploadId` + file asset `version`) and signs with `media.download-token.secret`/`key-id`,
@@ -45,20 +49,22 @@ verifying with that key plus the optional `previous-key-id`/`previous-secret` of
 a private read is 403 without a valid query token (`e`, `s`, `k`) for the file version being read.
 Reads answer with `Referrer-Policy: no-referrer`.
 
-`DELETE /api/admin/upload/{uploadKey}` deletes one finalized upload (`DeleteUpload`): the variant
+`DELETE /api/admin/upload/{uploadId}` deletes one finalized upload (`DeleteUpload`): the variant
 rows and the upload row in one transaction, with the upload's assets and the variants' assets moved
 to `AssetStatus.DELETED`. The objects are a separate concern and stay until `AssetCleanup` deletes
-them, then the asset registrations can go. There are no process or attempt rows; deleting the upload
-frees the key for a new upload. Deleting the registry rows does not delete objects, so the transaction
-never spans a remote storage call.
+them, then the asset registrations can go. There are no process or attempt rows. Deleting the
+registry rows does not delete objects, so the transaction never spans a remote storage call.
 
-Uploads are first-write-wins: `CompleteMediaUpload` inserts the upload row directly under the unique
-upload key and returns an existing upload idempotently. The worker command/result carries the
-`UploadJobContext` (original asset id as execution identity, plan and permission id). Completion
-callbacks are guarded by the admin key. Before finalization, a configured success webhook notifies
-the social API; a rejected webhook fails the upload unrecoverably without publishing it. Terminal
-failures notify the same webhook best-effort. The administrative status endpoint lives under
-`/api/admin/upload/status/{uploadKey}` and reports only finalized uploads.
+Uploads are first-write-wins: `CompleteMediaUpload` never pre-reads the upload row; it inserts the
+row under the job's upload id (the primary key) as the first operation of the finalize transaction,
+and a primary-key collision rolls the transaction back and returns the existing upload
+idempotently (the loser's result assets stay `FINALIZING` for the cleanup). The worker
+command/result carries the `UploadJobContext` (upload id, original asset id as execution identity,
+original-file descriptor, plan and visibility). Completion callbacks are guarded by the admin key.
+Before finalization, a configured success webhook notifies the social API; a rejected webhook fails
+the upload unrecoverably without publishing it. Terminal failures notify the same webhook
+best-effort. The administrative status endpoint lives under `/api/admin/upload/status/{uploadId}`
+and reports only finalized uploads.
 
 `AssetCleanup` is the periodic cleanup of both cases, triggered by `AssetCleanupScheduler`: a
 `@Scheduled` task with `media.cleanup.interval`/`initial-delay` that exists only while

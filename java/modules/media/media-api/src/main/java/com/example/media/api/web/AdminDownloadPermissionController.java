@@ -1,7 +1,6 @@
 package com.example.media.api.web;
 
 import com.example.media.api.security.DownloadTokenService;
-import com.example.media.contract.upload.UploadKey;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -52,17 +51,16 @@ public class AdminDownloadPermissionController {
             })
     @PostMapping(path = "/download-permission", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<AdminDownloadPermissionResponse> issue(@RequestBody AdminDownloadPermissionRequest body) {
-        if (body.uploadKey() == null)
-            throw new IllegalArgumentException("the upload key is required");
-        var key = new UploadKey(body.uploadKey());
+        if (body.uploadId() == null)
+            throw new IllegalArgumentException("the upload id is required");
+        var uploadId = body.uploadId();
         var issued = body.transformation() == null || body.transformation().isBlank()
-                ? downloadTokenService.issue(key, body.expiresInSeconds())
-                : downloadTokenService.issueVariant(key, body.transformation(), body.expiresInSeconds());
+                ? downloadTokenService.issue(uploadId, body.expiresInSeconds())
+                : downloadTokenService.issueVariant(uploadId, body.transformation(), body.expiresInSeconds());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(new AdminDownloadPermissionResponse(
-                        key.value(),
-                        issued.uploadId().value(),
+                        issued.uploadId(),
                         issued.version(),
                         Instant.ofEpochSecond(issued.expires()),
                         issued.expires(),

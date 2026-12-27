@@ -3,14 +3,14 @@ package com.example.media.api.web;
 import com.example.media.api.MediaJsonConfiguration;
 import com.example.media.api.upload.CompleteMediaUpload;
 import com.example.media.api.upload.UploadNotFoundException;
+import com.example.media.contract.asset.AssetDeliveryProtocol;
 import com.example.media.contract.asset.AssetId;
-import com.example.media.contract.upload.UploadPermissionId;
 import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.upload.Upload;
 import com.example.media.contract.upload.UploadId;
-import com.example.media.contract.upload.UploadKey;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.media.contract.worker.ImageTransformResult;
+import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.VideoTransformResult;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,13 +53,16 @@ class WorkerCompletionControllerTest {
     @MockitoBean
     CompleteMediaUpload completeMediaUpload;
 
-    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
+    private static final UploadJobContext JOB = new UploadJobContext(
+            UploadId.generate(),
+            AssetId.generate(),
+            new OriginalFile(AssetDeliveryProtocol.IMAGE, "image/jpeg", "jpg", "original.jpg", 3),
+            List.of(), null, UploadVisibility.PUBLIC, false);
 
     @Test
     void completesAnAttempt() throws Exception {
         var result = new ImageTransformResult(JOB, List.of(), null);
-        var upload = new Upload(new UploadId(UUID.randomUUID()), new UploadKey("cover"),
-                AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
+        var upload = new Upload(JOB.uploadId(), AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
         when(completeMediaUpload.complete(JOB, result)).thenReturn(upload);
 
         mockMvc.perform(post("/api/completion/image")
@@ -75,8 +78,7 @@ class WorkerCompletionControllerTest {
     @Test
     void completesAVideoJob() throws Exception {
         var result = new VideoTransformResult(JOB, List.of(), null);
-        var upload = new Upload(new UploadId(UUID.randomUUID()), new UploadKey("cover"),
-                AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
+        var upload = new Upload(JOB.uploadId(), AssetId.generate(), UploadVisibility.PUBLIC, Instant.now());
         when(completeMediaUpload.complete(JOB, result)).thenReturn(upload);
 
         mockMvc.perform(post("/api/completion/video")

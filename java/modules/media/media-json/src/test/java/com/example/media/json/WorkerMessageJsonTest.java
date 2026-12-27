@@ -4,13 +4,15 @@ import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.ImageMetadata;
 import com.example.media.contract.asset.VideoMetadata;
+import com.example.media.contract.asset.AssetDeliveryProtocol;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.transformation.VideoEncoding;
 import com.example.media.contract.transformation.VideoTransformationSpec;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.CompletedImageOutput;
 import com.example.media.contract.worker.CompletedVideoOutput;
@@ -36,8 +38,38 @@ class WorkerMessageJsonTest {
 
     ObjectMapper objectMapper = MediaJson.create();
 
-    private final UploadJobContext job = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
+    private static final UploadId UPLOAD_ID =
+            new UploadId(UUID.fromString("11111111-1111-1111-1111-111111111111"));
+
+    private final UploadJobContext job = new UploadJobContext(
+            UPLOAD_ID,
+            AssetId.generate(),
+            new OriginalFile(AssetDeliveryProtocol.IMAGE, "image/jpeg", "jpg", "original.jpg", 42),
+            List.of(),
+            null,
+            UploadVisibility.PUBLIC,
+            false);
+
+    /**
+     * The upload id is a plain UUID string on the wire (never an object wrapping the value), and
+     * the job context carries the final shape: the upload id, the original asset id, and the
+     * original-file descriptor, with no upload key and no permission id.
+     */
+    @Test
+    void theJobContextKeepsTheFinalWireShape() {
+        var json = objectMapper.writeValueAsString(new ImageTransformResult(job, List.of(), null));
+
+        assertThat(json)
+                .contains("\"uploadId\":\"" + UPLOAD_ID.value() + "\"")
+                .contains("\"originalFile\":{")
+                .contains("\"deliveryProtocol\":\"IMAGE\"")
+                .contains("\"extension\":\"jpg\"")
+                .contains("\"entryPoint\":\"original.jpg\"")
+                .doesNotContain("uploadKey")
+                .doesNotContain("uploadPermissionId");
+        assertThat(objectMapper.readValue(json, ImageTransformResult.class).job()).isEqualTo(job);
+    }
 
     @Test
     void commandRoundTrip() {

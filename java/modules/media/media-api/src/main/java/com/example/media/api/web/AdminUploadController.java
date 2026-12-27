@@ -1,7 +1,7 @@
 package com.example.media.api.web;
 
 import com.example.media.api.upload.DeleteUpload;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -14,11 +14,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.UUID;
+
 /**
  * The admin's upload endpoint, guarded by the {@link AdminKeyFilter}. It only maps HTTP: the path
  * becomes the use case's request.
  *
- * <p>{@code DELETE /api/admin/upload/{uploadKey}} deletes the finalized upload of the key with its
+ * <p>{@code DELETE /api/admin/upload/{uploadId}} deletes the finalized upload of the id with its
  * variants and marks their assets deleted. The objects are removed by a separate cleanup, so a
  * successful answer means the upload is no longer readable. The answer is 204; an unknown upload is
  * 404, and an unexpected failure is 500.</p>
@@ -35,14 +37,14 @@ public class AdminUploadController {
             summary = "Delete a finalized upload",
             description = "Deletes the variant rows and the upload row; assets move to DELETED and "
                     + "their objects are removed by the cleanup. A successful answer means the upload "
-                    + "is no longer readable; the key can be re-uploaded.",
+                    + "is no longer readable.",
             security = @SecurityRequirement(name = "adminKey"),
             responses = {
                     @ApiResponse(responseCode = "204", description = "Deleted; objects follow via cleanup.")
             })
-    @DeleteMapping(path = "/upload/{uploadKey}")
-    ResponseEntity<Void> delete(@PathVariable String uploadKey) {
-        deleteUpload.delete(new UploadKey(uploadKey));
+    @DeleteMapping(path = "/upload/{uploadId}")
+    ResponseEntity<Void> delete(@PathVariable UUID uploadId) {
+        deleteUpload.delete(new UploadId(uploadId));
         return ResponseEntity.noContent().build();
     }
 }

@@ -12,6 +12,9 @@ polymorphic serializer with a version field that is empty for the first version;
 version reads as the first version. Versioning stays inside this module — no domain or consumer
 changes.
 
+The upload id (`UploadIdMixin`) is one plain UUID string on the wire, never an object wrapping the
+value: it is a URL path segment, a manifest field, and a webhook field.
+
 The shape is frozen wire vocabulary, so a change is additive only: no record component is renamed,
 added, or reordered, and the discriminator values (`image`, `video`, `jpeg`, `webp`, `mp4`, `hls`)
 never change. `WorkerMessageJsonTest` is the lock, with an image and a video twin per message. The

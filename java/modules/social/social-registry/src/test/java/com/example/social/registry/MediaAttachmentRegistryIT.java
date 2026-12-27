@@ -8,7 +8,6 @@ import com.example.social.contract.media.MediaAttachment;
 import com.example.social.contract.media.MediaDeliveryProtocol;
 import com.example.social.contract.media.MediaVariant;
 import com.example.social.contract.media.TransformationReference;
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadPurpose;
 import com.example.social.contract.media.UploadReceipt;
 import com.example.social.contract.media.UploadReceiptStatus;
@@ -51,38 +50,42 @@ class MediaAttachmentRegistryIT extends CockroachIntegrationTest {
     @Test
     void confirmsAReceiptAndStoresTheHistoricalAttachmentSnapshot() {
         var user = createUser("media@example.com", "media_user");
-        var receipt = issue(user.id(), "cover_1", UploadPurpose.POST_IMAGE);
+        var uploadId = UUID.randomUUID();
+        var receipt = issue(user.id(), uploadId, UploadPurpose.POST_IMAGE);
 
-        attachments.confirmAndCreate(receipt.id(), attachment("cover_1"), Instant.now());
+        attachments.confirmAndCreate(receipt.id(), attachment(uploadId), Instant.now());
 
         assertThat(receipts.findById(receipt.id()).orElseThrow().status())
                 .isEqualTo(UploadReceiptStatus.CONFIRMED);
-        assertThat(attachments.findAttachment(new UploadKey("cover_1"))).contains(attachment("cover_1"));
+        assertThat(receipts.findByUploadId(uploadId).orElseThrow().id()).isEqualTo(receipt.id());
+        assertThat(attachments.findAttachment(uploadId)).contains(attachment(uploadId));
     }
 
     @Test
     void keepsPostAttachmentsOrderedAndSetsProfileMedia() {
         var user = createUser("ordered@example.com", "ordered_user");
-        var first = issue(user.id(), "first", UploadPurpose.POST_IMAGE);
-        var second = issue(user.id(), "second", UploadPurpose.POST_IMAGE);
-        attachments.confirmAndCreate(first.id(), attachment("first"), Instant.now());
-        attachments.confirmAndCreate(second.id(), attachment("second"), Instant.now());
+        var firstId = UUID.randomUUID();
+        var secondId = UUID.randomUUID();
+        var first = issue(user.id(), firstId, UploadPurpose.POST_IMAGE);
+        var second = issue(user.id(), secondId, UploadPurpose.POST_IMAGE);
+        attachments.confirmAndCreate(first.id(), attachment(firstId), Instant.now());
+        attachments.confirmAndCreate(second.id(), attachment(secondId), Instant.now());
         var post = posts.createPost(new OriginalPost(
                 PostId.generate(), user.id(), "media", PostVisibility.PUBLIC, Instant.now()));
 
-        attachments.attachToPost(post.id(),
-                List.of(new UploadKey("second"), new UploadKey("first")));
+        attachments.attachToPost(post.id(), List.of(secondId, firstId));
 
         assertThat(attachments.findPostAttachments(post.id()))
-                .extracting(attachment -> attachment.uploadKey().value())
-                .containsExactly("second", "first");
+                .extracting(MediaAttachment::uploadId)
+                .containsExactly(secondId, firstId);
 
-        var banner = issue(user.id(), "banner", UploadPurpose.PROFILE_BANNER);
-        attachments.confirmAndCreate(banner.id(), attachment("banner"), Instant.now());
+        var bannerId = UUID.randomUUID();
+        var banner = issue(user.id(), bannerId, UploadPurpose.PROFILE_BANNER);
+        attachments.confirmAndCreate(banner.id(), attachment(bannerId), Instant.now());
         attachments.setProfileMedia(
-                user.id(), UploadPurpose.PROFILE_BANNER, new UploadKey("banner"));
+                user.id(), UploadPurpose.PROFILE_BANNER, bannerId);
 
-        assertThat(attachments.findProfileMedia(user.id()).profileBanner()).isEqualTo(attachment("banner"));
+        assertThat(attachments.findProfileMedia(user.id()).profileBanner()).isEqualTo(attachment(bannerId));
         assertThat(attachments.findProfileMedia(user.id()).profilePicture()).isNull();
     }
 
@@ -92,13 +95,12 @@ class MediaAttachmentRegistryIT extends CockroachIntegrationTest {
                 new UserId(account.getId()), "Media User", new UserHandle(handle), null));
     }
 
-    private UploadReceipt issue(UserId owner, String key, UploadPurpose purpose) {
+    private UploadReceipt issue(UserId owner, UUID uploadId, UploadPurpose purpose) {
         return receipts.create(new UploadReceipt(
                 UUID.randomUUID(),
                 owner,
                 purpose,
-                UUID.randomUUID(),
-                new UploadKey(key),
+                uploadId,
                 "image/jpeg",
                 "jpg",
                 UploadReceiptStatus.ISSUED,
@@ -107,9 +109,9 @@ class MediaAttachmentRegistryIT extends CockroachIntegrationTest {
                 null));
     }
 
-    private static MediaAttachment attachment(String key) {
+    private static MediaAttachment attachment(UUID uploadId) {
         return new MediaAttachment(
-                new UploadKey(key),
+                uploadId,
                 DisplayFormat.IMAGE,
                 new MediaAsset(
                         "1790000000123", MediaDeliveryProtocol.IMAGE, "image/webp", "webp",

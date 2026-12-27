@@ -2,6 +2,7 @@ package com.example.media.api.upload;
 
 import com.example.media.api.security.HmacSupport;
 import com.example.media.api.security.SocialWebhookProperties;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.worker.FailureClassifier;
 import com.example.media.contract.worker.RecoverableException;
 import com.example.media.contract.worker.UploadJobContext;
@@ -47,8 +48,7 @@ public class SocialOutcomeWebhook {
     private @Nullable RestClient restClient;
     private @Nullable RetryTemplate retryTemplate;
 
-    public record Outcome(String uploadKey, String permissionId, String outcome,
-                          @Nullable String version, long occurredAt) {
+    public record Outcome(UploadId uploadId, String outcome, @Nullable String version, long occurredAt) {
     }
 
     @PostConstruct
@@ -86,7 +86,7 @@ public class SocialOutcomeWebhook {
             send(context, "SUCCEEDED", version);
         } catch (RuntimeException e) {
             throw new UploadOutcomeWebhookException(
-                    "the social success webhook was not accepted for upload " + context.uploadKey().value(), e);
+                    "the social success webhook was not accepted for upload " + context.uploadId().value(), e);
         }
     }
 
@@ -97,7 +97,7 @@ public class SocialOutcomeWebhook {
         try {
             send(context, "FAILED", null);
         } catch (RuntimeException e) {
-            log.warn("Could not deliver the social failure webhook for upload {}", context.uploadKey().value(), e);
+            log.warn("Could not deliver the social failure webhook for upload {}", context.uploadId().value(), e);
         }
     }
 
@@ -111,8 +111,7 @@ public class SocialOutcomeWebhook {
         if (client == null || retry == null)
             return;
         var payload = new Outcome(
-                context.uploadKey().value(),
-                context.uploadPermissionId().value().toString(),
+                context.uploadId(),
                 outcome,
                 version,
                 clock.instant().getEpochSecond());

@@ -34,12 +34,12 @@ public class UserProfileEntity {
     private String username;
     @Column(length = User.MAX_BIO_LENGTH)
     private @Nullable String bio;
-    @Column(name = "profile_picture_upload_key", length = 100)
+    @Column(name = "profile_picture_upload_id")
     @Setter
-    private @Nullable String profilePictureUploadKey;
-    @Column(name = "profile_banner_upload_key", length = 100)
+    private @Nullable UUID profilePictureUploadId;
+    @Column(name = "profile_banner_upload_id")
     @Setter
-    private @Nullable String profileBannerUploadKey;
+    private @Nullable UUID profileBannerUploadId;
 
     public static UserProfileEntity from(User user) {
         return UserProfileEntity.builder()

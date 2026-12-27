@@ -33,8 +33,9 @@ import java.util.Optional;
 /**
  * The upload rows: uploads and variants.
  *
- * <p>Each method is one operation that joins the caller's transaction. The first insert under an
- * upload key wins; a unique-key violation is reported as {@link UploadKeyTakenException}.</p>
+ * <p>Each method is one operation that joins the caller's transaction. The upload id is the
+ * primary key of the upload row, so the first insert wins and a duplicate primary key is reported
+ * as {@link UploadIdTakenException}.</p>
  */
 @Repository
 @RequiredArgsConstructor
@@ -48,29 +49,31 @@ public class JpaUploadRegistry implements UploadRegistry {
 
     @Override
     @Transactional
-    public Upload registerUpload(NewUpload insert) throws UploadKeyTakenException {
-        UploadEntity upload;
+    public Upload registerUpload(NewUpload insert) throws UploadIdTakenException {
+        // The upload id is the caller's identity (from the permission or the upload start) and is
+        // the row's primary key: it is assigned here, so the insert is the one global uniqueness
+        // check of a finalization and a competing insert fails on the primary key.
+        var entity = UploadEntity.builder()
+                .id(insert.uploadId().value())
+                .asset(entityManager.getReference(AssetEntity.class, insert.assetId().value()))
+                .visibility(insert.visibility())
+                .incomingTransformationVersion(insert.incomingTransformationVersionId() == null
+                        ? null
+                        : entityManager.getReference(
+                                TransformationVersionEntity.class,
+                                insert.incomingTransformationVersionId().value()))
+                .build();
         try {
-            upload = uploadCrudRepository.saveAndFlush(UploadEntity.builder()
-                    .uploadKey(insert.key().value())
-                    .asset(entityManager.getReference(AssetEntity.class, insert.assetId().value()))
-                    .visibility(insert.visibility())
-                    .uploadPermissionId(insert.uploadPermissionId() == null
-                            ? null
-                            : insert.uploadPermissionId().value())
-                    .incomingTransformationVersion(insert.incomingTransformationVersionId() == null
-                            ? null
-                            : entityManager.getReference(
-                                    TransformationVersionEntity.class,
-                                    insert.incomingTransformationVersionId().value()))
-                    .build());
-        } catch (DataIntegrityViolationException e) {
-            if (isUploadKeyTaken(e)) {
-                throw new UploadKeyTakenException("an upload already exists with key: " + insert.key().value());
+            entityManager.persist(entity);
+            entityManager.flush();
+        } catch (RuntimeException e) {
+            if (isUploadIdTaken(e)) {
+                throw new UploadIdTakenException(
+                        "an upload already exists with id: " + insert.uploadId().value());
             }
             throw e;
         }
-        return upload.toModel();
+        return entity.toModel();
     }
 
     @Override
@@ -87,23 +90,20 @@ public class JpaUploadRegistry implements UploadRegistry {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<Upload> findUpload(UploadKey key) {
-        return uploadCrudRepository.findByUploadKeyWithAsset(key.value()).map(UploadEntity::toModel);
+    public Optional<Upload> findUpload(UploadId id) {
+        return uploadCrudRepository.findByIdWithAsset(id.value()).map(UploadEntity::toModel);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<UploadManifest> findManifest(UploadKey key) {
-        var upload = uploadCrudRepository.findByUploadKeyWithAsset(key.value()).orElse(null);
+    public Optional<UploadManifest> findManifest(UploadId id) {
+        var upload = uploadCrudRepository.findByIdWithAsset(id.value()).orElse(null);
         if (upload == null || upload.getAsset().getStatus() != AssetStatus.READY)
             return Optional.empty();
         var variants = variantCrudRepository.findAllByUploadId(upload.getId());
         if (variants.stream().anyMatch(variant -> variant.getAsset().getStatus() != AssetStatus.READY))
             return Optional.empty();
 
-        var permissionId = upload.getUploadPermissionId() == null
-                ? null
-                : upload.getUploadPermissionId().toString();
         var sourceTransformation = upload.getIncomingTransformationVersion();
         var original = new ManifestOriginal(
                 manifestAsset(upload.getAsset()),
@@ -116,7 +116,7 @@ public class JpaUploadRegistry implements UploadRegistry {
                         manifestAsset(variant.getAsset())))
                 .toList();
         return Optional.of(new UploadManifest(
-                upload.getUploadKey(), permissionId, upload.getVisibility(), original, manifestVariants));
+                new UploadId(upload.getId()), upload.getVisibility(), original, manifestVariants));
     }
 
     private ManifestAsset manifestAsset(AssetEntity asset) {
@@ -137,8 +137,8 @@ public class JpaUploadRegistry implements UploadRegistry {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<Variant> findVariant(UploadKey key, String transformationName) {
-        return variantCrudRepository.findByUploadKeyAndTransformationName(key.value(), transformationName)
+    public Optional<Variant> findVariant(UploadId uploadId, String transformationName) {
+        return variantCrudRepository.findByUploadIdAndTransformationName(uploadId.value(), transformationName)
                 .map(VariantEntity::toModel);
     }
 
@@ -177,11 +177,16 @@ public class JpaUploadRegistry implements UploadRegistry {
                 .build();
     }
 
-    private static boolean isUploadKeyTaken(DataIntegrityViolationException exception) {
+    /**
+     * Whether the failed write is the upload primary-key collision: the SQLState is the unique
+     * violation and the constraint is the upload primary key (not the asset-id uniqueness).
+     */
+    private static boolean isUploadIdTaken(Throwable exception) {
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
             if (cause instanceof SQLException sqlException
                     && SQLErrorCodes.UNIQUE_VIOLATION.equals(sqlException.getSQLState())
-                    && sqlException.getMessage().contains("upload_key_unique")) {
+                    && sqlException.getMessage() != null
+                    && sqlException.getMessage().contains("upload_pkey")) {
                 return true;
             }
         }

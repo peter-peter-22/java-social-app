@@ -7,6 +7,7 @@ import com.example.media.contract.asset.ImageMetadata;
 import com.example.media.contract.manifest.ManifestAsset;
 import com.example.media.contract.manifest.ManifestOriginal;
 import com.example.media.contract.manifest.UploadManifest;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.social.api.auth.AuthService;
 import com.example.social.api.auth.EmailVerificationSender;
@@ -44,6 +45,8 @@ class MediaLifecycleTest extends CockroachIntegrationTest {
     private static final String EMAIL = "media-lifecycle@example.com";
     private static final String PASSWORD = "correct-horse-12";
     private static final String HANDLE = "media_lifecycle";
+    private static final UploadId POST_UPLOAD_ID = UploadId.generate();
+    private static final UploadId AVATAR_UPLOAD_ID = UploadId.generate();
 
     @DynamicPropertySource
     static void registerTestKey(DynamicPropertyRegistry registry) {
@@ -66,11 +69,11 @@ class MediaLifecycleTest extends CockroachIntegrationTest {
         var accessToken = TestAuthFixture.registerVerifyAndLogin(
                 authService, emailVerificationSender, EMAIL, PASSWORD, "Media User", HANDLE, null);
 
-        var postPermission = issued("upload_1");
-        var profilePermission = issued("avatar_1");
+        var postPermission = issued(POST_UPLOAD_ID);
+        var profilePermission = issued(AVATAR_UPLOAD_ID);
         when(media.createUploadPermission(any())).thenReturn(postPermission, profilePermission);
-        when(media.readUploadManifest("upload_1")).thenReturn(manifest("upload_1", postPermission.permissionId()));
-        when(media.readUploadManifest("avatar_1")).thenReturn(manifest("avatar_1", profilePermission.permissionId()));
+        when(media.readUploadManifest(POST_UPLOAD_ID)).thenReturn(manifest(POST_UPLOAD_ID));
+        when(media.readUploadManifest(AVATAR_UPLOAD_ID)).thenReturn(manifest(AVATAR_UPLOAD_ID));
 
         var permissionResponse = mockMvc.perform(post("/api/upload-permissions")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
@@ -80,7 +83,7 @@ class MediaLifecycleTest extends CockroachIntegrationTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
-                .andExpect(jsonPath("$.uploadKey").value("upload_1"))
+                .andExpect(jsonPath("$.uploadId").value(POST_UPLOAD_ID.value().toString()))
                 .andExpect(jsonPath("$.upload.async").value(true))
                 .andReturn();
         var postReceiptId = JsonPath.read(
@@ -93,7 +96,7 @@ class MediaLifecycleTest extends CockroachIntegrationTest {
                                 {"text":"with media","attachmentReceiptIds":["%s"]}
                                 """.formatted(postReceiptId)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.attachments[0].uploadKey").value("upload_1"))
+                .andExpect(jsonPath("$.attachments[0].uploadId").value(POST_UPLOAD_ID.value().toString()))
                 .andExpect(jsonPath("$.attachments[0].displayFormat").value("IMAGE"))
                 .andExpect(jsonPath("$.attachments[0].original.asset.metadata.kind").value("IMAGE"))
                 .andReturn();
@@ -102,7 +105,7 @@ class MediaLifecycleTest extends CockroachIntegrationTest {
         mockMvc.perform(get("/api/posts/" + postId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.attachments[0].uploadKey").value("upload_1"));
+                .andExpect(jsonPath("$.attachments[0].uploadId").value(POST_UPLOAD_ID.value().toString()));
 
         mockMvc.perform(post("/api/posts")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
@@ -133,35 +136,33 @@ class MediaLifecycleTest extends CockroachIntegrationTest {
                                 """.formatted(profileReceiptId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("Renamed User"))
-                .andExpect(jsonPath("$.profilePicture.uploadKey").value("avatar_1"))
+                .andExpect(jsonPath("$.profilePicture.uploadId").value(AVATAR_UPLOAD_ID.value().toString()))
                 .andExpect(jsonPath("$.profileBanner").isEmpty());
 
         mockMvc.perform(get("/api/users/" + HANDLE)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("Renamed User"))
-                .andExpect(jsonPath("$.profilePicture.uploadKey").value("avatar_1"));
+                .andExpect(jsonPath("$.profilePicture.uploadId").value(AVATAR_UPLOAD_ID.value().toString()));
 
         verify(media, times(2)).createUploadPermission(any());
         verify(media, times(2)).readUploadManifest(any());
     }
 
-    private static MediaAdminClient.IssuedUploadPermission issued(String uploadKey) {
+    private static MediaAdminClient.IssuedUploadPermission issued(UploadId uploadId) {
         return new MediaAdminClient.IssuedUploadPermission(
-                UUID.randomUUID().toString(),
-                uploadKey,
-                "up1_secret",
+                uploadId,
+                "up3_secret",
                 Instant.parse("2026-12-10T12:15:00Z"),
                 1);
     }
 
-    private static UploadManifest manifest(String uploadKey, String permissionId) {
+    private static UploadManifest manifest(UploadId uploadId) {
         var asset = new ManifestAsset(
                 "1790000000123", AssetDeliveryProtocol.IMAGE, "image/webp", "webp",
                 new ImageMetadata(1200, 800), null);
         return new UploadManifest(
-                uploadKey,
-                permissionId,
+                uploadId,
                 UploadVisibility.PUBLIC,
                 new ManifestOriginal(
                         asset,

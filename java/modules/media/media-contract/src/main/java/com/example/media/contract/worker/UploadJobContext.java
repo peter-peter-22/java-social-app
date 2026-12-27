@@ -1,8 +1,7 @@
 package com.example.media.contract.worker;
 
 import com.example.media.contract.asset.AssetId;
-import com.example.media.contract.upload.UploadKey;
-import com.example.media.contract.upload.UploadPermissionId;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import org.jspecify.annotations.Nullable;
 
@@ -12,22 +11,26 @@ import java.util.Objects;
 /**
  * The plan of one upload execution, carried through the worker command and echoed in the result.
  *
- * <p>The original asset id is the execution identity: every start reserves a fresh original asset
- * before storing the source. The worker treats this context as opaque; the API uses it on
- * completion and failure to rebuild the transform plan without database attempt rows.</p>
+ * <p>The upload id is the one identity of the upload: the permission claims it, the job context
+ * carries it, and the finalize inserts the upload row under it. The original asset id is the
+ * execution identity: every start reserves a fresh original asset before storing the source. The
+ * original-file descriptor carries the facts needed to register the original asset at
+ * finalization. The worker treats this context as opaque; the API uses it on completion and
+ * failure to rebuild the transform plan without database attempt rows.</p>
  */
 public record UploadJobContext(
+        UploadId uploadId,
         AssetId originalAssetId,
-        UploadKey uploadKey,
+        OriginalFile originalFile,
         List<String> eagerTransformationNames,
         @Nullable String incomingTransformationName,
         UploadVisibility visibility,
-        @Nullable UploadPermissionId uploadPermissionId,
         boolean webhookEnabled
 ) {
     public UploadJobContext {
+        Objects.requireNonNull(uploadId, "uploadId");
         Objects.requireNonNull(originalAssetId, "originalAssetId");
-        Objects.requireNonNull(uploadKey, "uploadKey");
+        Objects.requireNonNull(originalFile, "originalFile");
         Objects.requireNonNull(eagerTransformationNames, "eagerTransformationNames");
         eagerTransformationNames = List.copyOf(eagerTransformationNames);
         Objects.requireNonNull(visibility, "visibility");
@@ -35,6 +38,6 @@ public record UploadJobContext(
 
     /** Whether this execution should report terminal outcomes to the configured webhook. */
     public boolean hasOutcomeWebhook() {
-        return webhookEnabled && uploadPermissionId != null;
+        return webhookEnabled;
     }
 }

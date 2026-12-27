@@ -8,32 +8,30 @@ import java.util.Objects;
 
 /**
  * The data needed to register the final upload of a job.
- * Registration is atomic and cannot overwrite: the first insert under an upload key wins, and a
- * competing insert fails with {@link UploadKeyTakenException}.
+ * Registration is atomic and cannot overwrite: the job's upload id is the primary key of the
+ * upload row, so the first insert wins and a competing insert fails with
+ * {@link UploadIdTakenException}.
  *
- * <p>The incoming transformation version is null when the uploaded original is the main asset.
- * The permission id records which issued permission produced the upload, when one was consumed.</p>
+ * <p>The incoming transformation version is null when the uploaded original is the main asset.</p>
  */
 public record NewUpload(
-        UploadKey key,
+        UploadId uploadId,
         AssetId assetId,
         UploadVisibility visibility,
-        @Nullable TransformationVersionId incomingTransformationVersionId,
-        @Nullable UploadPermissionId uploadPermissionId
+        @Nullable TransformationVersionId incomingTransformationVersionId
 ) {
     public NewUpload {
-        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(uploadId, "uploadId");
         Objects.requireNonNull(assetId, "assetId");
         Objects.requireNonNull(visibility, "visibility");
     }
 
     /** A final upload whose main asset is the untransformed original. */
     public NewUpload(
-            UploadKey key,
+            UploadId uploadId,
             AssetId assetId,
-            UploadVisibility visibility,
-            @Nullable UploadPermissionId uploadPermissionId
+            UploadVisibility visibility
     ) {
-        this(key, assetId, visibility, null, uploadPermissionId);
+        this(uploadId, assetId, visibility, null);
     }
 }

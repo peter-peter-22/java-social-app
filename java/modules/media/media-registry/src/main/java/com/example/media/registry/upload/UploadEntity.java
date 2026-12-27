@@ -4,7 +4,6 @@ import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.transformation.TransformationVersionId;
 import com.example.media.contract.upload.Upload;
 import com.example.media.contract.upload.UploadId;
-import com.example.media.contract.upload.UploadKey;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.media.registry.asset.AssetEntity;
 import com.example.media.registry.transformation.TransformationVersionEntity;
@@ -20,6 +19,9 @@ import java.util.UUID;
 
 /**
  * The {@code upload} table: the durable result of a successful upload.
+ *
+ * <p>The upload id is the primary key: it comes from the upload permission (or the upload start)
+ * and is assigned explicitly, never generated here.</p>
  */
 @Getter
 @Entity
@@ -27,10 +29,7 @@ import java.util.UUID;
 @Table(name = "upload")
 @SuperBuilder
 public final class UploadEntity {
-    @Column(nullable = false, length = 100)
-    private String uploadKey;
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "asset_id", nullable = false)
@@ -42,12 +41,6 @@ public final class UploadEntity {
     @CreationTimestamp
     private Instant createdAt;
     /**
-     * The permission that produced the upload, when one was consumed. Nullable for
-     * permission-less and pre-permission uploads.
-     */
-    @Column(name = "upload_permission_id")
-    private @Nullable UUID uploadPermissionId;
-    /**
      * The transformation that produced the main asset, when the upload requested an incoming
      * transformation. Nullable for an uploaded original and for pre-migration uploads.
      */
@@ -58,7 +51,6 @@ public final class UploadEntity {
     public Upload toModel() {
         return new Upload(
                 new UploadId(id),
-                new UploadKey(uploadKey),
                 new AssetId(asset.getId()),
                 visibility,
                 incomingTransformationVersion == null

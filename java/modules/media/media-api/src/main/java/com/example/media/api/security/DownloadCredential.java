@@ -5,7 +5,7 @@ package com.example.media.api.security;
  * {@code k} query parameters of the read URL. The version travels separately in the path because it
  * is also a cache key for public reads.
  *
- * <p>The signature covers the key id, the upload key, the version, and the expiry, so the token
+ * <p>The signature covers the key id, the upload id, the version, and the expiry, so the token
  * grants every variant and file of that upload version and nothing else. The claims are public and
  * unencrypted; the HMAC signature prevents tampering.</p>
  *

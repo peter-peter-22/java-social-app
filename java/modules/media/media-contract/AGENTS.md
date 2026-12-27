@@ -7,7 +7,7 @@ The Minio object-storage adapter implements the `ObjectStore` port behind an `im
 dependency, so its Minio argument types stay behind the port and never leak into application
 services.
 
-The domain types are immutable (records or Lombok `@Value`) and `@NullMarked`: upload, attempt,
+The domain types are immutable (records or Lombok `@Value`) and `@NullMarked`: upload,
 asset, variant, and transformation spec, plus the worker command and result. No JPA entities, Minio
 argument classes, or Spring repositories.
 

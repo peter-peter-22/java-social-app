@@ -8,6 +8,7 @@ import com.example.media.contract.manifest.ManifestVariant;
 import com.example.media.contract.manifest.UploadManifest;
 import com.example.media.contract.transformation.ImageEncoding;
 import com.example.media.contract.transformation.ImageTransformationSpec;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.json.JsonCompareMode;
@@ -35,6 +36,11 @@ class MediaAdminClientTest {
 
     private static final ImageTransformationSpec WEBP_50 =
             new ImageTransformationSpec(null, null, null, new ImageEncoding.Webp(50));
+
+    private static final UUID UPLOAD_UUID = UUID.fromString("6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11");
+    private static final UploadId UPLOAD_ID = new UploadId(UPLOAD_UUID);
+    private static final UploadId DOWNLOAD_UPLOAD_ID =
+            new UploadId(UUID.fromString("11111111-1111-1111-1111-111111111111"));
 
     private final RestClient.Builder restClientBuilder = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(restClientBuilder).build();
@@ -85,7 +91,6 @@ class MediaAdminClientTest {
                 .andExpect(header("X-Admin-Key", "test-key"))
                 .andExpect(content().json("""
                         {
-                          "uploadKey": "cover_123",
                           "extension": "jpg",
                           "contentType": "image/jpeg",
                           "maxBytes": 10485760,
@@ -99,22 +104,20 @@ class MediaAdminClientTest {
                         """, JsonCompareMode.STRICT))
                 .andRespond(withSuccess("""
                         {
-                          "permissionId": "6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
-                          "uploadKey": "cover_123",
-                          "permission": "up2_token",
+                          "uploadId": "6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
+                          "permission": "up3_token",
                           "expiresAt": "2026-11-25T12:10:00Z",
                           "maxUses": 1
                         }
                         """, MediaType.APPLICATION_JSON));
 
         var issued = client.createUploadPermission(new MediaAdminClient.NewUploadPermission(
-                "cover_123", "jpg", "image/jpeg", 10485760L, List.of("profile", "thumb"), "optimize",
+                "jpg", "image/jpeg", 10485760L, List.of("profile", "thumb"), "optimize",
                 UploadVisibility.PRIVATE, 600L, 1));
 
         var expected = new MediaAdminClient.IssuedUploadPermission(
-                "6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
-                "cover_123",
-                "up2_token",
+                UPLOAD_ID,
+                "up3_token",
                 Instant.parse("2026-11-25T12:10:00Z"),
                 1);
         assertThat(issued).usingRecursiveComparison().isEqualTo(expected);
@@ -123,13 +126,12 @@ class MediaAdminClientTest {
 
     @Test
     void readsAFinalizedUploadManifest() {
-        server.expect(requestTo("http://api.test/api/admin/upload/cover_123/manifest"))
+        server.expect(requestTo("http://api.test/api/admin/upload/6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11/manifest"))
                 .andExpect(method(HttpMethod.GET))
                 .andExpect(header("X-Admin-Key", "test-key"))
                 .andRespond(withSuccess("""
                         {
-                          "uploadKey":"cover_123",
-                          "uploadPermissionId":"6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
+                          "uploadId":"6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
                           "visibility":"PUBLIC",
                           "original":{
                             "asset":{
@@ -158,7 +160,7 @@ class MediaAdminClientTest {
                         }
                         """, MediaType.APPLICATION_JSON));
 
-        var manifest = client.readUploadManifest("cover_123");
+        var manifest = client.readUploadManifest(UPLOAD_ID);
 
         var originalAsset = new ManifestAsset(
                 "1790000000123",
@@ -175,8 +177,7 @@ class MediaAdminClientTest {
                 new ImageMetadata(320, 240),
                 null);
         var expected = new UploadManifest(
-                "cover_123",
-                "6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11",
+                UPLOAD_ID,
                 UploadVisibility.PUBLIC,
                 new ManifestOriginal(
                         originalAsset,
@@ -197,14 +198,13 @@ class MediaAdminClientTest {
                 .andExpect(header("X-Admin-Key", "test-key"))
                 .andExpect(content().json("""
                         {
-                          "uploadKey": "cover_123",
+                          "uploadId": "11111111-1111-1111-1111-111111111111",
                           "transformation": null,
                           "expiresInSeconds": 900
                         }
                         """, JsonCompareMode.STRICT))
                 .andRespond(withSuccess("""
                         {
-                          "uploadKey": "cover_123",
                           "uploadId": "11111111-1111-1111-1111-111111111111",
                           "version": "1790000000123",
                           "expiresAt": "2026-11-25T12:15:00Z",
@@ -215,11 +215,10 @@ class MediaAdminClientTest {
                         """, MediaType.APPLICATION_JSON));
 
         var issued = client.createDownloadPermission(
-                new MediaAdminClient.NewDownloadPermission("cover_123", null, 900L));
+                new MediaAdminClient.NewDownloadPermission(DOWNLOAD_UPLOAD_ID, null, 900L));
 
         var expected = new MediaAdminClient.IssuedDownloadPermission(
-                "cover_123",
-                UUID.fromString("11111111-1111-1111-1111-111111111111"),
+                DOWNLOAD_UPLOAD_ID,
                 "1790000000123",
                 Instant.parse("2026-11-25T12:15:00Z"),
                 1790000000L,
@@ -231,12 +230,12 @@ class MediaAdminClientTest {
 
     @Test
     void deletesAnUpload() {
-        server.expect(requestTo("http://api.test/api/admin/upload/cover_123"))
+        server.expect(requestTo("http://api.test/api/admin/upload/6c8c5f1e-5d0b-4f6a-9a3e-8b2f7d1a4c11"))
                 .andExpect(method(HttpMethod.DELETE))
                 .andExpect(header("X-Admin-Key", "test-key"))
                 .andRespond(withNoContent());
 
-        client.deleteUpload("cover_123");
+        client.deleteUpload(UPLOAD_ID);
 
         server.verify();
     }

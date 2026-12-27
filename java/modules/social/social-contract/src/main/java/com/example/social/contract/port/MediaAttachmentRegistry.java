@@ -2,7 +2,6 @@ package com.example.social.contract.port;
 
 import com.example.social.contract.media.MediaAttachment;
 import com.example.social.contract.media.ProfileMedia;
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadPurpose;
 import com.example.social.contract.post.PostId;
 import com.example.social.contract.user.UserId;
@@ -26,17 +25,17 @@ public interface MediaAttachmentRegistry {
      */
     void confirmAndCreate(UUID receiptId, MediaAttachment attachment, java.time.Instant confirmedAt);
 
-    Optional<MediaAttachment> findAttachment(UploadKey uploadKey);
+    Optional<MediaAttachment> findAttachment(UUID uploadId);
 
     /** The ordered attachments of a post. */
     List<MediaAttachment> findPostAttachments(PostId postId);
 
     /** Inserts the ordered post edges for already confirmed attachments. */
-    void attachToPost(PostId postId, List<UploadKey> uploadKeys);
+    void attachToPost(PostId postId, List<UUID> uploadIds);
 
     /** The current profile picture and banner of a user. */
     ProfileMedia findProfileMedia(UserId userId);
 
     /** Sets or clears the one profile slot selected by the purpose. */
-    void setProfileMedia(UserId userId, UploadPurpose purpose, @Nullable UploadKey attachment);
+    void setProfileMedia(UserId userId, UploadPurpose purpose, @Nullable UUID uploadId);
 }

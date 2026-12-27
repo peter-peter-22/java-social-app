@@ -7,7 +7,7 @@ import com.example.media.contract.manifest.ManifestAsset;
 import com.example.media.contract.manifest.ManifestOriginal;
 import com.example.media.contract.manifest.UploadManifest;
 import com.example.media.contract.port.UploadRegistry;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class ReadUploadManifestTest {
-    private static final UploadKey KEY = new UploadKey("cover");
+    private static final UploadId UPLOAD_ID = UploadId.generate();
 
     private final UploadRegistry registry = mock(UploadRegistry.class);
     private final ReadUploadManifest read = new ReadUploadManifest(registry);
@@ -28,8 +28,7 @@ class ReadUploadManifestTest {
     @Test
     void returnsTheFinalizedManifest() {
         var manifest = new UploadManifest(
-                KEY.value(),
-                "11111111-1111-1111-1111-111111111111",
+                UPLOAD_ID,
                 UploadVisibility.PUBLIC,
                 new ManifestOriginal(
                         new ManifestAsset(
@@ -42,15 +41,15 @@ class ReadUploadManifestTest {
                         null,
                         null),
                 List.of());
-        when(registry.findManifest(KEY)).thenReturn(Optional.of(manifest));
+        when(registry.findManifest(UPLOAD_ID)).thenReturn(Optional.of(manifest));
 
-        assertThat(read.read(KEY)).isSameAs(manifest);
+        assertThat(read.read(UPLOAD_ID)).isSameAs(manifest);
     }
 
     @Test
     void aMissingOrIncompleteUploadIsNotFound() {
-        when(registry.findManifest(KEY)).thenReturn(Optional.empty());
+        when(registry.findManifest(UPLOAD_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> read.read(KEY)).isInstanceOf(UploadNotFoundException.class);
+        assertThatThrownBy(() -> read.read(UPLOAD_ID)).isInstanceOf(UploadNotFoundException.class);
     }
 }

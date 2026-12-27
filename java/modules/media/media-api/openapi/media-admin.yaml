@@ -29,10 +29,10 @@ paths:
       tags:
       - admin-upload-permission
       summary: Issue an upload permission
-      description: "Mints one stateless HMAC-signed up2_ bearer token carrying the\
-        \ constraints, expiry, permission id, and use budget; no database row is stored,\
-        \ so the caller must keep the returned token and permission id. The answer\
-        \ is Cache-Control: no-store; never log the token."
+      description: "Mints one stateless Ed25519-signed up3_ bearer token carrying\
+        \ the upload id, constraints, expiry, visibility, and use budget; no database\
+        \ row is stored, so the caller must keep the returned token and upload id.\
+        \ The answer is Cache-Control: no-store; never log the token."
       operationId: issue
       requestBody:
         content:
@@ -42,7 +42,7 @@ paths:
         required: true
       responses:
         "200":
-          description: The issued permission with its raw token.
+          description: The issued permission with its upload id and raw token.
           content:
             '*/*':
               schema:
@@ -126,7 +126,7 @@ paths:
           description: Unexpected failure.
       security:
       - adminKey: []
-  /api/admin/upload/{uploadKey}/manifest:
+  /api/admin/upload/{uploadId}/manifest:
     get:
       tags:
       - admin-upload-manifest
@@ -135,11 +135,12 @@ paths:
         \ pending, or incomplete upload is 404; a partial manifest is never returned."
       operationId: manifest
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
         required: true
         schema:
           type: string
+          format: uuid
       responses:
         "200":
           description: The finalized upload manifest.
@@ -148,7 +149,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/UploadManifest"
         "404":
-          description: No finalized ready upload with this key.
+          description: No finalized ready upload with this id.
           content:
             application/json:
               schema:
@@ -162,20 +163,21 @@ paths:
           description: Unexpected failure.
       security:
       - adminKey: []
-  /api/admin/upload/status/{uploadKey}:
+  /api/admin/upload/status/{uploadId}:
     get:
       tags:
       - admin-upload-status
       summary: Read an upload status
       description: Returns SUCCESS and the original file version when the upload is
-        finalized; a key without a finalized upload is 404.
+        finalized; an upload id without a finalized upload is 404.
       operationId: status
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
         required: true
         schema:
           type: string
+          format: uuid
       responses:
         "200":
           description: The finalized upload status; version only on SUCCESS.
@@ -184,7 +186,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/UploadStatusResponse"
         "404":
-          description: No finalized upload for the key.
+          description: No finalized upload for the id.
           content:
             '*/*':
               schema:
@@ -196,21 +198,22 @@ paths:
             \ up, or another attempt)."
         "500":
           description: Unexpected failure.
-  /api/admin/upload/{uploadKey}:
+  /api/admin/upload/{uploadId}:
     delete:
       tags:
       - admin-upload
       summary: Delete a finalized upload
       description: Deletes the variant rows and the upload row; assets move to DELETED
         and their objects are removed by the cleanup. A successful answer means the
-        upload is no longer readable; the key can be re-uploaded.
+        upload is no longer readable.
       operationId: delete
       parameters:
-      - name: uploadKey
+      - name: uploadId
         in: path
         required: true
         schema:
           type: string
+          format: uuid
       responses:
         "204":
           description: Deleted; objects follow via cleanup.
@@ -230,8 +233,6 @@ components:
     AdminUploadPermissionRequest:
       type: object
       properties:
-        uploadKey:
-          type: string
         extension:
           type: string
         contentType:
@@ -261,10 +262,9 @@ components:
     AdminUploadPermissionResponse:
       type: object
       properties:
-        permissionId:
+        uploadId:
           type: string
-        uploadKey:
-          type: string
+          format: uuid
         permission:
           type: string
         expiresAt:
@@ -470,8 +470,9 @@ components:
     AdminDownloadPermissionRequest:
       type: object
       properties:
-        uploadKey:
+        uploadId:
           type: string
+          format: uuid
         transformation:
           type: string
         expiresInSeconds:
@@ -480,8 +481,6 @@ components:
     AdminDownloadPermissionResponse:
       type: object
       properties:
-        uploadKey:
-          type: string
         uploadId:
           type: string
           format: uuid
@@ -547,10 +546,9 @@ components:
     UploadManifest:
       type: object
       properties:
-        uploadKey:
+        uploadId:
           type: string
-        uploadPermissionId:
-          type: string
+          format: uuid
         visibility:
           type: string
           enum:
@@ -577,8 +575,9 @@ components:
     UploadStatusResponse:
       type: object
       properties:
-        uploadKey:
+        uploadId:
           type: string
+          format: uuid
         status:
           type: string
           enum:

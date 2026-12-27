@@ -37,11 +37,11 @@ public final class SocialClient {
             boolean async) {
     }
 
-    /** The one-time media permission and its social receipt. */
+    /** The one-time media permission, its upload id, and its social receipt. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record IssuedUploadPermission(
             String receiptId,
-            String uploadKey,
+            String uploadId,
             String permission,
             String expiresAt,
             UploadRequirements upload) {
@@ -51,7 +51,7 @@ public final class SocialClient {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record UploadReceiptStatusResponse(
             String receiptId,
-            String uploadKey,
+            String uploadId,
             String status,
             String expiresAt) {
     }
@@ -59,7 +59,7 @@ public final class SocialClient {
     /** The reusable display view of one attached upload. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record MediaAttachmentResponse(
-            String uploadKey,
+            String uploadId,
             String displayFormat,
             OriginalMediaResponse original,
             List<MediaVariantResponse> variants) {

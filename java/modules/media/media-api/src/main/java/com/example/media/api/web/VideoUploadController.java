@@ -73,7 +73,6 @@ public class VideoUploadController {
         var result = startVideoUpload.start(
                 new com.example.media.api.upload.StartMediaUpload.Request(
                         body.permission(),
-                        body.uploadKey(),
                         body.extension(),
                         body.desiredContentType(),
                         body.desiredBytes() == null ? null : body.desiredBytes().longValue(),
@@ -87,11 +86,11 @@ public class VideoUploadController {
             var version = assetStore.findAsset(result.upload().assetId())
                     .map(com.example.media.contract.asset.Asset::version)
                     .orElseThrow(() -> new IllegalStateException(
-                            "the asset of upload " + result.key().value() + " is missing"));
+                            "the asset of upload " + result.uploadId().value() + " is missing"));
             return ResponseEntity.ok(
-                    new UploadResponse(result.key().value(), result.upload().createdAt(), false, version));
+                    new UploadResponse(result.uploadId(), result.upload().createdAt(), false, version));
         }
         return ResponseEntity.accepted()
-                .body(new UploadResponse(result.key().value(), result.acceptedAt(), true, null));
+                .body(new UploadResponse(result.uploadId(), result.acceptedAt(), true, null));
     }
 }

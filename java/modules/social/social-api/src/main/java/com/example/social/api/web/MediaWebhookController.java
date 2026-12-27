@@ -40,9 +40,7 @@ public class MediaWebhookController {
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("the webhook payload is invalid", e);
         }
-        if (outcome.uploadKey() == null || outcome.uploadKey().isBlank()
-                || outcome.permissionId() == null || outcome.permissionId().isBlank()
-                || outcome.outcome() == null)
+        if (outcome.uploadId() == null || outcome.outcome() == null)
             throw new IllegalArgumentException("the webhook payload is incomplete");
         outcomes.apply(outcome);
         return ResponseEntity.status(HttpStatus.NO_CONTENT).build();

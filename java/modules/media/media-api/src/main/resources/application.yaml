@@ -45,17 +45,21 @@ media:
   admin-key: ${MEDIA_ADMIN_KEY:dev-admin-key}
   # Upload permission issuance (POST /api/admin/upload-permission) and enforcement on the upload
   # endpoint. `required: true` rejects an upload without a permission (403); a requested TTL or use
-  # budget above the maximum is clamped, and an omitted value takes the default.
+  # budget above the maximum is clamped, and an omitted value takes the default. The tokens are
+  # Ed25519-signed: the issuer holds the 32-byte seed (private-key) and every verifier holds the
+  # public keys (public-key of key-id, plus the optional previous pair of a rotation). The keys
+  # are raw RFC 8032 keys, base64; the defaults serve local development only.
   upload-permission:
     required: true
     default-ttl: 10m
     max-ttl: 1h
     default-max-uses: 1
     max-uses: 3
-    secret: ${MEDIA_UPLOAD_PERMISSION_SECRET:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
     key-id: ${MEDIA_UPLOAD_PERMISSION_KEY_ID:k1}
+    private-key: ${MEDIA_UPLOAD_PERMISSION_PRIVATE_KEY:01UcsDOI9RSDmoNdiK4W2+EFvzmDXAcc6wuqZO8OXVA=}
+    public-key: ${MEDIA_UPLOAD_PERMISSION_PUBLIC_KEY:99YXkxjmOR72pqxM1vwSY4HBqN37xgISPNbVIOewCAw=}
     previous-key-id: ${MEDIA_UPLOAD_PERMISSION_PREVIOUS_KEY_ID:}
-    previous-secret: ${MEDIA_UPLOAD_PERMISSION_PREVIOUS_SECRET:}
+    previous-public-key: ${MEDIA_UPLOAD_PERMISSION_PREVIOUS_PUBLIC_KEY:}
     clock-skew: ${MEDIA_UPLOAD_PERMISSION_CLOCK_SKEW:5s}
   # The optional social outcome webhook; a blank URL disables delivery.
   social-webhook:

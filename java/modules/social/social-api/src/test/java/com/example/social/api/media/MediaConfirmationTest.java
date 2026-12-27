@@ -7,9 +7,9 @@ import com.example.media.contract.asset.VideoMetadata;
 import com.example.media.contract.manifest.ManifestAsset;
 import com.example.media.contract.manifest.ManifestOriginal;
 import com.example.media.contract.manifest.UploadManifest;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.social.contract.media.DisplayFormat;
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadPurpose;
 import com.example.social.contract.media.UploadReceipt;
 import com.example.social.contract.media.UploadReceiptStatus;
@@ -34,9 +34,8 @@ import static org.mockito.Mockito.when;
 class MediaConfirmationTest {
     private static final UUID USER_ID = UUID.randomUUID();
     private static final UUID RECEIPT_ID = UUID.randomUUID();
-    private static final UUID PERMISSION_ID = UUID.randomUUID();
+    private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
-    private static final UploadKey KEY = new UploadKey("upload_1");
 
     private final UploadReceiptRegistry receipts = mock(UploadReceiptRegistry.class);
     private final MediaAttachmentRegistry attachments = mock(MediaAttachmentRegistry.class);
@@ -47,7 +46,7 @@ class MediaConfirmationTest {
     @Test
     void mapsAnImageManifestToTheSameDisplayDtoUsedEverywhere() {
         givenReceipt(UploadPurpose.POST_IMAGE, "image/jpeg");
-        when(media.readUploadManifest(KEY.value())).thenReturn(manifest(
+        when(media.readUploadManifest(UPLOAD_ID)).thenReturn(manifest(UPLOAD_ID,
                 new ManifestAsset(
                         "1790000000123", AssetDeliveryProtocol.IMAGE, "image/webp", "webp",
                         new ImageMetadata(1200, 800), null)));
@@ -56,7 +55,7 @@ class MediaConfirmationTest {
                 new UserId(USER_ID), List.of(RECEIPT_ID), Set.of(UploadPurpose.POST_IMAGE));
 
         assertThat(prepared).singleElement().satisfies(item -> {
-            assertThat(item.attachment().uploadKey()).isEqualTo(KEY);
+            assertThat(item.attachment().uploadId()).isEqualTo(UPLOAD_ID.value());
             assertThat(item.attachment().displayFormat()).isEqualTo(DisplayFormat.IMAGE);
             assertThat(item.attachment().original().metadata()).isInstanceOf(
                     com.example.social.contract.media.ImageMetadata.class);
@@ -68,7 +67,7 @@ class MediaConfirmationTest {
     @Test
     void anOriginalGifUploadKeepsVideoDeliveryButGetsGifPresentation() {
         givenReceipt(UploadPurpose.POST_VIDEO, "image/gif");
-        when(media.readUploadManifest(KEY.value())).thenReturn(manifest(
+        when(media.readUploadManifest(UPLOAD_ID)).thenReturn(manifest(UPLOAD_ID,
                 new ManifestAsset(
                         "1790000000123", AssetDeliveryProtocol.VIDEO, "video/mp4", "mp4",
                         null, new VideoMetadata(640, 360, 4200))));
@@ -91,14 +90,12 @@ class MediaConfirmationTest {
     }
 
     @Test
-    void rejectsAManifestFromAnotherPermission() {
+    void rejectsAManifestForAnotherUpload() {
         givenReceipt(UploadPurpose.POST_IMAGE, "image/jpeg");
-        var manifest = manifest(new ManifestAsset(
-                "1", AssetDeliveryProtocol.IMAGE, "image/webp", "webp",
-                new ImageMetadata(10, 10), null));
-        when(media.readUploadManifest(KEY.value())).thenReturn(new UploadManifest(
-                manifest.uploadKey(), UUID.randomUUID().toString(), manifest.visibility(),
-                manifest.original(), manifest.variants()));
+        when(media.readUploadManifest(UPLOAD_ID)).thenReturn(manifest(UploadId.generate(),
+                new ManifestAsset(
+                        "1", AssetDeliveryProtocol.IMAGE, "image/webp", "webp",
+                        new ImageMetadata(10, 10), null)));
 
         assertThatThrownBy(() -> confirmation.prepare(
                 new UserId(USER_ID), List.of(RECEIPT_ID), Set.of(UploadPurpose.POST_IMAGE)))
@@ -110,8 +107,7 @@ class MediaConfirmationTest {
                 RECEIPT_ID,
                 new UserId(USER_ID),
                 purpose,
-                PERMISSION_ID,
-                KEY,
+                UPLOAD_ID.value(),
                 contentType,
                 "jpg",
                 UploadReceiptStatus.ISSUED,
@@ -120,10 +116,9 @@ class MediaConfirmationTest {
                 null)));
     }
 
-    private static UploadManifest manifest(ManifestAsset asset) {
+    private static UploadManifest manifest(UploadId uploadId, ManifestAsset asset) {
         return new UploadManifest(
-                KEY.value(),
-                PERMISSION_ID.toString(),
+                uploadId,
                 UploadVisibility.PUBLIC,
                 new ManifestOriginal(
                         asset,

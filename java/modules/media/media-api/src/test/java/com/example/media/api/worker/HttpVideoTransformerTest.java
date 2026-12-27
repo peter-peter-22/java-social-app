@@ -1,5 +1,6 @@
 package com.example.media.api.worker;
 
+import com.example.media.contract.asset.AssetDeliveryProtocol;
 import com.example.media.contract.asset.AssetId;
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.VideoMetadata;
@@ -9,8 +10,9 @@ import com.example.media.contract.transformation.VideoTransformationSpec;
 import com.example.media.contract.worker.CompletedVideoOutput;
 import com.example.media.contract.worker.FailureClassifier;
 import com.example.media.contract.worker.PlannedVideoOutput;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
+import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.contract.worker.VideoTransformCommand;
 import com.example.media.contract.worker.VideoTransformResult;
@@ -53,7 +55,9 @@ class HttpVideoTransformerTest {
     private final HttpVideoTransformer adapter =
             new HttpVideoTransformer(restClientBuilder.build(), retryTemplate);
 
-    private static final UploadJobContext JOB = new UploadJobContext(AssetId.generate(), new UploadKey("cover"), List.of(), null, UploadVisibility.PUBLIC, null, false);
+    private static final UploadJobContext JOB = new UploadJobContext(UploadId.generate(), AssetId.generate(),
+            new OriginalFile(AssetDeliveryProtocol.VIDEO, "image/jpeg", "jpg", "original.jpg", 42),
+            List.of(), null, UploadVisibility.PUBLIC, false);
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
     private static final AssetId OUTPUT_ID = AssetId.generate();
     private static final VideoTransformCommand COMMAND = new VideoTransformCommand(

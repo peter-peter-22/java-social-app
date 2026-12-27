@@ -66,7 +66,7 @@ public class UploadPermissionController {
                 .cacheControl(CacheControl.noStore())
                 .body(new IssuedUploadPermissionResponse(
                         issued.receiptId(),
-                        issued.uploadKey(),
+                        issued.uploadId().value(),
                         issued.permission(),
                         issued.expiresAt(),
                         UploadRequirementsResponse.of(issued.policy(), issued.extension(), issued.contentType())));
@@ -91,7 +91,7 @@ public class UploadPermissionController {
                 .orElseThrow(() -> new MediaReceiptNotFoundException("unknown upload receipt: " + receiptId));
         return ResponseEntity.ok()
                 .body(new UploadReceiptStatusResponse(
-                        receipt.id(), receipt.uploadKey().value(), receipt.status(), receipt.expiresAt()));
+                        receipt.id(), receipt.uploadId(), receipt.status(), receipt.expiresAt()));
     }
 
     public record UploadPermissionRequest(
@@ -103,7 +103,7 @@ public class UploadPermissionController {
 
     public record IssuedUploadPermissionResponse(
             UUID receiptId,
-            String uploadKey,
+            UUID uploadId,
             String permission,
             Instant expiresAt,
             UploadRequirementsResponse upload

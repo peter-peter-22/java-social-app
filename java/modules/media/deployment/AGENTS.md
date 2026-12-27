@@ -24,15 +24,15 @@ Starting the media API in addition makes the whole network work together, making
 Reads carry the download credential in the `e`, `s`, `k` query parameters; there is no header
 authentication. A private read is 403 without a valid token for the file being read.
 
-- The signature is base64url HMAC-SHA256 (no padding) over `"m1\nread\n" + keyId + "\n" +
-  uploadId + "\n" + uploadKey + "\n" + version + "\n" + expires`, where `uploadId` is the
-  finalized upload row and `version` is the file asset's `createdAt.toEpochMilli()` as a decimal
-  string. One URL of one file version is immutable; one token opens every object of one file asset
+- The signature is base64url HMAC-SHA256 (no padding) over `"m2\nread\n" + keyId + "\n" +
+  uploadId + "\n" + version + "\n" + expires`, where `uploadId` is the finalized upload row
+  (its primary key, the upload's one identity) and `version` is the file asset's
+  `createdAt.toEpochMilli()` as a decimal string. One URL of one file version is immutable; one token opens every object of one file asset
   (an HLS variant needs this), while the original and each variant have different assets and need
   their own tokens (`POST /api/admin/download-permission` with an optional `transformation`).
-- Deleting the upload row and re-uploading the same key creates a new upload id, so an old token no
-  longer verifies even when the new file version collides (same-millis recreate). There is
-  intentionally no revocation: a token stays valid until it expires; keep the TTL short.
+- Deleting the upload row invalidates its tokens: the row (and the read) is gone and the upload
+  id is never reused. There is intentionally no revocation: a token stays valid until it expires;
+  keep the TTL short.
 - Key rotation is an overlap: the API signs with its current key, and
   `MEDIA_DOWNLOAD_TOKEN_PREVIOUS_KEY_ID`/`_SECRET` still verify tokens minted before the switch. Set
   both or neither; an unknown `k` is rejected. Rotate by moving the current pair to previous, setting
@@ -44,9 +44,13 @@ authentication. A private read is 403 without a valid token for the file being r
 - Secrets: `MEDIA_DOWNLOAD_TOKEN_SECRET` (base64; its decoded bytes must be at least 32 and are the
   HMAC key), `MEDIA_DOWNLOAD_TOKEN_KEY_ID`, and the optional previous pair are the values the API
   signs with. `MEDIA_DOWNLOAD_TOKEN_CLOCK_SKEW_SECONDS` is the API's `media.download-token.clock-skew`
-  expressed in seconds. Upload permission tokens and the optional social outcome webhook use
-  `MEDIA_UPLOAD_PERMISSION_SECRET`/`_KEY_ID`/`_PREVIOUS_*`/`_CLOCK_SKEW` and
-  `MEDIA_SOCIAL_WEBHOOK_URL`/`_SECRET`/`_KEY_ID`/`_PREVIOUS_*`; workers receive `MEDIA_ADMIN_KEY`
+  expressed in seconds. The upload permission tokens are Ed25519-signed (`up3_`): the issuer holds
+  `MEDIA_UPLOAD_PERMISSION_PRIVATE_KEY` (base64, the 32-byte seed) with `MEDIA_UPLOAD_PERMISSION_KEY_ID`,
+  and every verifier holds `MEDIA_UPLOAD_PERMISSION_PUBLIC_KEY` (base64, the 32-byte compressed
+  point) plus the optional previous rotation pair `MEDIA_UPLOAD_PERMISSION_PREVIOUS_KEY_ID`/
+  `_PREVIOUS_PUBLIC_KEY`; `MEDIA_UPLOAD_PERMISSION_CLOCK_SKEW` is the tolerated clock difference and
+  a blank private key turns issuance off (verifier-only deployment). The optional social outcome
+  webhook uses `MEDIA_SOCIAL_WEBHOOK_URL`/`_SECRET`/`_KEY_ID`/`_PREVIOUS_*`; workers receive `MEDIA_ADMIN_KEY`
   for the completion callback, and the social API allowlists/verifies the webhook with
   `SOCIAL_MEDIA_WEBHOOK_ALLOWED_CALLERS` and `SOCIAL_MEDIA_WEBHOOK_SECRET`/`_KEY_ID`. The defaults
   serve local development; production must inject them through the environment.

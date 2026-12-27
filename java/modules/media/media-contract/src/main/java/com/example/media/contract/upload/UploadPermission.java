@@ -9,14 +9,13 @@ import java.util.Objects;
 /**
  * A verified upload permission: the signed claims of one upload token.
  *
- * <p>The claims are authoritative for the upload that consumes the permission. The permission id
- * identifies the issued credential; it is used as the regional usage-counter key and as the
- * provenance value recorded on receipts, manifests, and outcome webhooks. The use budget is
- * enforced outside this model by the regional memory store.</p>
+ * <p>The claims are authoritative for the upload that consumes the permission. The upload id is
+ * both the identity of the upload the permission authorizes and the key of the regional
+ * usage-counter entry. The use budget is enforced outside this model by the regional memory
+ * store.</p>
  */
 public record UploadPermission(
-        UploadPermissionId id,
-        UploadKey uploadKey,
+        UploadId uploadId,
         String extension,
         @Nullable String contentType,
         @Nullable Long maxBytes,
@@ -28,8 +27,7 @@ public record UploadPermission(
         boolean webhookEnabled
 ) {
     public UploadPermission {
-        Objects.requireNonNull(id, "id");
-        Objects.requireNonNull(uploadKey, "uploadKey");
+        Objects.requireNonNull(uploadId, "uploadId");
         Objects.requireNonNull(extension, "extension");
         if (extension.isBlank())
             throw new IllegalArgumentException("the extension must not be blank");

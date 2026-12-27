@@ -2,7 +2,6 @@ package com.example.social.registry;
 
 import com.example.social.contract.media.MediaAttachment;
 import com.example.social.contract.media.ProfileMedia;
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadPurpose;
 import com.example.social.contract.media.UploadReceiptNotUsableException;
 import com.example.social.contract.media.UploadReceiptStatus;
@@ -47,32 +46,31 @@ public class JpaMediaAttachmentRegistry implements MediaAttachmentRegistry {
                     "the upload receipt is missing or already confirmed: " + receiptId);
         attachments.saveAndFlush(MediaAttachmentEntity.from(attachment, receiptId));
         variants.saveAllAndFlush(attachment.variants().stream()
-                .map(variant -> MediaAttachmentVariantEntity.from(attachment.uploadKey().value(), variant))
+                .map(variant -> MediaAttachmentVariantEntity.from(attachment.uploadId(), variant))
                 .toList());
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<MediaAttachment> findAttachment(UploadKey uploadKey) {
-        return attachments.findById(uploadKey.value()).map(this::toModel);
+    public Optional<MediaAttachment> findAttachment(UUID uploadId) {
+        return attachments.findById(uploadId).map(this::toModel);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<MediaAttachment> findPostAttachments(PostId postId) {
         return postAttachments.findAllByPostId(postId.value()).stream()
-                .map(edge -> attachments.findById(edge.getUploadKey()).orElseThrow())
+                .map(edge -> attachments.findById(edge.getUploadId()).orElseThrow())
                 .map(this::toModel)
                 .toList();
     }
 
     @Override
     @Transactional
-    public void attachToPost(PostId postId, List<UploadKey> uploadKeys) {
-        for (var position = 0; position < uploadKeys.size(); position++) {
-            var uploadKey = uploadKeys.get(position);
+    public void attachToPost(PostId postId, List<UUID> uploadIds) {
+        for (var position = 0; position < uploadIds.size(); position++) {
             postAttachments.saveAndFlush(
-                    PostAttachmentEntity.from(postId.value(), position, uploadKey.value()));
+                    PostAttachmentEntity.from(postId.value(), position, uploadIds.get(position)));
         }
     }
 
@@ -83,30 +81,28 @@ public class JpaMediaAttachmentRegistry implements MediaAttachmentRegistry {
         if (profile == null)
             return new ProfileMedia(null, null);
         return new ProfileMedia(
-                attachmentOrNull(profile.getProfilePictureUploadKey()),
-                attachmentOrNull(profile.getProfileBannerUploadKey()));
+                attachmentOrNull(profile.getProfilePictureUploadId()),
+                attachmentOrNull(profile.getProfileBannerUploadId()));
     }
 
     @Override
     @Transactional
-    public void setProfileMedia(UserId userId, UploadPurpose purpose, @Nullable UploadKey attachment) {
+    public void setProfileMedia(UserId userId, UploadPurpose purpose, @Nullable UUID uploadId) {
         var profile = profiles.findById(userId.value())
                 .orElseThrow(() -> new IllegalStateException("user profile is missing: " + userId.value()));
         switch (purpose) {
-            case PROFILE_PICTURE -> profile.setProfilePictureUploadKey(
-                    attachment == null ? null : attachment.value());
-            case PROFILE_BANNER -> profile.setProfileBannerUploadKey(
-                    attachment == null ? null : attachment.value());
+            case PROFILE_PICTURE -> profile.setProfilePictureUploadId(uploadId);
+            case PROFILE_BANNER -> profile.setProfileBannerUploadId(uploadId);
             default -> throw new IllegalArgumentException("not profile media: " + purpose);
         }
         profiles.saveAndFlush(profile);
     }
 
-    private @Nullable MediaAttachment attachmentOrNull(@Nullable String uploadKey) {
-        return uploadKey == null ? null : attachments.findById(uploadKey).map(this::toModel).orElseThrow();
+    private @Nullable MediaAttachment attachmentOrNull(@Nullable UUID uploadId) {
+        return uploadId == null ? null : attachments.findById(uploadId).map(this::toModel).orElseThrow();
     }
 
     private MediaAttachment toModel(MediaAttachmentEntity attachment) {
-        return attachment.toModel(variants.findAllByUploadKey(attachment.getUploadKey()));
+        return attachment.toModel(variants.findAllByUploadId(attachment.getUploadId()));
     }
 }

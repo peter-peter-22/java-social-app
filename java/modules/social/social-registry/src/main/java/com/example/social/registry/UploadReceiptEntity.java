@@ -1,6 +1,5 @@
 package com.example.social.registry;
 
-import com.example.social.contract.media.UploadKey;
 import com.example.social.contract.media.UploadPurpose;
 import com.example.social.contract.media.UploadReceipt;
 import com.example.social.contract.media.UploadReceiptStatus;
@@ -33,10 +32,8 @@ public class UploadReceiptEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private UploadPurpose purpose;
-    @Column(name = "media_permission_id", nullable = false, unique = true)
-    private UUID mediaPermissionId;
-    @Column(name = "upload_key", nullable = false, unique = true, length = 100)
-    private String uploadKey;
+    @Column(name = "upload_id", nullable = false, unique = true)
+    private UUID uploadId;
     @Column(name = "source_content_type", nullable = false, length = 127)
     private String sourceContentType;
     @Column(name = "source_extension", nullable = false, length = 20)
@@ -56,8 +53,7 @@ public class UploadReceiptEntity {
                 .id(receipt.id())
                 .ownerId(receipt.ownerId().value())
                 .purpose(receipt.purpose())
-                .mediaPermissionId(receipt.mediaPermissionId())
-                .uploadKey(receipt.uploadKey().value())
+                .uploadId(receipt.uploadId())
                 .sourceContentType(receipt.sourceContentType())
                 .sourceExtension(receipt.sourceExtension())
                 .status(receipt.status())
@@ -72,8 +68,7 @@ public class UploadReceiptEntity {
                 id,
                 new UserId(ownerId),
                 purpose,
-                mediaPermissionId,
-                new UploadKey(uploadKey),
+                uploadId,
                 sourceContentType,
                 sourceExtension,
                 status,

@@ -1,6 +1,6 @@
 package com.example.media.contract.upload;
 
-/** The status of an upload key as exposed by the administrative status read. */
+/** The status of an upload id as exposed by the administrative status read. */
 public enum UploadStatus {
     /** An upload has not finalized under the key yet. */
     PENDING,

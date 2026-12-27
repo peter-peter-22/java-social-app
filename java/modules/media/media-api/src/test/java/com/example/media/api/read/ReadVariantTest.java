@@ -15,7 +15,6 @@ import com.example.media.contract.transformation.NamedTransformationId;
 import com.example.media.contract.transformation.TransformationVersionId;
 import com.example.media.contract.upload.Upload;
 import com.example.media.contract.upload.UploadId;
-import com.example.media.contract.upload.UploadKey;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.media.contract.variant.Variant;
 import com.example.media.contract.variant.VariantId;
@@ -47,20 +46,20 @@ class ReadVariantTest {
     private final ReadVariant useCase =
             new ReadVariant(uploadRegistry, assetStore, objectStore, downloadTokenService);
 
-    private static final UploadKey KEY = new UploadKey("cover");
+    private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final AssetId ASSET_ID = AssetId.generate();
 
     private final Asset asset = new Asset(ASSET_ID, new AssetPlacement("eu-west", "uploads"),
             AssetStatus.READY, AssetDeliveryProtocol.IMAGE, "image/webp", "profile.webp", "webp",
             false, 3, List.of("profile.webp"), null, null, Instant.now());
 
-    private final Upload upload = new Upload(new UploadId(UUID.randomUUID()), KEY, ASSET_ID,
+    private final Upload upload = new Upload(UPLOAD_ID, ASSET_ID,
             UploadVisibility.PUBLIC, Instant.now());
 
     @Test
     void deliversTheNamedVariant() {
-        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
-        when(uploadRegistry.findVariant(KEY, "profile")).thenReturn(Optional.of(new Variant(
+        when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
+        when(uploadRegistry.findVariant(UPLOAD_ID, "profile")).thenReturn(Optional.of(new Variant(
                 new VariantId(new UploadId(UUID.randomUUID()), new NamedTransformationId(UUID.randomUUID())),
                 new TransformationVersionId(UUID.randomUUID()),
                 ASSET_ID,
@@ -69,7 +68,7 @@ class ReadVariantTest {
         var content = new ByteArrayInputStream(new byte[3]);
         when(objectStore.get(any())).thenReturn(content);
 
-        var file = useCase.read(KEY, "profile", null, null);
+        var file = useCase.read(UPLOAD_ID, "profile", null, null);
 
         assertThat(file.contentType()).isEqualTo("image/webp");
         assertThat(file.fileName()).isEqualTo("profile.webp");
@@ -93,8 +92,8 @@ class ReadVariantTest {
                 List.of("master.m3u8", "var-1080p/index.m3u8", "var-1080p/segment-0.m4s",
                         "var-1080p/init_0.mp4", "var-1080p/unknown.bin"),
                 null, null, Instant.now());
-        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
-        when(uploadRegistry.findVariant(KEY, "hls")).thenReturn(Optional.of(new Variant(
+        when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
+        when(uploadRegistry.findVariant(UPLOAD_ID, "hls")).thenReturn(Optional.of(new Variant(
                 new VariantId(new UploadId(UUID.randomUUID()), new NamedTransformationId(UUID.randomUUID())),
                 new TransformationVersionId(UUID.randomUUID()),
                 ASSET_ID,
@@ -103,7 +102,7 @@ class ReadVariantTest {
         var content = new ByteArrayInputStream(new byte[3]);
         when(objectStore.get(any())).thenReturn(content);
 
-        var file = useCase.readFile(KEY, "hls", null, path, null);
+        var file = useCase.readFile(UPLOAD_ID, "hls", null, path, null);
 
         assertThat(file.contentType()).isEqualTo(contentType);
         assertThat(file.fileName()).isEqualTo(fileName);
@@ -114,42 +113,42 @@ class ReadVariantTest {
 
     @Test
     void anObjectThatTheVariantDidNotRegisterIsNotFound() {
-        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
-        when(uploadRegistry.findVariant(KEY, "profile")).thenReturn(Optional.of(new Variant(
+        when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
+        when(uploadRegistry.findVariant(UPLOAD_ID, "profile")).thenReturn(Optional.of(new Variant(
                 new VariantId(new UploadId(UUID.randomUUID()), new NamedTransformationId(UUID.randomUUID())),
                 new TransformationVersionId(UUID.randomUUID()),
                 ASSET_ID,
                 Instant.now())));
         when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
 
-        assertThatThrownBy(() -> useCase.readFile(KEY, "profile", null, "missing.webp", null))
+        assertThatThrownBy(() -> useCase.readFile(UPLOAD_ID, "profile", null, "missing.webp", null))
                 .isInstanceOf(VariantNotFoundException.class);
         verifyNoInteractions(objectStore);
     }
 
     @Test
     void missingVariantIsNotFound() {
-        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(upload));
-        when(uploadRegistry.findVariant(KEY, "profile1")).thenReturn(Optional.empty());
+        when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(upload));
+        when(uploadRegistry.findVariant(UPLOAD_ID, "profile1")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> useCase.read(KEY, "profile1", null, null))
+        assertThatThrownBy(() -> useCase.read(UPLOAD_ID, "profile1", null, null))
                 .isInstanceOf(VariantNotFoundException.class);
     }
 
     @Test
     void aDeniedReadPropagates() {
-        when(uploadRegistry.findUpload(KEY)).thenReturn(Optional.of(
-                new Upload(upload.id(), KEY, ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
-        when(uploadRegistry.findVariant(KEY, "profile")).thenReturn(Optional.of(new Variant(
+        when(uploadRegistry.findUpload(UPLOAD_ID)).thenReturn(Optional.of(
+                new Upload(upload.id(), ASSET_ID, UploadVisibility.PRIVATE, upload.createdAt())));
+        when(uploadRegistry.findVariant(UPLOAD_ID, "profile")).thenReturn(Optional.of(new Variant(
                 new VariantId(upload.id(), new NamedTransformationId(UUID.randomUUID())),
                 new TransformationVersionId(UUID.randomUUID()),
                 ASSET_ID,
                 Instant.now())));
         when(assetStore.findAsset(ASSET_ID)).thenReturn(Optional.of(asset));
         doThrow(new DownloadDeniedException("denied"))
-                .when(downloadTokenService).authorizeVariant(any(), any(), any(), any(), any());
+                .when(downloadTokenService).authorizeVariant(any(), any(), any(), any());
 
-        assertThatThrownBy(() -> useCase.read(KEY, "profile", "123", null))
+        assertThatThrownBy(() -> useCase.read(UPLOAD_ID, "profile", "123", null))
                 .isInstanceOf(DownloadDeniedException.class);
     }
 }

@@ -3,6 +3,7 @@ package com.example.social.contract.media;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,7 +13,7 @@ class MediaAttachmentTest {
     @Test
     void anAttachmentKeepsItsOriginalAndHistoricalVariants() {
         var attachment = new MediaAttachment(
-                new UploadKey("upload_1"),
+                UUID.fromString("11111111-1111-1111-1111-111111111111"),
                 DisplayFormat.IMAGE,
                 new MediaAsset(
                         "1790000000123",
@@ -40,7 +41,7 @@ class MediaAttachmentTest {
     @Test
     void gifUsesVideoDeliveryButTheGifDisplayFormat() {
         var attachment = new MediaAttachment(
-                new UploadKey("gif_1"),
+                UUID.fromString("22222222-2222-2222-2222-222222222222"),
                 DisplayFormat.GIF,
                 new MediaAsset(
                         "1790000000123",
@@ -70,7 +71,7 @@ class MediaAttachmentTest {
         var variant = new MediaVariant("thumb", "v1", asset);
 
         assertThatThrownBy(() -> new MediaAttachment(
-                new UploadKey("upload"), DisplayFormat.IMAGE, asset, null, List.of(variant, variant)))
+                UUID.fromString("33333333-3333-3333-3333-333333333333"), DisplayFormat.IMAGE, asset, null, List.of(variant, variant)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

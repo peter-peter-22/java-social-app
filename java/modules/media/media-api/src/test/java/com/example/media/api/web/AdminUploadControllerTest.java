@@ -2,13 +2,15 @@ package com.example.media.api.web;
 
 import com.example.media.api.upload.DeleteUpload;
 import com.example.media.api.upload.UploadNotFoundException;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -28,27 +30,29 @@ class AdminUploadControllerTest {
     @Autowired
     MockMvc mockMvc;
 
+    private static final UUID UPLOAD_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+
     @MockitoBean
     DeleteUpload deleteUpload;
 
     @Test
     void deletesAnUpload() throws Exception {
-        mockMvc.perform(delete("/api/admin/upload/cover_123")
+        mockMvc.perform(delete("/api/admin/upload/11111111-1111-1111-1111-111111111111")
                         .header(AdminKeyFilter.HEADER, "test-key"))
                 .andExpect(status().isNoContent());
 
-        verify(deleteUpload).delete(new UploadKey("cover_123"));
+        verify(deleteUpload).delete(new UploadId(UPLOAD_ID));
     }
 
     @Test
     void aMissingKeyIsUnauthorized() throws Exception {
-        mockMvc.perform(delete("/api/admin/upload/cover_123"))
+        mockMvc.perform(delete("/api/admin/upload/11111111-1111-1111-1111-111111111111"))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     void aWrongKeyIsUnauthorized() throws Exception {
-        mockMvc.perform(delete("/api/admin/upload/cover_123")
+        mockMvc.perform(delete("/api/admin/upload/11111111-1111-1111-1111-111111111111")
                         .header(AdminKeyFilter.HEADER, "wrong"))
                 .andExpect(status().isUnauthorized());
     }
@@ -57,7 +61,7 @@ class AdminUploadControllerTest {
     void anUnknownUploadIsNotFound() throws Exception {
         doThrow(new UploadNotFoundException("missing")).when(deleteUpload).delete(any());
 
-        mockMvc.perform(delete("/api/admin/upload/missing")
+        mockMvc.perform(delete("/api/admin/upload/22222222-2222-2222-2222-222222222222")
                         .header(AdminKeyFilter.HEADER, "test-key"))
                 .andExpect(status().isNotFound());
     }
@@ -66,7 +70,7 @@ class AdminUploadControllerTest {
     void unexpectedFailureIsServerError() throws Exception {
         doThrow(new RuntimeException("boom")).when(deleteUpload).delete(any());
 
-        mockMvc.perform(delete("/api/admin/upload/cover_123")
+        mockMvc.perform(delete("/api/admin/upload/11111111-1111-1111-1111-111111111111")
                         .header(AdminKeyFilter.HEADER, "test-key"))
                 .andExpect(status().isInternalServerError());
     }

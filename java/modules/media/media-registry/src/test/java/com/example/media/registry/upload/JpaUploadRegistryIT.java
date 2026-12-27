@@ -36,35 +36,36 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
 
     @Test
     void registersAnUploadAndReadsItBack() {
-        var key = key("upload");
+        var uploadId = UploadId.generate();
         var assetId = insertAsset();
-        var permissionId = new UploadPermissionId(UUID.randomUUID());
 
         var upload = uploadRegistry.registerUpload(
-                new NewUpload(key, assetId, UploadVisibility.PRIVATE, permissionId));
+                new NewUpload(uploadId, assetId, UploadVisibility.PRIVATE));
 
-        var found = uploadRegistry.findUpload(key).orElseThrow();
-        assertThat(found.id()).isEqualTo(upload.id());
+        var found = uploadRegistry.findUpload(uploadId).orElseThrow();
+        assertThat(found.id()).isEqualTo(uploadId);
         assertThat(found.assetId()).isEqualTo(assetId);
         assertThat(found.visibility()).isEqualTo(UploadVisibility.PRIVATE);
-        assertThat(uploadRegistry.findUpload(key("unknown"))).isEmpty();
+        assertThat(uploadRegistry.findUpload(UploadId.generate())).isEmpty();
     }
 
     @Test
-    void theFirstInsertUnderAKeyWinsAndTheSecondIsRejected() {
-        var key = key("race");
+    void theFirstInsertUnderAnIdWinsAndTheSecondIsRejected() {
+        var uploadId = UploadId.generate();
+        var firstAsset = insertAsset();
         var first = uploadRegistry.registerUpload(
-                new NewUpload(key, insertAsset(), UploadVisibility.PUBLIC, null));
+                new NewUpload(uploadId, firstAsset, UploadVisibility.PUBLIC));
 
         assertThatThrownBy(() -> uploadRegistry.registerUpload(
-                new NewUpload(key, insertAsset(), UploadVisibility.PUBLIC, null)))
-                .isInstanceOf(UploadKeyTakenException.class);
-        assertThat(uploadRegistry.findUpload(key).orElseThrow().id()).isEqualTo(first.id());
+                new NewUpload(uploadId, insertAsset(), UploadVisibility.PUBLIC)))
+                .isInstanceOf(UploadIdTakenException.class);
+        assertThat(uploadRegistry.findUpload(uploadId).orElseThrow().id()).isEqualTo(first.id());
+        assertThat(uploadRegistry.findUpload(uploadId).orElseThrow().assetId()).isEqualTo(firstAsset);
     }
 
     @Test
     void theCallerCommitsFinalizeAndVariantsAsOneUnit() {
-        var key = key("finalize");
+        var uploadId = UploadId.generate();
         var original = insertAsset();
         var variant = insertAsset();
         var transformation = transformationCatalog.register(new NewNamedTransformation(
@@ -75,13 +76,13 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
         template.executeWithoutResult(status -> {
             assetStore.setStatus(List.of(original, variant), AssetStatus.FINALIZING, AssetStatus.READY);
             var upload = uploadRegistry.registerUpload(
-                    new NewUpload(key, original, UploadVisibility.PUBLIC, new UploadPermissionId(UUID.randomUUID())));
+                    new NewUpload(uploadId, original, UploadVisibility.PUBLIC));
             uploadRegistry.registerVariants(List.of(new NewVariant(
                     new VariantId(upload.id(), transformation.id()),
                     transformation.currentVersionId(), variant)));
         });
 
-        var upload = uploadRegistry.findUpload(key).orElseThrow();
+        var upload = uploadRegistry.findUpload(uploadId).orElseThrow();
         assertThat(upload.assetId()).isEqualTo(original);
         var variants = uploadRegistry.findVariants(upload.id());
         assertThat(variants).hasSize(1);
@@ -90,21 +91,21 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
 
     @Test
     void aRolledBackFinalizeWritesNothing() {
-        var key = key("rollback");
+        var uploadId = UploadId.generate();
         var assetId = insertAsset();
         var template = new TransactionTemplate(transactionManager);
 
         assertThatThrownBy(() -> template.executeWithoutResult(status -> {
-            uploadRegistry.registerUpload(new NewUpload(key, assetId, UploadVisibility.PUBLIC, null));
+            uploadRegistry.registerUpload(new NewUpload(uploadId, assetId, UploadVisibility.PUBLIC));
             throw new IllegalStateException("the application failed after the write");
         })).isInstanceOf(IllegalStateException.class);
 
-        assertThat(uploadRegistry.findUpload(key)).isEmpty();
+        assertThat(uploadRegistry.findUpload(uploadId)).isEmpty();
     }
 
     @Test
     void deletesTheUploadAndItsVariants() {
-        var key = key("delete");
+        var uploadId = UploadId.generate();
         var original = insertAsset();
         var variant = insertAsset();
         var transformation = transformationCatalog.register(new NewNamedTransformation(
@@ -113,24 +114,20 @@ class JpaUploadRegistryIT extends CockroachIntegrationTest {
         var template = new TransactionTemplate(transactionManager);
         template.executeWithoutResult(status -> {
             var upload = uploadRegistry.registerUpload(
-                    new NewUpload(key, original, UploadVisibility.PUBLIC, null));
+                    new NewUpload(uploadId, original, UploadVisibility.PUBLIC));
             uploadRegistry.registerVariants(List.of(new NewVariant(
                     new VariantId(upload.id(), transformation.id()),
                     transformation.currentVersionId(), variant)));
         });
-        var upload = uploadRegistry.findUpload(key).orElseThrow();
+        var upload = uploadRegistry.findUpload(uploadId).orElseThrow();
 
         template.executeWithoutResult(status -> {
             uploadRegistry.deleteVariants(upload.id());
             uploadRegistry.deleteUpload(upload.id());
         });
 
-        assertThat(uploadRegistry.findUpload(key)).isEmpty();
-        assertThat(uploadRegistry.findVariant(key, transformation.name())).isEmpty();
-    }
-
-    private UploadKey key(String prefix) {
-        return new UploadKey(prefix + "-" + UUID.randomUUID());
+        assertThat(uploadRegistry.findUpload(uploadId)).isEmpty();
+        assertThat(uploadRegistry.findVariant(uploadId, transformation.name())).isEmpty();
     }
 
     private AssetId insertAsset() {

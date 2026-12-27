@@ -27,11 +27,11 @@ public class StartRawUpload {
             throw new IllegalArgumentException("raw uploads do not support async processing");
         var prepared = uploadPreparation.prepare(request, file, content, AssetDeliveryProtocol.RAW, List.of(), null);
         var job = new UploadJobContext(
-                prepared.originalAssetId(), prepared.key(), List.of(), null,
-                prepared.visibility(), prepared.uploadPermissionId(), prepared.webhookEnabled());
+                prepared.uploadId(), prepared.originalAssetId(), prepared.originalFile(), List.of(), null,
+                prepared.visibility(), prepared.webhookEnabled());
         try {
             return StartMediaUpload.StartResult.blocking(
-                    prepared.key(), completeMediaUpload.completeOriginal(job));
+                    prepared.uploadId(), completeMediaUpload.completeOriginal(job));
         } catch (RuntimeException e) {
             failMediaUpload.fail(job);
             throw e;

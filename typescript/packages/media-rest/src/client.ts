@@ -13,8 +13,8 @@ import { z } from 'zod';
 import { axiosClient } from './axiosClient.js';
 import {
   readOriginal as readOriginalVideo,
-  readOriginal1 as readOriginalRaw,
-  readOriginal2 as readOriginalImage,
+  readOriginal1 as readOriginalImage,
+  readOriginal2 as readOriginalRaw,
   readVariant as readImageVariant,
   readVariant1 as readVideoVariant,
   readVariantFile as readImageVariantFile,
@@ -29,7 +29,6 @@ import type {
 // the generated upload zod bodies are empty (see the module note above).
 export const uploadRequestSchema = z.object({
   permission: z.string().optional(),
-  uploadKey: z.string().optional(),
   extension: z.string().optional(),
   desiredContentType: z.string().optional(),
   desiredBytes: z.number().optional(),
@@ -43,7 +42,7 @@ export type UploadRequest = z.infer<typeof uploadRequestSchema>;
 // A validated upload acceptance: the server always answers these three fields,
 // so they are required here even though the generated type marks them optional.
 export const uploadResultSchema = z.object({
-  uploadKey: z.string(),
+  uploadId: z.string(),
   createdAt: z.string(),
   async: z.boolean(),
   version: z.string().nullable().optional(),
@@ -140,74 +139,74 @@ export class MediaRestClient {
   }
 
   async readImageOriginal(
-    uploadKey: string,
+    uploadId: string,
     version: string,
     extension: string,
     credential?: DownloadCredential,
   ): Promise<DownloadedFile> {
-    return read(readOriginalImage(uploadKey, version, extension, credentialParams(credential)), 'application/octet-stream');
+    return read(readOriginalImage(uploadId, version, extension, credentialParams(credential)), 'application/octet-stream');
   }
 
   async readVideoOriginal(
-    uploadKey: string,
+    uploadId: string,
     version: string,
     extension: string,
     credential?: DownloadCredential,
   ): Promise<DownloadedFile> {
-    return read(readOriginalVideo(uploadKey, version, extension, credentialParams(credential)), 'application/octet-stream');
+    return read(readOriginalVideo(uploadId, version, extension, credentialParams(credential)), 'application/octet-stream');
   }
 
   async readRawOriginal(
-    uploadKey: string,
+    uploadId: string,
     version: string,
     extension: string,
     credential?: DownloadCredential,
   ): Promise<DownloadedFile> {
-    return read(readOriginalRaw(uploadKey, version, extension, credentialParams(credential)), 'application/octet-stream');
+    return read(readOriginalRaw(uploadId, version, extension, credentialParams(credential)), 'application/octet-stream');
   }
 
   async readImageVariant(
-    uploadKey: string,
+    uploadId: string,
     transformation: string,
     version: string,
     extension: string,
     credential?: DownloadCredential,
   ): Promise<DownloadedFile> {
-    return read(readImageVariant(uploadKey, transformation, version, extension, credentialParams(credential)), 'application/octet-stream');
+    return read(readImageVariant(uploadId, transformation, version, extension, credentialParams(credential)), 'application/octet-stream');
   }
 
   async readVideoVariant(
-    uploadKey: string,
+    uploadId: string,
     transformation: string,
     version: string,
     extension: string,
     credential?: DownloadCredential,
   ): Promise<DownloadedFile> {
-    return read(readVideoVariant(uploadKey, transformation, version, extension, credentialParams(credential)), 'application/octet-stream');
+    return read(readVideoVariant(uploadId, transformation, version, extension, credentialParams(credential)), 'application/octet-stream');
   }
 
   async readImageVariantFile(
-    uploadKey: string,
+    uploadId: string,
     transformation: string,
     version: string,
     relativePath: string,
     credential?: DownloadCredential,
   ): Promise<DownloadedFile> {
     return read(
-      readImageVariantFile(uploadKey, transformation, version, relativePath, credentialParams(credential)),
+      readImageVariantFile(uploadId, transformation, version, relativePath, credentialParams(credential)),
       'application/octet-stream',
     );
   }
 
   async readVideoVariantFile(
-    uploadKey: string,
+    uploadId: string,
     transformation: string,
     version: string,
     relativePath: string,
     credential?: DownloadCredential,
   ): Promise<DownloadedFile> {
     return read(
-      readVideoVariantFile(uploadKey, transformation, version, relativePath, credentialParams(credential)),
+      readVideoVariantFile(uploadId, transformation, version, relativePath, credentialParams(credential)),
       'application/octet-stream',
     );
   }

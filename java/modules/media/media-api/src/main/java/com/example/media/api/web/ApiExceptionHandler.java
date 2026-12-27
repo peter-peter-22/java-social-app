@@ -5,7 +5,7 @@ import com.example.media.api.security.DownloadDeniedException;
 import com.example.media.api.upload.UploadNotFoundException;
 import com.example.media.api.upload.UploadOutcomeWebhookException;
 import com.example.media.contract.transformation.TransformationNotFoundException;
-import com.example.media.contract.upload.UploadKeyTakenException;
+import com.example.media.contract.upload.UploadIdTakenException;
 import com.example.media.contract.upload.UploadPermissionDeniedException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -45,12 +46,22 @@ public class ApiExceptionHandler {
     @ExceptionHandler({
             IllegalArgumentException.class,
             TransformationNotFoundException.class,
-            UploadKeyTakenException.class,
             MissingServletRequestPartException.class,
-            HttpMessageConversionException.class
+            HttpMessageConversionException.class,
+            MethodArgumentTypeMismatchException.class
     })
     ResponseEntity<Void> badRequest(RuntimeException exception) {
         return ResponseEntity.badRequest().build();
+    }
+
+    /**
+     * The upload id already has a finalized upload. The finalize itself treats the collision as an
+     * idempotent return of the existing upload; a collision that reaches the web layer is a
+     * conflict, never a bad request.
+     */
+    @ExceptionHandler(UploadIdTakenException.class)
+    ResponseEntity<Void> uploadIdTaken(RuntimeException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
 
     @ExceptionHandler(UploadOutcomeWebhookException.class)

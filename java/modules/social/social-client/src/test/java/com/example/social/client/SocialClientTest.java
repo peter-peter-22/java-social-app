@@ -191,7 +191,7 @@ class SocialClientTest {
                 .andRespond(withSuccess("""
                         {
                           "receiptId": "r1",
-                          "uploadKey": "cover",
+                          "uploadId": "11111111-1111-1111-1111-111111111111",
                           "permission": "up1_token",
                           "expiresAt": "2026-12-10T12:15:00Z",
                           "upload": {
@@ -209,7 +209,7 @@ class SocialClientTest {
         var issued = client.createUploadPermission("test-token", "POST_IMAGE", "jpg", "image/jpeg");
 
         var expected = new SocialClient.IssuedUploadPermission(
-                "r1", "cover", "up1_token", "2026-12-10T12:15:00Z",
+                "r1", "11111111-1111-1111-1111-111111111111", "up1_token", "2026-12-10T12:15:00Z",
                 new SocialClient.UploadRequirements(
                         "IMAGE", "jpg", "image/jpeg", 25000000L,
                         "post-image-original", List.of("post-image-feed"), true));
@@ -242,7 +242,7 @@ class SocialClientTest {
                           "username": "New Name",
                           "bio": null,
                           "profilePicture": {
-                            "uploadKey": "cover",
+                            "uploadId": "11111111-1111-1111-1111-111111111111",
                             "displayFormat": "IMAGE",
                             "original": {
                               "asset": {
@@ -274,7 +274,7 @@ class SocialClientTest {
                 "123", "IMAGE", "image/webp", "webp",
                 new SocialClient.MediaMetadataResponse("IMAGE", 320, 240, null));
         var expectedPicture = new SocialClient.MediaAttachmentResponse(
-                "cover", "IMAGE",
+                "11111111-1111-1111-1111-111111111111", "IMAGE",
                 new SocialClient.OriginalMediaResponse(expectedAsset, null),
                 List.of());
         var expected = new SocialClient.UserResponse(

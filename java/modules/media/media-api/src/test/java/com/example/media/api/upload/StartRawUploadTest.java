@@ -17,7 +17,6 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -32,7 +31,7 @@ class StartRawUploadTest {
     private final StartRawUpload useCase = new StartRawUpload(
             new UploadPreparation(assets, objects, permissions,
                     new TransactionTemplate(mock(PlatformTransactionManager.class))), completion, failures);
-    private static final UploadKey KEY = new UploadKey("document");
+    private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final AssetPlacement PLACEMENT = new AssetPlacement("eu-west", "uploads");
 
     @ParameterizedTest
@@ -55,17 +54,21 @@ class StartRawUploadTest {
                 content, 3, contentType, ObjectLifetime.TEMPORARY);
         var job = ArgumentCaptor.forClass(UploadJobContext.class);
         verify(completion).completeOriginal(job.capture());
-        assertThat(job.getValue().uploadKey()).isEqualTo(KEY);
+        // A permission-less upload generates its upload id at upload start.
+        assertThat(job.getValue().uploadId()).isNotNull();
+        assertThat(job.getValue().uploadId().value()).isEqualTo(result.uploadId().value());
         assertThat(job.getValue().originalAssetId()).isEqualTo(stored.id());
+        assertThat(job.getValue().originalFile().extension()).isEqualTo(extension);
+        assertThat(job.getValue().originalFile().contentType()).isEqualTo(contentType);
         assertThat(content.readAllBytes()).containsExactly(1, 2, 3);
     }
 
     @Test
     void rejectsTransformationsAndAsyncBeforeWriting() {
         var requests = List.of(
-                new StartMediaUpload.Request(null, "document", "txt", null, null, List.of("profile"), null, null),
-                new StartMediaUpload.Request(null, "document", "txt", null, null, null, "optimize", null),
-                new StartMediaUpload.Request(null, "document", "txt", null, null, null, null, true));
+                new StartMediaUpload.Request(null, "txt", null, null, List.of("profile"), null, null),
+                new StartMediaUpload.Request(null, "txt", null, null, null, "optimize", null),
+                new StartMediaUpload.Request(null, "txt", null, null, null, null, true));
         for (var request : requests)
             assertThatThrownBy(() -> useCase.start(request, new ByteArrayInputStream(new byte[3]), 3, "text/plain"))
                     .isInstanceOf(IllegalArgumentException.class);
@@ -73,21 +76,19 @@ class StartRawUploadTest {
     }
 
     @Test
-    void permissionSuppliesTheKeyVisibilityAndIdentity() {
+    void permissionSuppliesTheUploadIdVisibilityAndWebhook() {
         stubUpload();
-        var permissionId = new UploadPermissionId(UUID.randomUUID());
-        var permission = new UploadPermission(permissionId, KEY, "txt", "text/plain", 3L,
+        var permission = new UploadPermission(UPLOAD_ID, "txt", "text/plain", 3L,
                 List.of(), null, UploadVisibility.PRIVATE, Instant.now().plusSeconds(60), 1, true);
-        when(permissions.consume(eq("up2_token"), any())).thenReturn(permission);
+        when(permissions.consume(eq("up3_token"), any())).thenReturn(permission);
 
-        useCase.start(new StartMediaUpload.Request("up2_token", null, "txt", null, null, null, null, false),
+        useCase.start(new StartMediaUpload.Request("up3_token", "txt", null, null, null, null, false),
                 new ByteArrayInputStream(new byte[3]), 3, "text/plain");
 
         var job = ArgumentCaptor.forClass(UploadJobContext.class);
         verify(completion).completeOriginal(job.capture());
-        assertThat(job.getValue().uploadKey()).isEqualTo(KEY);
+        assertThat(job.getValue().uploadId()).isEqualTo(UPLOAD_ID);
         assertThat(job.getValue().visibility()).isEqualTo(UploadVisibility.PRIVATE);
-        assertThat(job.getValue().uploadPermissionId()).isEqualTo(permissionId);
         assertThat(job.getValue().webhookEnabled()).isTrue();
     }
 
@@ -114,13 +115,13 @@ class StartRawUploadTest {
 
     private Upload stubUpload() {
         when(objects.homePlacement()).thenReturn(PLACEMENT);
-        var upload = new Upload(new UploadId(UUID.randomUUID()), KEY, AssetId.generate(),
+        var upload = new Upload(UPLOAD_ID, AssetId.generate(),
                 UploadVisibility.PUBLIC, Instant.now());
         when(completion.completeOriginal(any())).thenReturn(upload);
         return upload;
     }
 
     private static StartMediaUpload.Request request(String extension, String contentType, Long bytes) {
-        return new StartMediaUpload.Request(null, KEY.value(), extension, contentType, bytes, null, null, null);
+        return new StartMediaUpload.Request(null, extension, contentType, bytes, null, null, null);
     }
 }

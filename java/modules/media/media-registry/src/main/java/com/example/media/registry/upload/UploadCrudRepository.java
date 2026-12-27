@@ -12,6 +12,6 @@ import java.util.UUID;
 public interface UploadCrudRepository extends JpaRepository<UploadEntity, UUID> {
 
     @EntityGraph(attributePaths = "asset")
-    @Query("SELECT u FROM UploadEntity u WHERE u.uploadKey = :key")
-    Optional<UploadEntity> findByUploadKeyWithAsset(String key);
+    @Query("SELECT u FROM UploadEntity u WHERE u.id = :id")
+    Optional<UploadEntity> findByIdWithAsset(UUID id);
 }

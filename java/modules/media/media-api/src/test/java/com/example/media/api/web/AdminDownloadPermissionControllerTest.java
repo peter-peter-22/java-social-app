@@ -1,17 +1,21 @@
 package com.example.media.api.web;
 
+import com.example.media.api.MediaJsonConfiguration;
 import com.example.media.api.security.DownloadTokenService;
 import com.example.media.api.upload.UploadNotFoundException;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
+
+import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
@@ -28,8 +32,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * carries the credential itself, so it must be {@code no-store}.
  */
 @WebMvcTest(AdminDownloadPermissionController.class)
+@Import(MediaJsonConfiguration.class)
 @TestPropertySource(properties = "media.admin-key=test-key")
 class AdminDownloadPermissionControllerTest {
+
+    private static final UUID UPLOAD_UUID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UploadId UPLOAD_ID = new UploadId(UPLOAD_UUID);
+    private static final String BODY = "{\"uploadId\":\"" + UPLOAD_UUID + "\"}";
 
     @Autowired
     MockMvc mockMvc;
@@ -42,13 +51,11 @@ class AdminDownloadPermissionControllerTest {
 
     @Test
     void issuesADownloadPermissionForTheOriginal() throws Exception {
-        var uploadId = java.util.UUID.fromString("11111111-1111-1111-1111-111111111111");
         when(downloadTokenService.issue(any(), any()))
                 .thenReturn(new DownloadTokenService.IssuedDownloadToken(
-                        new com.example.media.contract.upload.UploadId(uploadId),
-                        "1790000000123", 1790000000L, "sig", "k1"));
+                        UPLOAD_ID, "1790000000123", 1790000000L, "sig", "k1"));
 
-        var request = new AdminDownloadPermissionRequest("cover_123", null, 900L);
+        var request = new AdminDownloadPermissionRequest(UPLOAD_ID, null, 900L);
 
         mockMvc.perform(post("/api/admin/download-permission")
                         .header(AdminKeyFilter.HEADER, "test-key")
@@ -57,22 +64,21 @@ class AdminDownloadPermissionControllerTest {
                 .andExpect(status().isOk())
                 // The body carries the credential itself: it must not be cached.
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
-                .andExpect(jsonPath("$.uploadKey").value("cover_123"))
-                .andExpect(jsonPath("$.uploadId").value("11111111-1111-1111-1111-111111111111"))
+                .andExpect(jsonPath("$.uploadId").value(UPLOAD_UUID.toString()))
                 .andExpect(jsonPath("$.version").value("1790000000123"))
                 .andExpect(jsonPath("$.expires").value(1790000000L))
                 .andExpect(jsonPath("$.signature").value("sig"))
                 .andExpect(jsonPath("$.keyId").value("k1"))
                 .andExpect(jsonPath("$.pathPrefix").doesNotExist());
 
-        verify(downloadTokenService).issue(new UploadKey("cover_123"), 900L);
+        verify(downloadTokenService).issue(UPLOAD_ID, 900L);
     }
 
     @Test
     void aMissingKeyIsUnauthorized() throws Exception {
         mockMvc.perform(post("/api/admin/download-permission")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"uploadKey\":\"cover_123\"}"))
+                        .content(BODY))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -81,12 +87,12 @@ class AdminDownloadPermissionControllerTest {
         mockMvc.perform(post("/api/admin/download-permission")
                         .header(AdminKeyFilter.HEADER, "wrong")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"uploadKey\":\"cover_123\"}"))
+                        .content(BODY))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
-    void aMissingUploadKeyIsBadRequest() throws Exception {
+    void aMissingUploadIdIsBadRequest() throws Exception {
         mockMvc.perform(post("/api/admin/download-permission")
                         .header(AdminKeyFilter.HEADER, "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -101,7 +107,7 @@ class AdminDownloadPermissionControllerTest {
         mockMvc.perform(post("/api/admin/download-permission")
                         .header(AdminKeyFilter.HEADER, "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"uploadKey\":\"missing\"}"))
+                        .content(BODY))
                 .andExpect(status().isNotFound());
     }
 
@@ -113,7 +119,7 @@ class AdminDownloadPermissionControllerTest {
         mockMvc.perform(post("/api/admin/download-permission")
                         .header(AdminKeyFilter.HEADER, "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"uploadKey\":\"cover_123\",\"expiresInSeconds\":-1}"))
+                        .content("{\"uploadId\":\"" + UPLOAD_UUID + "\",\"expiresInSeconds\":-1}"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -124,7 +130,7 @@ class AdminDownloadPermissionControllerTest {
         mockMvc.perform(post("/api/admin/download-permission")
                         .header(AdminKeyFilter.HEADER, "test-key")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"uploadKey\":\"cover_123\"}"))
+                        .content(BODY))
                 .andExpect(status().isInternalServerError());
     }
 }

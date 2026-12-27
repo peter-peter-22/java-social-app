@@ -6,7 +6,7 @@ import com.example.media.api.upload.UploadNotFoundException;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.port.UploadRegistry;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -31,17 +31,17 @@ public class ReadOriginal {
     private final DownloadTokenService downloadTokenService;
 
     public StoredFile read(
-            UploadKey key,
+            UploadId uploadId,
             @Nullable String version,
             @Nullable DownloadCredential credential
     ) {
-        var upload = uploadRegistry.findUpload(key)
+        var upload = uploadRegistry.findUpload(uploadId)
                 .orElseThrow(() -> new UploadNotFoundException(
-                        "could not find upload with key: " + key.value()));
+                        "could not find upload with id: " + uploadId.value()));
         var asset = assetStore.findAsset(upload.assetId())
                 .orElseThrow(() -> new IllegalStateException(
-                        "the asset of upload " + key.value() + " is missing"));
-        downloadTokenService.authorizeRead(upload, asset, key, version, credential);
+                        "the asset of upload " + uploadId.value() + " is missing"));
+        downloadTokenService.authorizeRead(upload, asset, version, credential);
         return StoredFile.open(asset, objectStore, upload.visibility());
     }
 }

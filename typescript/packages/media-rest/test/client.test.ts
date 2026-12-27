@@ -38,14 +38,14 @@ async function capture(
 }
 
 test('generated read functions keep their URL mapping', async () => {
-  // readOriginal = video, readOriginal1 = raw, readOriginal2 = image,
+  // readOriginal = video, readOriginal1 = image, readOriginal2 = raw,
   // readVariant/readVariantFile = image, readVariant1/readVariantFile1 = video.
   // If orval renames these after a spec change, this test names the breakage.
   // Thunks: the generated functions fire on call, so construct them inside capture().
   const cases: Array<[() => Promise<unknown>, string, string]> = [
     [() => readOriginal('clip', '123', 'mp4'), '/api/get/video/clip/123.mp4', 'get'],
-    [() => readOriginal1('doc', '123', 'pdf'), '/api/get/raw/doc/123.pdf', 'get'],
-    [() => readOriginal2('cover', '123', 'jpg'), '/api/get/image/cover/123.jpg', 'get'],
+    [() => readOriginal1('cover', '123', 'jpg'), '/api/get/image/cover/123.jpg', 'get'],
+    [() => readOriginal2('doc', '123', 'pdf'), '/api/get/raw/doc/123.pdf', 'get'],
     [() => readVariant('cover', 'profile', '123', 'jpg'), '/api/get/image/cover/profile/123.jpg', 'get'],
     [() => readVariant1('clip', 'hls', '123', 'm3u8'), '/api/get/video/clip/hls/123.m3u8', 'get'],
     [
@@ -71,11 +71,11 @@ test('facade builds the two-part multipart upload', async () => {
   const seen = await capture(
     () =>
       new MediaRestClient().uploadImage(
-        { permission: 'up1_token', uploadKey: 'cover', extension: 'jpg', async: false },
+        { permission: 'up1_token', extension: 'jpg', async: false },
         new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }),
         'cover.jpg',
       ),
-    { uploadKey: 'cover', createdAt: '2026-01-01T00:00:00Z', async: false, version: '123' },
+    { uploadId: '11111111-1111-1111-1111-111111111111', createdAt: '2026-01-01T00:00:00Z', async: false, version: '123' },
   );
   assert.equal(seen.length, 1);
   assert.equal(seen[0].url, '/api/upload/image');
@@ -86,7 +86,7 @@ test('facade builds the two-part multipart upload', async () => {
   assert.ok(body instanceof Blob);
   assert.equal(
     await (body as Blob).text(),
-    JSON.stringify({ permission: 'up1_token', uploadKey: 'cover', extension: 'jpg', async: false }),
+    JSON.stringify({ permission: 'up1_token', extension: 'jpg', async: false }),
   );
   assert.ok(form.get('file') instanceof Blob);
 });

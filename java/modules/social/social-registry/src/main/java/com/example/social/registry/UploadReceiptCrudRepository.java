@@ -14,8 +14,8 @@ import java.util.UUID;
 @NullMarked
 interface UploadReceiptCrudRepository extends JpaRepository<UploadReceiptEntity, UUID> {
 
-    @Query("SELECT r FROM UploadReceiptEntity r WHERE r.uploadKey = :uploadKey")
-    Optional<UploadReceiptEntity> findByUploadKey(String uploadKey);
+    @Query("SELECT r FROM UploadReceiptEntity r WHERE r.uploadId = :uploadId")
+    Optional<UploadReceiptEntity> findByUploadId(UUID uploadId);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""

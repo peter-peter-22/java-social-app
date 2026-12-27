@@ -15,10 +15,10 @@ public interface VariantCrudRepository extends JpaRepository<VariantEntity, Vari
 
     @EntityGraph(attributePaths = {"asset", "transformationVersionEntity"})
     @Query("SELECT v FROM VariantEntity v " +
-            "WHERE v.uploadEntity.uploadKey = :uploadKey " +
+            "WHERE v.uploadEntity.id = :uploadId " +
             "AND v.namedTransformationEntity.name = :transformationName ")
-    Optional<VariantEntity> findByUploadKeyAndTransformationName(
-            String uploadKey, String transformationName);
+    Optional<VariantEntity> findByUploadIdAndTransformationName(
+            UUID uploadId, String transformationName);
 
     @EntityGraph(attributePaths = {"asset", "transformationVersionEntity"})
     @Query("SELECT v FROM VariantEntity v WHERE v.uploadEntity.id = :uploadId")

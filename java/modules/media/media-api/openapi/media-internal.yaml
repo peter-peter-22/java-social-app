@@ -104,13 +104,35 @@ components:
           type: string
         keyPrefix:
           type: string
+    OriginalFile:
+      type: object
+      properties:
+        deliveryProtocol:
+          type: string
+          enum:
+          - IMAGE
+          - VIDEO
+          - HLS_CMAF
+          - RAW
+        contentType:
+          type: string
+        extension:
+          type: string
+        entryPoint:
+          type: string
+        bytes:
+          type: integer
+          format: int64
     UploadJobContext:
       type: object
       properties:
+        uploadId:
+          type: string
+          format: uuid
         originalAssetId:
           $ref: "#/components/schemas/AssetId"
-        uploadKey:
-          $ref: "#/components/schemas/UploadKey"
+        originalFile:
+          $ref: "#/components/schemas/OriginalFile"
         eagerTransformationNames:
           type: array
           items:
@@ -122,21 +144,8 @@ components:
           enum:
           - PUBLIC
           - PRIVATE
-        uploadPermissionId:
-          $ref: "#/components/schemas/UploadPermissionId"
         webhookEnabled:
           type: boolean
-    UploadKey:
-      type: object
-      properties:
-        value:
-          type: string
-    UploadPermissionId:
-      type: object
-      properties:
-        value:
-          type: string
-          format: uuid
     VideoMetadata:
       type: object
       properties:

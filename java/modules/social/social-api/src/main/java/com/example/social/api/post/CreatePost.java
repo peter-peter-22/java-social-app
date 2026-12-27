@@ -61,7 +61,7 @@ public class CreatePost {
                     new OriginalPost(PostId.generate(), authorId, text, PostVisibility.PUBLIC, clock.instant()));
             mediaConfirmation.confirm(prepared);
             attachments.attachToPost(post.id(), prepared.stream()
-                    .map(attachment -> attachment.attachment().uploadKey())
+                    .map(attachment -> attachment.attachment().uploadId())
                     .toList());
             return new PostDetails(post, new UserDetails(author, attachments.findProfileMedia(authorId)),
                     prepared.stream()

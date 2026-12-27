@@ -7,7 +7,6 @@ import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.UploadRegistry;
 import com.example.media.contract.upload.Upload;
 import com.example.media.contract.upload.UploadId;
-import com.example.media.contract.upload.UploadKey;
 import com.example.media.contract.upload.UploadVisibility;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
@@ -27,23 +26,23 @@ import java.util.Base64;
  * Issues and verifies the stateless download tokens that grant read access to one private file.
  *
  * <p>A token is an HMAC-SHA256 signature over a canonical string that binds the signing key id, the
- * upload id, the upload key, the file version, and the expiry:</p>
+ * upload id, the file version, and the expiry:</p>
  *
  * <pre>{@code
- * canonical = "m1\nread\n" + keyId + "\n" + uploadId + "\n" + uploadKey + "\n" + version + "\n" + expiresEpochSeconds
+ * canonical = "m2\nread\n" + keyId + "\n" + uploadId + "\n" + version + "\n" + expiresEpochSeconds
  * signature = base64url(HMAC-SHA256(secret[keyId], canonical))
  * }</pre>
  *
- * <p>The version is {@link Asset#version()} (the file asset's creation instant as epoch
- * milliseconds, a numeric path segment), so a token minted for one file version cannot read another
- * file version. The upload id binds the token to one finalized upload row: deleting the upload and
- * re-uploading the same key creates a new upload id, so an old token no longer verifies even when
- * the version collides (same-millis recreate). One token opens every object of one file asset (an
- * HLS variant needs this: master playlist, track playlists, and segments share one asset and one
- * version). The original and each named variant are different assets with different versions, so
- * each needs its own token. The claims are public and unencrypted; the signature prevents
- * tampering. There is intentionally no revocation: a token is valid until it expires and cannot be
- * revoked earlier; keep the TTL short.</p>
+ * <p>The upload id is the upload's one identity: it is the finalized upload row's primary key, so
+ * a token is bound to one upload row (deleting the upload and re-uploading creates a new upload id
+ * under a new token). The upload id is no longer combined with a separate upload key. The version
+ * is {@link Asset#version()} (the file asset's creation instant as epoch milliseconds, a numeric
+ * path segment), so a token minted for one file version cannot read another file version. One
+ * token opens every object of one file asset (an HLS variant needs this: master playlist, track
+ * playlists, and segments share one asset and one version). The original and each named variant
+ * are different assets with different versions, so each needs its own token. The claims are public
+ * and unencrypted; the signature prevents tampering. There is intentionally no revocation: a token
+ * is valid until it expires and cannot be revoked earlier; keep the TTL short.</p>
  *
  * <p>Issuance always signs with the current key id; verification accepts the current key and the
  * previous one of a rotation, so tokens minted before a key change stay valid until they expire.
@@ -59,7 +58,7 @@ import java.util.Base64;
 @NullMarked
 public class DownloadTokenService {
     /** The domain-separated prefix: a download token can never be confused with another credential. */
-    private static final String CANONICAL_PREFIX = "m1\nread\n";
+    private static final String CANONICAL_PREFIX = "m2\nread\n";
     private static final String HMAC_ALGORITHM = "HmacSHA256";
 
     private final UploadRegistry uploadRegistry;
@@ -70,44 +69,44 @@ public class DownloadTokenService {
     /**
      * Issues a download token for the original file of the upload.
      *
-     * @throws UploadNotFoundException when there is no finalized upload for the key
+     * @throws UploadNotFoundException when there is no finalized upload for the id
      */
-    public IssuedDownloadToken issue(UploadKey key, @Nullable Long expiresInSeconds) {
-        var upload = uploadRegistry.findUpload(key)
+    public IssuedDownloadToken issue(UploadId uploadId, @Nullable Long expiresInSeconds) {
+        var upload = uploadRegistry.findUpload(uploadId)
                 .orElseThrow(() -> new UploadNotFoundException(
-                        "could not find upload with key: " + key.value()));
+                        "could not find upload with id: " + uploadId.value()));
         var asset = assetStore.findAsset(upload.assetId())
                 .orElseThrow(() -> new IllegalStateException(
-                        "the asset of upload " + key.value() + " is missing"));
+                        "the asset of upload " + uploadId.value() + " is missing"));
         var version = asset.version();
         var expires = clock.instant().getEpochSecond() + ttlSeconds(expiresInSeconds);
         return new IssuedDownloadToken(
                 upload.id(), version, expires,
-                sign(upload.id(), key, version, expires), properties.keyId());
+                sign(upload.id(), version, expires), properties.keyId());
     }
 
     /**
      * Issues a download token for one named variant file of the upload.
      *
-     * @throws UploadNotFoundException when there is no finalized upload for the key
+     * @throws UploadNotFoundException when there is no finalized upload for the id
      * @throws VariantNotFoundException when the upload has no variant under the name
      */
     public IssuedDownloadToken issueVariant(
-            UploadKey key, String transformationName, @Nullable Long expiresInSeconds) {
-        var upload = uploadRegistry.findUpload(key)
+            UploadId uploadId, String transformationName, @Nullable Long expiresInSeconds) {
+        var upload = uploadRegistry.findUpload(uploadId)
                 .orElseThrow(() -> new UploadNotFoundException(
-                        "could not find upload with key: " + key.value()));
-        var variant = uploadRegistry.findVariant(key, transformationName)
+                        "could not find upload with id: " + uploadId.value()));
+        var variant = uploadRegistry.findVariant(uploadId, transformationName)
                 .orElseThrow(() -> new VariantNotFoundException(
-                        "could not find variant " + transformationName + " of upload " + key.value()));
+                        "could not find variant " + transformationName + " of upload " + uploadId.value()));
         var asset = assetStore.findAsset(variant.assetId())
                 .orElseThrow(() -> new IllegalStateException(
-                        "the asset of variant " + transformationName + " of upload " + key.value() + " is missing"));
+                        "the asset of variant " + transformationName + " of upload " + uploadId.value() + " is missing"));
         var version = asset.version();
         var expires = clock.instant().getEpochSecond() + ttlSeconds(expiresInSeconds);
         return new IssuedDownloadToken(
                 upload.id(), version, expires,
-                sign(upload.id(), key, version, expires), properties.keyId());
+                sign(upload.id(), version, expires), properties.keyId());
     }
 
     /**
@@ -121,18 +120,10 @@ public class DownloadTokenService {
     public void authorizeRead(
             Upload upload,
             Asset asset,
-            UploadKey key,
             @Nullable String version,
             @Nullable DownloadCredential credential
     ) {
-        if (upload.visibility() == UploadVisibility.PUBLIC)
-            return;
-        if (version == null || credential == null)
-            throw new DownloadDeniedException("a read of a private upload requires a download token");
-        if (!asset.version().equals(version))
-            throw new DownloadDeniedException("the download token is not for the current version of the file");
-        if (!verify(upload.id(), key, version, credential))
-            throw new DownloadDeniedException("the download token is invalid or expired");
+        authorize(upload, asset, version, credential);
     }
 
     /**
@@ -144,7 +135,15 @@ public class DownloadTokenService {
     public void authorizeVariant(
             Upload upload,
             Asset asset,
-            UploadKey key,
+            @Nullable String version,
+            @Nullable DownloadCredential credential
+    ) {
+        authorize(upload, asset, version, credential);
+    }
+
+    private void authorize(
+            Upload upload,
+            Asset asset,
             @Nullable String version,
             @Nullable DownloadCredential credential
     ) {
@@ -154,14 +153,13 @@ public class DownloadTokenService {
             throw new DownloadDeniedException("a read of a private upload requires a download token");
         if (!asset.version().equals(version))
             throw new DownloadDeniedException("the download token is not for the current version of the file");
-        if (!verify(upload.id(), key, version, credential))
+        if (!verify(upload.id(), version, credential))
             throw new DownloadDeniedException("the download token is invalid or expired");
     }
 
     /** Signs the canonical string of the current key: what issuance hands out. */
-    String sign(UploadId uploadId, UploadKey key, String version, long expiresEpochSecond) {
-        return signature(
-                properties.keyId(), properties.secret(), uploadId, key, version, expiresEpochSecond);
+    String sign(UploadId uploadId, String version, long expiresEpochSecond) {
+        return signature(properties.keyId(), properties.secret(), uploadId, version, expiresEpochSecond);
     }
 
     /**
@@ -170,13 +168,11 @@ public class DownloadTokenService {
      * constant time with {@link MessageDigest#isEqual}, so a wrong signature leaks no timing hint. A
      * token whose expiry passed no longer than the configured clock skew ago is still accepted.
      */
-    boolean verify(
-            UploadId uploadId, UploadKey key, String version, DownloadCredential credential) {
+    boolean verify(UploadId uploadId, String version, DownloadCredential credential) {
         var secret = properties.secretFor(credential.keyId());
         if (secret == null)
             return false;
-        var expected = signature(
-                credential.keyId(), secret, uploadId, key, version, credential.expires());
+        var expected = signature(credential.keyId(), secret, uploadId, version, credential.expires());
         if (!MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.UTF_8),
                 credential.signature().getBytes(StandardCharsets.UTF_8)))
@@ -190,13 +186,11 @@ public class DownloadTokenService {
             String keyId,
             String secret,
             UploadId uploadId,
-            UploadKey key,
             String version,
             long expiresEpochSecond) {
         var canonical = CANONICAL_PREFIX
                 + keyId + "\n"
                 + uploadId.value() + "\n"
-                + key.value() + "\n"
                 + version + "\n"
                 + expiresEpochSecond;
         return base64Url(hmac(secret, canonical));
@@ -228,9 +222,8 @@ public class DownloadTokenService {
     /**
      * An issued download token: the upload it is bound to, the file version it is bound to, its
      * expiry as epoch seconds, its signature, and the signing key id. The version is the last path
-     * segment of a read URL; together with the upload key, the rest are the {@code e}, {@code s},
-     * and {@code k} query parameters. The upload id travels only in the signature, never in the
-     * URL.
+     * segment of a read URL; together with the upload id, the rest are the {@code e}, {@code s},
+     * and {@code k} query parameters. The upload id travels in the path and in the signature.
      */
     public record IssuedDownloadToken(
             UploadId uploadId, String version, long expires, String signature, String keyId) {

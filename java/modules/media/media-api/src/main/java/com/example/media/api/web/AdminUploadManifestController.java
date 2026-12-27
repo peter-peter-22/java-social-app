@@ -2,7 +2,7 @@ package com.example.media.api.web;
 
 import com.example.media.api.read.ReadUploadManifest;
 import com.example.media.contract.manifest.UploadManifest;
-import com.example.media.contract.upload.UploadKey;
+import com.example.media.contract.upload.UploadId;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
 
 /**
  * The admin upload-manifest endpoint. It exposes only the finalized facts another service needs to
@@ -35,10 +37,10 @@ public class AdminUploadManifestController {
             security = @SecurityRequirement(name = "adminKey"),
             responses = {
                     @ApiResponse(responseCode = "200", description = "The finalized upload manifest."),
-                    @ApiResponse(responseCode = "404", description = "No finalized ready upload with this key.")
+                    @ApiResponse(responseCode = "404", description = "No finalized ready upload with this id.")
             })
-    @GetMapping(path = "/upload/{uploadKey}/manifest", produces = MediaType.APPLICATION_JSON_VALUE)
-    UploadManifest manifest(@PathVariable String uploadKey) {
-        return readUploadManifest.read(new UploadKey(uploadKey));
+    @GetMapping(path = "/upload/{uploadId}/manifest", produces = MediaType.APPLICATION_JSON_VALUE)
+    UploadManifest manifest(@PathVariable UUID uploadId) {
+        return readUploadManifest.read(new UploadId(uploadId));
     }
 }
