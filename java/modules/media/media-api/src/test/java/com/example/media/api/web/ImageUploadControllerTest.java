@@ -4,6 +4,7 @@ import com.example.media.api.MediaJsonConfiguration;
 import com.example.media.api.upload.StartImageUpload;
 import com.example.media.api.upload.StartMediaUpload;
 import com.example.media.api.upload.UploadNotFoundException;
+import com.example.media.api.upload.UploadTooLargeException;
 import com.example.media.contract.asset.Asset;
 import com.example.media.contract.asset.AssetDeliveryProtocol;
 import com.example.media.contract.asset.AssetId;
@@ -166,6 +167,17 @@ class ImageUploadControllerTest {
                             .file(filePart()))
                     .andExpect(status().isForbidden());
         }
+    }
+
+    @Test
+    void anUploadAboveTheIntakeLimitIsPayloadTooLarge() throws Exception {
+        when(startImageUpload.start(any(), any(), anyLong(), any()))
+                .thenThrow(new UploadTooLargeException("the uploaded file is larger than the intake limit"));
+
+        mockMvc.perform(multipart("/api/upload/image")
+                        .file(bodyPart(new UploadRequest(null, "jpg", null, null, null, null, null)))
+                        .file(filePart()))
+                .andExpect(status().isPayloadTooLarge());
     }
 
     @Test

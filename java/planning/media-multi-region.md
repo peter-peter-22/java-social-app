@@ -287,6 +287,11 @@ Work:
 - Upload intake: explicit Spring multipart limits; streaming byte cap with actual-byte verification (reject
   lying `Content-Length`/declared size); content/magic sniffing against declared extension/content type;
   format bounds (image pixels, video duration/streams/segments, output count, output bytes); request timeouts.
+  Intake note: the multipart limits, actual parsed-size check and 413 response are implemented. The API does
+  not magic-sniff formats; the image/video workers already do that and a falsified format is a terminal
+  failure. Output/transformation counts are bounded by the transformation signature, so no duplicate API
+  format/output bound is added. Request-body deadlines remain bounded by the multipart byte caps plus
+  Tomcat connection/keep-alive timeouts; the servlet API has no portable whole-body timeout.
 - Workers: non-root, read-only FS/no network, CPU/memory/time limits, bounded concurrency, queue backpressure,
   max retries/DLQ; keep libvips/ffmpeg patched; optional malware scan/EXIF strip documented.
 - Abuse controls: social issuance quotas/rate limits per user/purpose; media upload endpoint rate limiting at
@@ -303,6 +308,10 @@ Independent verification:
 - Automated tests: oversize/lying-length stream rejected; wrong magic bytes rejected; dimension/duration/
   segment/output limits; worker timeout/concurrency/backpressure; quota/rate-limit rejection; webhook
   idempotency/retry and confirmation reconciliation; config validation (limits, keys, credentials).
+  Intake verification implemented: `MultipartUploadLimitTest` (real embedded server: at-limit accepted,
+  oversize rejected, oversize chunked body without `Content-Length` rejected), `UploadPreparationTest`
+  (actual size vs `desiredBytes`, actual content type), and production config alignment in
+  `ApplicationTest`. Wrong-magic and format/output-bound rejection remains worker-owned.
 - Documented restore/DR drill and replication-lag check scripts/runbook executed; audit-log redaction test
   (no `e/s/k`, tokens, keys in logs).
 

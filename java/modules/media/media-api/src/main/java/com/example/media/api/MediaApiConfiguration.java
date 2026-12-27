@@ -5,6 +5,7 @@ import com.example.media.api.read.ReadCacheProperties;
 import com.example.media.api.security.DownloadTokenProperties;
 import com.example.media.api.security.SocialWebhookProperties;
 import com.example.media.api.security.UploadPermissionProperties;
+import com.example.media.api.upload.UploadIntakeProperties;
 import com.example.media.api.worker.HttpImageTransformer;
 import com.example.media.api.worker.HttpVideoTransformer;
 import com.example.media.api.worker.RabbitImageTransformer;
@@ -54,7 +55,8 @@ import java.time.Duration;
         SocialWebhookProperties.class,
         DownloadTokenProperties.class,
         ReadCacheProperties.class,
-        AssetCleanupProperties.class})
+        AssetCleanupProperties.class,
+        UploadIntakeProperties.class})
 @NullMarked
 public class MediaApiConfiguration {
 

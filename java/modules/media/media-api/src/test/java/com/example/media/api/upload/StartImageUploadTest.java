@@ -15,6 +15,7 @@ import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.util.unit.DataSize;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -35,6 +36,8 @@ import static org.mockito.Mockito.*;
 class StartImageUploadTest {
     private static final Instant NOW = Instant.parse("2026-11-25T12:00:00Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final UploadIntakeProperties INTAKE = new UploadIntakeProperties(
+            DataSize.ofMegabytes(250), DataSize.ofMegabytes(260), DataSize.ofMegabytes(1));
     private final TransformationCatalog transformationCatalog = mock();
     private final ObjectStore objectStore = mock();
     private final ImageTransformer imageTransformer = mock();
@@ -45,7 +48,7 @@ class StartImageUploadTest {
     private final StartImageUpload useCase = new StartImageUpload(
             transformationCatalog, imageTransformer, asyncImageTransformer,
             completeMediaUpload, failMediaUpload,
-            new UploadPreparation(objectStore, uploadPermissionValidator), CLOCK);
+            new UploadPreparation(objectStore, uploadPermissionValidator, INTAKE), CLOCK);
 
     private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final AssetPlacement STAGING = new AssetPlacement("eu-west", "staging");

@@ -15,6 +15,18 @@ spring:
     username: ${SPRING_RABBITMQ_USERNAME:guest}
     password: ${SPRING_RABBITMQ_PASSWORD:guest}
 
+  # Upload intake limits are enforced by the servlet multipart parser as it reads the bytes. The
+  # upload use case repeats the file-size check against the parsed actual size, and rejects a
+  # client-supplied desiredBytes that does not equal it. The limits cover the largest social policy
+  # (a 250,000,000-byte video), with request overhead above the file cap. A file is spooled to disk
+  # above the threshold, so a large video does not pass through heap. Overrides use the same
+  # MEDIA_UPLOAD_* variables as the media.upload block below.
+  servlet:
+    multipart:
+      max-file-size: ${MEDIA_UPLOAD_MAX_FILE_SIZE:250MB}
+      max-request-size: ${MEDIA_UPLOAD_MAX_REQUEST_SIZE:260MB}
+      file-size-threshold: ${MEDIA_UPLOAD_FILE_SIZE_THRESHOLD:1MB}
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:26257/defaultdb?sslmode=disable}
     username: ${SPRING_DATASOURCE_USERNAME:root}
@@ -37,6 +49,13 @@ spring:
 
 server:
   port: 8090
+  # A client that opens a connection or starts a request but stops sending must not hold a worker
+  # forever. Tomcat's connection timeout covers the request line/headers and keep-alive idle time;
+  # the servlet API has no portable whole-body deadline, so the multipart byte limits bound the body
+  # instead. These are the slow-client values; worker calls have their own read timeouts below.
+  tomcat:
+    connection-timeout: 20s
+    keep-alive-timeout: 20s
 
 # The blocking image worker the API calls over HTTP.
 media:
@@ -48,6 +67,16 @@ media:
   # extra configuration. Multi-region deployments set MEDIA_REGION, MINIO_HOME_REGION,
   # MINIO_REGIONS_0..N_* and MEDIA_DATABASE_PRIMARY_REGION / comma-separated MEDIA_DATABASE_REGIONS.
   region: ${MEDIA_REGION:test}
+  # Upload intake (Spring multipart parser and the use case's actual-size check). The multipart
+  # values above reference these, so one environment variable configures both layers. Keep
+  # max-file-size at or above the largest policy issued by the caller; the default matches the
+  # 250,000,000-byte social video policy. max-request-size must include the JSON body part and
+  # multipart framing. A deployment that lowers these limits rejects larger files with 413 before
+  # the upload use case runs.
+  upload:
+    max-file-size: ${MEDIA_UPLOAD_MAX_FILE_SIZE:250MB}
+    max-request-size: ${MEDIA_UPLOAD_MAX_REQUEST_SIZE:260MB}
+    file-size-threshold: ${MEDIA_UPLOAD_FILE_SIZE_THRESHOLD:1MB}
   database:
     primary-region: ${MEDIA_DATABASE_PRIMARY_REGION:${MEDIA_REGION:test}}
     regions: ${MEDIA_DATABASE_REGIONS:${MEDIA_REGION:test}}

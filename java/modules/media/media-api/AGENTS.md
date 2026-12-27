@@ -24,6 +24,17 @@ type for its kind: the image pipeline uses the shared `ImageInputFormats` catalo
 pipeline uses `VideoInputFormats`, both on the resolved multipart extension/content type,
 independent of whether the request supplied a desired content type. Transformation resolution
 stays in `StartMediaUpload`, before preparation writes anything.
+
+Upload intake limits are one configuration block (`media.upload.*`) shared by the servlet parser
+(`spring.servlet.multipart.*`) and `UploadPreparation`: `max-file-size`, `max-request-size`, and
+`file-size-threshold`. The parser rejects an oversized file or request while streaming it and the
+API answers 413; the use case repeats the file cap against the parsed actual size, so a caller that
+bypasses the parser cannot stage more. `desiredBytes`/`desiredContentType` are compared with the
+parsed actual size/content type and a mismatch is 400. The API deliberately does not magic-sniff
+formats: the image/video pipelines and workers own format identification, and a falsified format is
+a terminal worker failure. Output count/format bounds are enforced by the transformation signature
+and the workers' own limits, not duplicated here. Tomcat connection/keep-alive timeouts bound slow
+request lines; the byte caps bound the body (the servlet API has no portable whole-body deadline).
 `StartRawUpload` accepts opaque bytes at `POST /api/upload/raw`: the extension is required but is not
 interpreted as a known format, and the multipart content type is stored unchanged (absent means
 `application/octet-stream`). It rejects transformations and `async=true`, then immediately calls
@@ -102,4 +113,10 @@ playlist, and segment. Bucket journeys inspect the Minio compose stack directly 
 beans): the staging bucket has an expire-all lifecycle with no per-object tags, the media bucket is
 versioned, a failed upload leaves its staged original untagged, and a completed upload's kept
 objects exist only in the media bucket.
+
+`MultipartUploadLimitTest` runs a tiny embedded web application and sends raw multipart HTTP: the
+servlet parser accepts a file at the limit, rejects an oversized file, and rejects an oversized
+chunked body with no `Content-Length`. `UploadPreparationTest` locks the actual-size/desired-size
+checks, and `ApplicationTest` verifies that the production `spring.servlet.multipart.*` values and
+`media.upload.*` values are explicit and aligned.
 

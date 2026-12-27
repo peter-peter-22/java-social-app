@@ -6,6 +6,7 @@ import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.port.TransformationCatalog;
 import com.example.media.contract.port.VideoTransformer;
 import org.junit.jupiter.api.Test;
+import org.springframework.util.unit.DataSize;
 
 import java.io.ByteArrayInputStream;
 import java.time.Clock;
@@ -17,6 +18,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class StartVideoUploadTest {
+    private static final UploadIntakeProperties INTAKE = new UploadIntakeProperties(
+            DataSize.ofMegabytes(250), DataSize.ofMegabytes(260), DataSize.ofMegabytes(1));
     private final TransformationCatalog transformationCatalog = mock();
     private final ObjectStore objectStore = mock();
     private final VideoTransformer videoTransformer = mock();
@@ -27,7 +30,7 @@ class StartVideoUploadTest {
     private final StartVideoUpload useCase = new StartVideoUpload(
             transformationCatalog, videoTransformer, asyncVideoTransformer,
             completeMediaUpload, failMediaUpload,
-            new UploadPreparation(objectStore, uploadPermissionValidator),
+            new UploadPreparation(objectStore, uploadPermissionValidator, INTAKE),
             Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
 
     @Test

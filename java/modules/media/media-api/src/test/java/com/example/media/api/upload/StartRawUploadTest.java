@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.util.unit.DataSize;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -21,12 +22,14 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class StartRawUploadTest {
+    private static final UploadIntakeProperties INTAKE = new UploadIntakeProperties(
+            DataSize.ofMegabytes(250), DataSize.ofMegabytes(260), DataSize.ofMegabytes(1));
     private final ObjectStore objects = mock();
     private final UploadPermissionValidator permissions = mock();
     private final CompleteMediaUpload completion = mock();
     private final FailMediaUpload failures = mock();
     private final StartRawUpload useCase = new StartRawUpload(
-            new UploadPreparation(objects, permissions), completion, failures);
+            new UploadPreparation(objects, permissions, INTAKE), completion, failures);
     private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final AssetPlacement STAGING = new AssetPlacement("eu-west", "staging");
 

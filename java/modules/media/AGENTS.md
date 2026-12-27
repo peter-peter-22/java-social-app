@@ -81,6 +81,13 @@ or worker message exists.
 
 Blocking and async share the same bytes path; only the control message changes.
 
+Upload intake is bounded before any registry work: the Spring multipart parser enforces
+`media.upload.max-file-size`/`max-request-size` while streaming the body, `UploadPreparation`
+repeats the file cap against the parsed actual size, and a client's `desiredBytes`/content type
+must match the parsed actual value. Oversize is 413; a mismatch is 400. Format identification is
+left to the image/video workers (no API magic sniffing), and the transformation signature plus the
+workers own the output/format bounds.
+
 0. The main application mints a stateless upload permission (`POST /api/admin/upload-permission`): the service generates the upload id (UUIDv4) and returns it with the signed `up3_` token. No permission row exists.
 1. The API verifies the Ed25519 signature and claims, reserves one regional Hazelcast use keyed by the upload id (entry TTL equals the signature expiry, maximum three uses), and uses the permission's upload id and visibility. It reserves a fresh original asset id and writes the file to the staging placement; no registry row exists yet. The asset id is the object prefix, so keys cannot collide (a staging collision reserves a fresh id). A request without a permission is rejected unless `media.upload-permission.required=false`; a failed upload keeps its spent use.
 2. The API resolves named transformations, builds the `UploadJobContext` (upload id, original asset id as execution identity, original-file descriptor, names, visibility, webhook flag), and sends the worker a command with the source object location, staging result placement, and resolved operations — no repository entities or reserved result asset ids.

@@ -30,6 +30,7 @@ public class UploadPreparation {
 
     private final ObjectStore objectStore;
     private final UploadPermissionValidator uploadPermissionValidator;
+    private final UploadIntakeProperties uploadIntakeProperties;
 
     /** Pure validation, before transformation resolution or any reservation and storage calls. */
     ValidatedFile validate(StartMediaUpload.Request request, long bytes, @Nullable String contentType) {
@@ -38,6 +39,10 @@ public class UploadPreparation {
             throw new IllegalArgumentException("the extension of the upload is required");
         if (bytes <= 0)
             throw new IllegalArgumentException("the uploaded file is empty");
+        if (bytes > uploadIntakeProperties.maxFileSize().toBytes())
+            throw new UploadTooLargeException(
+                    "the uploaded file is larger than the intake limit: "
+                            + bytes + " > " + uploadIntakeProperties.maxFileSize().toBytes());
         if (request.desiredBytes() != null && request.desiredBytes() != bytes)
             throw new IllegalArgumentException("the file size does not match the expected value");
         var resolvedContentType = contentType == null ? Asset.defaultContentType() : contentType;
