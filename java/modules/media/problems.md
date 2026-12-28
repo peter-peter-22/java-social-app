@@ -41,6 +41,22 @@ a late media finalize; retention is longer than the media finalizing deadline, a
 cancellation tombstone can close that residual race. The social cleanup deletes only unconfirmed
 receipts; confirmed attachment history stays.
 
+## Deleted objects remain as noncurrent versions
+The media bucket is versioned and replicated, and deleting an upload only writes delete markers;
+every earlier version of a deleted or replaced object stays in both sites' media buckets. Deletion
+propagation itself is in place (delete-marker replication), so a deleted upload is not readable
+through the media API, but there is no noncurrent-version retention (ILM) rule yet. Adding one
+needs a retention decision and a certificate run against the pinned Silo image with replication
+(the two-site suite currently treats lifecycle execution as out of scope). Accepted until a
+production deployment defines the retention policy.
+
+## Static admin key has no rotation overlap
+`media.admin-key` (`X-Admin-Key`) is a single static key. Unlike the upload-permission (Ed25519),
+download-token, and webhook keys, it has no previous-key pair, so rotating it needs a coordinated
+restart of the media API, the social API, and the workers. The admin endpoints are additionally
+meant to be reachable only from the social API and workers at the production gateway/network
+layer. Deferred with that deployment work.
+
 ## Original EXIF metadata
 The public image/video path no longer exposes source EXIF/GPS metadata: image and video uploads
 require an incoming transformation, the worker replaces the original with the transformed result,

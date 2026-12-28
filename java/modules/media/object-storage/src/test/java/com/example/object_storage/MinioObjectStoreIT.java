@@ -7,7 +7,9 @@ import com.example.media.contract.object.ObjectPrefix;
 import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.ObjectStore;
 import com.example.object_storage.regional.MinioConfig;
+import com.example.object_storage.regional.MinioProperties;
 import io.minio.GetBucketLifecycleArgs;
+import io.minio.GetBucketPolicyArgs;
 import io.minio.GetBucketVersioningArgs;
 import io.minio.GetObjectTagsArgs;
 import io.minio.StatObjectArgs;
@@ -23,8 +25,13 @@ import org.springframework.core.io.ClassPathResource;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -49,6 +56,8 @@ public class MinioObjectStoreIT extends MinioIntegrationTest {
     private ObjectStore objectStore;
     @Autowired
     private MinioConfig minioConfig;
+    @Autowired
+    private MinioProperties minioProperties;
 
     @TempDir
     Path tempDir;
@@ -75,6 +84,33 @@ public class MinioObjectStoreIT extends MinioIntegrationTest {
         assertThat(minioConfig.getClient("test").getBucketVersioning(
                 GetBucketVersioningArgs.builder().bucket(MEDIA_BUCKET).build()).status())
                 .isEqualTo(VersioningConfiguration.Status.ENABLED);
+    }
+
+    @Test
+    void reconciliationLeavesBothBucketsPrivate() throws Exception {
+        var client = minioConfig.getClient("test");
+        for (var bucket : List.of(STAGING_BUCKET, MEDIA_BUCKET)) {
+            // The SDK maps NoSuchBucketPolicy to an empty policy: no anonymous policy is set.
+            assertThat(client.getBucketPolicy(GetBucketPolicyArgs.builder().bucket(bucket).build()))
+                    .as("bucket policy of %s", bucket)
+                    .isEmpty();
+        }
+
+        var ref = stagingPrefix().resolve("private.txt");
+        var source = new ClassPathResource("test.txt").getFile().toPath();
+        objectStore.put(ref, source, CONTENT_TYPE);
+
+        // A client without credentials must not be able to read a stored object.
+        var request = HttpRequest.newBuilder(
+                        URI.create(minioProperties.regions().getFirst().endpoint()
+                                + "/" + ref.bucket() + "/" + ref.key()))
+                .GET()
+                .timeout(Duration.ofSeconds(10))
+                .build();
+        try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()) {
+            var response = http.send(request, HttpResponse.BodyHandlers.discarding());
+            assertThat(response.statusCode()).isEqualTo(403);
+        }
     }
 
     @Test

@@ -1,6 +1,6 @@
 # Media cloud multi-region plan
 
-Status: steps 1–5 implemented; step 6 upload-intake and worker-hardening portions implemented, with the remaining abuse/security controls and production-runtime hardening marked deferred; step 7 planned.
+Status: steps 1–5 implemented; step 6 upload-intake, worker-hardening, and abuse-control portions implemented, and the security/ops slice triaged (items already satisfied by the code are recorded as done, deployment-platform controls are documented as requirements, version retention and production-runtime hardening stay deferred); step 7 planned.
 Binding conventions discovered by this work belong in the root `java/AGENTS.md` when the change is committed.
 
 ## Goal
@@ -282,8 +282,9 @@ Independent verification:
 
 ## Step 6 — Abuse resistance and operational hardening
 
-Status: the upload-intake, worker-hardening, and abuse-control parts are implemented; security/ops work
-and production-runtime hardening remain planned/deferred.
+Status: the upload-intake, worker-hardening, and abuse-control parts are implemented; the security/ops
+slice is triaged below (satisfied by existing code, deployment requirements, or deferred);
+production-runtime hardening remains deferred.
 
 Goal: make the cloud resilient to resource abuse and operational failure using standard controls.
 
@@ -328,13 +329,37 @@ Work:
   multipart cleanup were implemented in step 5.
 - Not implemented / deferred in this abuse-control slice: gateway-level global rate limiting (the
   legacy nginx edge is frozen and has no upload route; the app filter is the executable control and
-  the production gateway should add the same limit), auth/login rate limiting, and the broader
-  security/ops controls below.
-- Security/ops (planned): private buckets, least-privilege per-region credentials, TLS, encryption at
-  rest; DB TLS/least-privilege users; admin endpoint network restriction and secret rotation (optional
-  mTLS/service tokens); webhook post-commit delivery + social reconciliation on confirmation; download
-  token TTL/private cache; DB backups/PITR with restore drill; replication-lag monitoring and alerts;
-  deletion propagation/version retention policy.
+  the production gateway should add the same limit) and auth/login rate limiting.
+- Security/ops triage:
+  - Satisfied by existing code (no new work; no outbox/reconciliation job): webhook post-commit
+    delivery + social reconciliation on confirmation (the success/failure webhook is sent after the
+    finalize commit with bounded recoverable-only retries; a lost webhook leaves the social receipt
+    `ISSUED`, and `MediaConfirmation` still confirms by reading the manifest from media, so a
+    delayed retry adds nothing); download token TTL + private cache (`media.download-token.*`:
+    15m default/1h max clamp, `private, max-age=300` reads, `no-store` issuance); deletion
+    propagation (delete-marker replication with `delete,delete-marker,existing-objects`, certified
+    by the two-site suite); private buckets (no bucket policy is ever written, no presigned URLs;
+    reads and writes go through the API; locked by a `MinioObjectStoreIT` assertion).
+  - Documented deployment requirements for the production platform, not code
+    (`modules/media/deployment/AGENTS.md`): TLS for the API, MinIO `https://` endpoints, DB
+    `sslmode=verify-full`, worker↔API; least-privilege per-site credentials (home staging/media
+    read-write + bucket config while reconciliation is enabled, peer sites media read-only, workers
+    home staging only; the replication bootstrap needs replication-configuration permission and the
+    script currently uses the same `MINIO_*` credentials); encryption at rest (MinIO SSE/KMS,
+    CockroachDB); DB role least-privilege (the API runs Liquibase + region bootstrap at startup, so
+    its role needs DDL until a migration step is split); admin endpoints (`/api/admin/**`,
+    `/api/completion/**`) restricted to social/workers at the gateway; DB backups/PITR with a
+    restore drill (MinIO replication is not a backup); replication-lag alerting once the
+    observability stack exists (`mc replicate status --json` `remoteTargets[].isOnline` is the
+    diagnostic surface).
+  - Deferred, not needed for the current goal: webhook outbox/durable delivery (confirmation
+    re-reads the manifest; cleanup expires stale receipts), replication-lag monitoring/alerts (no
+    observability stack), optional admin mTLS/service tokens and admin-key rotation overlap (rotation
+    with a previous-key overlap exists for the Ed25519 upload permission, download token, and
+    webhook keys), noncurrent-version retention/ILM on the versioned media bucket (accepted
+    limitation in `modules/media/problems.md`), DB backup/PITR automation, production container
+    hardening. The stale MinIO SDK vulnerability comment in `gradle/libs.versions.toml` is corrected:
+    8.6.0 is the patched release for the only published minio-java advisory (CVE-2025-59952).
 
 Independent verification:
 
@@ -344,9 +369,17 @@ Independent verification:
   state); media filter tests (`UploadRateLimitFilterTest` for per-IP 429, in-flight 503, and ignored
   non-upload requests); `LoggingEmailVerificationSenderTest` for token-free logs; and refreshed
   `:social-api:integrationTest`, `:media-api:integrationTest`, and both `verifyOpenApi` tasks.
-- Remaining/planned verification: gateway-level global rate limiting; auth endpoint rate limiting;
-  wrong-magic and additional format/output-bound rejection (worker-owned or undecided, not implemented
-  in this step); webhook idempotency/retry and confirmation reconciliation beyond the existing tests;
+- Security/ops slice: `MinioObjectStoreIT` locks the private buckets (no bucket policy on `staging`
+  or `media`; an anonymous read is 403). Webhook post-commit ordering/failure and idempotent
+  outcome application are covered by `CompleteMediaUploadTest`, `FailMediaUploadTest`, and
+  `MediaOutcomeWebhookServiceTest`; confirming from a still-`ISSUED` receipt by
+  `MediaConfirmationTest`; download-token TTL/rotation and private cache by
+  `DownloadTokenServiceTest`/`DownloadTokenPropertiesTest`; delete-marker replication by
+  `:object-storage:serviceVerificationTest`. Deployment security requirements are documented in
+  `modules/media/deployment/AGENTS.md`.
+- Remaining/planned verification (production gateway/platform, out of the current goal):
+  gateway-level global rate limiting; auth endpoint rate limiting; wrong-magic and additional
+  format/output-bound rejection (worker-owned or undecided, not implemented in this step);
   documented restore/DR drill and replication-lag checks; production non-root/read-only/cgroup/network
   policy checks.
 

@@ -25,8 +25,11 @@ archunit = "1.5.1"
 # here instead of imported from the BOM.
 jackson-databind = "3.1.4"
 
-# The Minio client of the object-storage adapter.
-minio = "8.6.0" # TODO: upgrade, contains security vulnerability
+# The Minio client of the object-storage adapter. 8.6.0 is the patched release for the only
+# published minio-java advisory (CVE-2025-59952 / GHSA-h7rh-xfpj-hpcm, which it fixes by moving
+# to simple-xml-safe) and is the newest release. The upstream SDK is unmaintained, so a dependency
+# scan or replacement belongs to the deferred production hardening pipeline.
+minio = "8.6.0"
 
 # The libvips bindings of the image worker.
 vips-ffm = "1.9.8"
