@@ -8,7 +8,7 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
 
 - [x] Add raw uploads.
 
-- [ ] Test multi region object storage behavior in reproducible integration test.
+- [x] Test multi region object storage behavior in reproducible integration test.
 
 - [x] Build a minimal functioning post creation web API.
 
@@ -31,9 +31,9 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
 # Verify the behavior of the used services
 
 Some behavior for the used services is assumed and need to be tested.
-- [ ] Check how the Minio replication works between regions. 
+- [x] Check how the Minio replication works between regions.
 - [ ] Check if the Minio object life-cycle policies are actually applied to multipart uploads and existing temporal objects.
-- [ ] Check how the CockroachDB replication works between regions.
+- [x] Check how the CockroachDB replication works between regions.
 
 These tests should be done with container tests those are not parts of the main application tests.
 The tests are excepted to be slow, running them regularly along with the other tests must be avoided.
@@ -56,6 +56,9 @@ How the complete deployment will work?
 Discover kubernetes, AWS, Azure, ect.
 
 Complete the architecture example tutorials.
+
+The deferred production preparations (runtime hardening, TLS, credentials, backups, observability)
+are listed in `production-preparations.md`.
 
 # Expand
 

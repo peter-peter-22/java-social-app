@@ -26,8 +26,8 @@ import org.springframework.web.bind.annotation.RestController;
  * idempotently on the job context.
  *
  * <p>The answers stop the worker's retries: success (including a duplicate delivery) is 204, a
- * result the upload job can never accept (already failed, or a different attempt) is a 4xx, and an
- * unexpected failure is 500.</p>
+ * result the upload job can never accept (its asset was already cleaned up or finalized
+ * inconsistently) is a 4xx, and an unexpected failure is 500.</p>
  */
 @RestController
 @RequestMapping("/api")

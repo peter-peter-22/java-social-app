@@ -15,7 +15,7 @@ come from it.
   that call is minutes, not seconds.
 - Async: the API publishes the command to `media.worker.video-transform`; the worker runs the same
   use case and posts the result to `/api/completion/video`. Unrecoverable failures dead-letter to
-  `media.worker.video-transform.failed`, where the API marks the attempt failed.
+  `media.worker.video-transform.failed`, where the API reports the terminal failure webhook.
 
 The worker writes its results to the staging placement the command names. Every execution allocates
 a fresh asset id and prefix for each output, so a retried or redelivered command never overwrites

@@ -50,10 +50,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
       security:
@@ -82,10 +83,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
       security:
@@ -118,10 +120,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
       security:
@@ -157,8 +160,9 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
       security:
@@ -194,8 +198,9 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/admin/upload/{uploadId}:
@@ -220,10 +225,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
       security:

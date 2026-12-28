@@ -62,10 +62,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/upload/raw:
@@ -106,10 +107,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/upload/image:
@@ -159,10 +161,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/get/video/{uploadId}/{version}.{extension}:
@@ -240,10 +243,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/get/image/{uploadId}/{version}.{extension}:
@@ -321,10 +325,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/get/raw/{uploadId}/{version}.{extension}:
@@ -402,10 +407,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/get/image/{uploadId}/{transformation}/{version}/{relativePath}:
@@ -482,10 +488,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/get/video/{uploadId}/{transformation}/{version}/{relativePath}:
@@ -562,10 +569,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/get/image/{uploadId}/{transformation}/{version}.{extension}:
@@ -642,10 +650,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
   /api/get/video/{uploadId}/{transformation}/{version}.{extension}:
@@ -722,10 +731,11 @@ paths:
         "400":
           description: "Bad input: the request can never succeed as sent."
         "404":
-          description: "Unknown upload, variant, or attempt."
+          description: Unknown upload or variant.
         "409":
-          description: "The attempt can never accept this result (failed, cleaned\
-            \ up, or another attempt)."
+          description: "The upload cannot accept this request in its current state\
+            \ (already finalized, cleaned up, or the outcome contradicts the committed\
+            \ state)."
         "500":
           description: Unexpected failure.
 components:

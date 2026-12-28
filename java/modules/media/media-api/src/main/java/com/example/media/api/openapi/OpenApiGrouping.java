@@ -72,10 +72,11 @@ public class OpenApiGrouping {
                             key -> new ApiResponse().description(
                                     "Bad input: the request can never succeed as sent."));
                     responses.computeIfAbsent("404",
-                            key -> new ApiResponse().description("Unknown upload, variant, or attempt."));
+                            key -> new ApiResponse().description("Unknown upload or variant."));
                     responses.computeIfAbsent("409",
-                            key -> new ApiResponse().description("The attempt can never accept "
-                                    + "this result (failed, cleaned up, or another attempt)."));
+                            key -> new ApiResponse().description("The upload cannot accept this "
+                                    + "request in its current state (already finalized, cleaned up, "
+                                    + "or the outcome contradicts the committed state)."));
                     responses.computeIfAbsent("500",
                             key -> new ApiResponse().description("Unexpected failure."));
                     ApiResponse forbidden = responses.get("403");

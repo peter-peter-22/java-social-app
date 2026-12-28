@@ -6,41 +6,51 @@
 title Async upload sequence (blocking differs only in control flow)
 
 actor Client
+participant "social-api" as SOCIAL
 participant "media-api" as API
-database "registry" as REG
-database "Minio" as S3
-participant "media.worker.exchange\n+ command queue" as Q
+database "CockroachDB\n(media database)" as DB
+database "MinIO site\nstaging / media" as S3
+participant "RabbitMQ\nmedia.worker.exchange\n+ command queue" as Q
 participant "worker\n(TransformListener)" as W
 participant "media-api\nWorkerCompletionController" as C
-participant "dead-letter\nfailed queue" as DLQ
+participant "failed queue\nmedia.worker.*.failed" as DLQ
 
-Client -> API : POST upload (async=true)
-API -> REG : reserve permission use +\nregister FINALIZING original + PENDING attempt
-API -> S3 : put TEMPORARY original
-API -> Q : publish TransformCommand\n(source, placement, outputs in wire order)
-API --> Client : 202 queued (attempt PENDING)
+note right of SOCIAL
+  POST /api/admin/upload-permission returns
+  the upload id and the Ed25519-signed up3_ token
+  (no DB row); social stores an upload receipt
+end note
+
+Client -> API : POST /api/upload/image|video\n(async=true, permission as e/s/k)
+API -> API : verify Ed25519 signature + claims,\nreserve one Hazelcast use\n(max 3, TTL = expiry)
+API -> S3 : put original to staging\n(conditional write, fresh asset id)
+API -> Q : publish TransformCommand\n(source ref, staging placement,\noutputs, job context)
+API --> Client : 202 queued (nothing registered in DB)
 
 Q -> W : consume command
-W -> S3 : download source
-W -> S3 : put TEMPORARY results\n(fresh asset ids per execution)
-W -> C : POST result (completionPath)
+W -> S3 : download source (staging)
+W -> S3 : put results to staging\n(fresh asset ids per execution)
+W -> C : POST /api/completion/image|video\n(admin key, echoed job context)
 
-C -> API : CompleteMediaUpload.complete(attemptId, result)
-API -> REG : insert FINALIZING result rows
-API -> REG : attach source metadata (FK: original must exist)
-API -> S3 : setLifetime PERMANENT (kept refs;\nfails on expired/missing object)
-API -> REG : guarded FINALIZING→READY +\nupload + variants + SUCCESS (one tx)
-C --> W : 204 (ack; duplicates also 204)
+C -> API : CompleteMediaUpload.complete(job, result)
+API -> DB : tx1: insert kept assets + metadata\nFINALIZING (region = media.region)
+API -> S3 : promote: server-side copy\nstaging→media (missing source fails;\nstaging source deleted best-effort)
+API -> DB : tx2: insert upload row (global PK)\n+ variants, assets FINALIZING→READY
+API -> SOCIAL : signed outcome webhook\n(SUCCEEDED, after commit; notification)
+C --> W : 204 (stop retries; duplicate\ncompletion is idempotent)
 
 group retry / give-up
-  W -> W : recoverable (transport/5xx/storage-transient):\n  retry with fresh asset ids
-  W -> DLQ : unrecoverable or exhausted\n  (reject to dead-letter exchange)
-  DLQ -> API : FailedListener\n  API -> REG : finishAttempt FAILED +\n  revoke remaining permission uses
+  W -> W : recoverable failure (transport/5xx):\nretry with fresh asset ids
+  W -> DLQ : unrecoverable or retry budget\nexhausted (reject to dead-letter exchange)
+  DLQ -> API : failed listener → FailMediaUpload
+  API -> SOCIAL : signed failure webhook\n(when no upload exists)
 end
 
 group late / slow result
-  API -> REG : AssetCleanup: timed-out FINALIZING→DELETED\n  (+ close PENDING attempts)
-  C --> W : 409 on late result\n  (guarded READY update / FK: retry cannot succeed)
+  API -> DB : AssetCleanup: FINALIZING older than\nfinalizing-max-duration → DELETED
+  API -> S3 : delete media objects, then rows
+  C --> W : 409 when the asset was already\ncleaned up (stop retries)
+  note over S3 : staging objects expire by the\nstaging bucket lifecycle
 end
 @enduml
 ```

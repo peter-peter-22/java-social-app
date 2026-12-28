@@ -1,34 +1,39 @@
 @startuml
 ' ArchiMate technology + application view of the media service (existing only: no CDN, no live-streams).
-' Behavior lives in upload-sequence.puml + AGENTS.md; queue details in rabbitmq.md.
+' Behavior lives in upload-sequence.puml + AGENTS.md; queue details in rabbitmq.md; regions in deployment/AGENTS.md.
 ' Syntax: https://plantuml.com/archimate-diagram
 !theme plain
-title Media service — deployables and connections
+title Media service — regional deployment and connections
 
-archimate #Application "media-client\n(Java SDK)" as client <<application-component>>
-archimate #Application "media-api\n:8090" as api <<application-component>>
-archimate #Application "image-worker\n:8092 (host :8082)" as imageWorker <<application-component>>
-archimate #Application "video-worker\n:8093 (host :8084)" as videoWorker <<application-component>>
-archimate #Technology "RabbitMQ broker\n:5672 (+mgmt :15672)" as rabbit <<technology-device>>
-archimate #Technology "CockroachDB\n:26257 (+ui :8081)" as db <<technology-device>>
-archimate #Technology "Minio (S3 API)\n:9000 (+console :9001)" as minio <<technology-device>>
+archimate #Application "browser / media-client" as client <<application-component>>
+archimate #Application "social-api" as social <<application-component>>
+archimate #Application "media-api\n(region A)" as apiA <<application-component>>
+archimate #Application "image-worker\nvideo-worker\n(region A)" as workersA <<application-component>>
+archimate #Technology "RabbitMQ\n(region A)" as rabbitA <<technology-device>>
+archimate #Technology "MinIO site A\nstaging (regional)\nmedia (versioned)" as minioA <<technology-device>>
+archimate #Technology "MinIO site B\nmedia (versioned)" as minioB <<technology-device>>
+archimate #Technology "CockroachDB\nmulti-region media DB\nSURVIVE ZONE FAILURE" as db <<technology-device>>
 
-client -down-> api : "HTTP REST\n/api/upload/*, /api/get/*,\n/api/admin/*, /api/completion/*"
-api -right-> imageWorker : "blocking HTTP POST\n/api/transform/image"
-api -right-> videoWorker : "blocking HTTP POST\n/api/transform/video"
-api -down-> rabbit : "AMQP publish\nTransformCommand"
-rabbit -down-> imageWorker : "consume\nmedia.worker.image-transform"
-rabbit -down-> videoWorker : "consume\nmedia.worker.video-transform"
-imageWorker -up-> api : "HTTP POST result\n/api/completion/image"
-videoWorker -up-> api : "HTTP POST result\n/api/completion/video"
-api -left-> db : "JDBC\nregistry (Liquibase)"
-imageWorker -left-> minio : "S3\nTEMPORARY results"
-videoWorker -left-> minio : "S3\nTEMPORARY results"
-api -left-> minio : "S3\noriginals, results,\nsetLifetime, get/download"
+client -right-> apiA : HTTP REST\n/api/upload/*, /api/get/*,\n/api/admin/* (key), /api/completion/*
+social -> apiA : issue upload permission,\nread manifest, delete upload\n(X-Admin-Key)
+apiA -right-> workersA : blocking HTTP POST\n/api/transform/{image|video}
+apiA -down-> rabbitA : AMQP publish\nTransformCommand
+rabbitA -down-> workersA : consume\nmedia.worker.{image|video}-transform
+workersA -up-> apiA : HTTP POST result\n/api/completion/{image|video}
+apiA -left-> db : JDBC\nregistry (Liquibase + regions)
+apiA -down-> minioA : S3\nstaging: put, promote copy\nmedia: promote, read by asset region
+workersA -down-> minioA : S3 staging only\ndownload source, put results
+minioA -down-> minioB : async bucket replication\n(delete, delete-marker, existing-objects)
+apiA ..> minioB : reads of assets homed in\nregion B (media, read-only)
+apiA ..> social : signed outcome webhook\n(optional, notification only)
 
-note bottom of rabbit
+note bottom of rabbitA
   Dead-lettered commands land in
-  media.worker.*.failed where the
-  API marks the attempt FAILED.
+  media.worker.*.failed where the API
+  reports the terminal failure webhook.
+end note
+note bottom of minioA
+  Each region reconciles only its own site;
+  staging is never replicated.
 end note
 @enduml

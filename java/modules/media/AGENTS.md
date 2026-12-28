@@ -147,6 +147,20 @@ that runs the cleanup elsewhere (a cron job, a queue, a dedicated cleaner deploy
 the trigger. The trigger is one `@Scheduled(fixedDelay)` task: cycles never overlap inside one
 instance.
 
+## Multi-region verification
+
+- Single-region path: `:media-api:integrationTest` (`EndToEndTest`) and `:social-api:integrationTest`
+  (`PostUploadEndToEndTest`) over the compose stack.
+- Database: `:media-registry:serviceVerificationTest` (three-region and one-region clusters, real
+  migrations, bootstrap and ports) and `:cockroach-db:serviceVerificationTest` on
+  `cockroachdb/cockroach:v25.3.2`.
+- Object storage: `:object-storage:serviceVerificationTest` (two Silo sites,
+  `docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z` and the matching `pgsty/mc`): two-way `media`
+  replication, delete markers, catch-up, regional `staging`, and the deployment bootstrap script.
+- The measured results and image versions are kept in each suite's `AGENTS.md`. A real two-region
+  deployment check and a backup/restore drill remain production tasks
+  (`../../planning/production-preparations.md`).
+
 ## Reads, visibility, and download tokens
 
 An upload is `PUBLIC` or `PRIVATE`; the visibility is chosen by the upload permission and stored on the finalized upload. The upload id is a UUID, so it
@@ -199,9 +213,8 @@ metadata in the output. The video output is locked the same way by `VideoProcess
 
 ## Future work (planned, not built)
 
-Leave room for, but do not build yet: on-demand transformations, completion
-webhooks, and the full CDN. A new media kind is another deployable that selects a `WorkerMedia`
-constant and supplies its processing adapter.
+Leave room for, but do not build yet: on-demand transformations and the full CDN. A new media kind
+is another deployable that selects a `WorkerMedia` constant and supplies its processing adapter.
 
 The API reads every object of a variant: a variant object is addressed by its path relative to the
 variant (`/api/get/{image|video}/{uploadId}/{transformation}/{version}/{relativePath}`), so an HLS
@@ -216,6 +229,6 @@ The full CDN is deferred in two independent steps:
   cache key is `$uri` (the version is part of it; never the query with `e`, `s`, or `k`), and a
   token-less private request must never reach the cache. Until then browser caching works through
   the API headers.
-- Direct Minio proxying needs an upload-key → asset-prefix/variant resolver at the edge, a credential
+- Direct Minio proxying needs an upload-id → asset-prefix/variant resolver at the edge, a credential
   for Minio or the resolver served through `auth_request`, private-cache isolation, and regional
-  routing and replication.
+  routing (the `media` replication already exists).

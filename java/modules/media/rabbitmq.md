@@ -11,7 +11,7 @@ Binding rule: queue, exchange, and routing-key names come only from `MediaQueue`
 | Video command queue | `media.worker.video-transform` + `video.transform` routing key | Same for video. Dead-lettered with `video-transform.failed`. |
 | Dead-letter exchange | `media.worker.dead-letter.exchange` | Receives given-up commands. |
 | Image failed queue | `media.worker.image-transform.failed` + `image-transform.failed` key | Consumed by the API (`ImageTransformFailedListener` → `FailMediaUpload`). |
-| Video failed queue | `media.worker.video-transform.failed` + `video-transform.failed` key | Same for video (`VideoTransformFailedListener` → `FailVideoUpload`). |
+| Video failed queue | `media.worker.video-transform.failed` + `video-transform.failed` key | Same for video (`VideoTransformFailedListener` → `FailMediaUpload`). |
 
 Declarations: the API declares exchange + both command queues + DLX + both failed queues (`media-api/.../rabbit/MediaRabbitConfiguration`); each worker declares only its own command queue from its `WorkerMedia` constant (`media-worker-spring/.../WorkerRabbitConfiguration`). Same arguments on both sides (durable + DLX + routing key), so neither side can drift.
 
@@ -32,7 +32,7 @@ Declarations: the API declares exchange + both command queues + DLX + both faile
 
 - `WorkerCompletionController` answers: success incl. duplicates → 204 (stop retries); `IllegalStateException`/`AssetStatusConflictException`/`DataIntegrityViolationException`/`UploadOutcomeWebhookException` → 409 (the job can never accept, stop retries); `IllegalArgumentException` → 400 (wrong job context); else 500 (retry).
 - `CompleteMediaUpload.complete` is idempotent on the upload id: an existing upload is returned. The finalize runs tx1 (register kept assets FINALIZING), promotion (server-side staging→media copy), tx2 (READY + upload row + variants), then sends the success webhook after the commit as a notification (a rejection is logged and does not unpublish the upload).
-- `FailMediaUpload` reports the terminal failure webhook when no upload exists; duplicate/losing jobs are no-ops. There are no attempt rows to update.
+- `FailMediaUpload` reports the terminal failure webhook when no upload exists; duplicate/losing jobs are no-ops.
 
 ## Payload
 

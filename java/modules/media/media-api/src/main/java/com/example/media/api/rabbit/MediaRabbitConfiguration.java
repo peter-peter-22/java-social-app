@@ -27,7 +27,7 @@ public class MediaRabbitConfiguration {
         return ExchangeBuilder.directExchange(MediaQueue.EXCHANGE).durable(true).build();
     }
 
-    /** The command queue; dead-lettered commands are the attempts the worker gave up on. */
+    /** The command queue; dead-lettered commands are the jobs the worker gave up on. */
     @Bean
     Queue imageTransformQueue() {
         return transformQueue(MediaQueue.IMAGE_TRANSFORM, MediaQueue.IMAGE_FAILED_ROUTING_KEY);

@@ -11,6 +11,6 @@ checked-in `social-public.yaml`.
 - Access JWTs are supplied per request by the facade. Never add logging interceptors.
 - `SocialRestError` carries the HTTP status only, never a response body or credential.
 - The package contains no displayer or React logic. Attachment types are the future displayer
-  contract: `displayFormat`, `deliveryProtocol`, `uploadKey`, transformation names/versions, asset
+  contract: `displayFormat`, `deliveryProtocol`, `uploadId`, transformation names/versions, asset
   versions, extensions, and image/video metadata.
 - Toolchain mirrors `media-rest`: pnpm workspace, orval 7 + axios 1 + zod 4, Vite library mode.
