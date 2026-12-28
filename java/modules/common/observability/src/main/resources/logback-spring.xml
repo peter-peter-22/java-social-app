@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The shared logging configuration of every deployable: console output plus the OpenTelemetry
+  Logback appender. The appender gets the application's OpenTelemetry SDK from
+  ObservabilityAutoConfiguration; trace_id and span_id ride on the exported records. The MDC keys
+  below are attached as structured attributes (Loki queries them as structured metadata, not indexed
+  labels, so high-cardinality ids stay cheap).
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <appender name="OTEL" class="io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender">
+        <captureMdcAttributes>user.id,upload.id,receipt.id,asset.id,media.kind,transformation.name,region,entrypoint,upload.purpose</captureMdcAttributes>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="OTEL"/>
+    </root>
+</configuration>

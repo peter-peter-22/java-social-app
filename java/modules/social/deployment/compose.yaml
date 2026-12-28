@@ -34,6 +34,11 @@ services:
       MEDIA_SOCIAL_WEBHOOK_URL: "http://host.docker.internal:8100/api/internal/media-webhooks/upload-outcome"
       MEDIA_WORKER_BASE_URL: "http://image-worker:8092"
       MEDIA_VIDEO_WORKER_BASE_URL: "http://video-worker:8093"
+      # Opt-in observability, same as the workers: the integration tests keep the exporters off.
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://host.docker.internal:4318"
+      MANAGEMENT_TRACING_ENABLED: "${OBSERVABILITY_ENABLED:-false}"
+      MANAGEMENT_LOGGING_EXPORT_OTLP_ENABLED: "${OBSERVABILITY_ENABLED:-false}"
+      MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "${OBSERVABILITY_ENABLED:-false}"
     volumes:
       - ../../media/media-api/build/libs/media-api-0.0.1-SNAPSHOT.jar:/workspace/jar.jar
       - ../../media/deployment/entrypoint.bash:/entrypoint.bash:ro

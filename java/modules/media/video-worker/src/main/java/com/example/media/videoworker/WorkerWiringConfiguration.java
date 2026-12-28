@@ -8,6 +8,9 @@ import com.example.media.videoworker.transform.VideoProcessing;
 import com.example.media.worker.TransformMedia;
 import com.example.media.worker.spring.ApiCompletionClient;
 import com.example.media.worker.spring.CompletionClientFactory;
+import com.example.media.worker.spring.TransformObserver;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -37,13 +40,16 @@ public class WorkerWiringConfiguration {
     TransformVideo transformVideo(
             ObjectStore objectStore,
             VideoProcessing videoProcessing,
+            ObservationRegistry observations,
+            MeterRegistry meters,
             @Value("${media.worker.max-concurrent-transforms:1}") int maxConcurrentTransforms,
             @Value("${media.worker.acquire-timeout-ms:30000}") long acquireTimeoutMs
     ) {
         return new TransformVideo(
                 new TransformMedia(objectStore, "video-worker", maxConcurrentTransforms,
                         Duration.ofMillis(acquireTimeoutMs)),
-                videoProcessing);
+                videoProcessing,
+                new TransformObserver(observations, meters, WorkerMedia.VIDEO));
     }
 
     /**
@@ -63,6 +69,7 @@ public class WorkerWiringConfiguration {
      */
     @Bean
     ApiCompletionClient<VideoTransformResult> apiCompletionClient(
+            ObservationRegistry observations,
             @Value("${media.api.base-url}") String apiBaseUrl,
             @Value("${media.api.max-retries:3}") long maxRetries,
             @Value("${media.api.retry-delay-ms:200}") long retryDelayMs,
@@ -71,6 +78,7 @@ public class WorkerWiringConfiguration {
             @Value("${media.api.admin-key:dev-admin-key}") String adminKey
     ) {
         return CompletionClientFactory.create(
-                apiBaseUrl, WorkerMedia.VIDEO, maxRetries, retryDelayMs, connectTimeoutMs, readTimeoutMs, adminKey);
+                apiBaseUrl, WorkerMedia.VIDEO, maxRetries, retryDelayMs, connectTimeoutMs, readTimeoutMs,
+                adminKey, observations);
     }
 }

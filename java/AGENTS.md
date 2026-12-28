@@ -92,5 +92,28 @@ Binding rules for the whole project. Each rule has one home: it is enforced in t
 - Finalization promotes kept objects with a server-side copy staging→media; a missing source fails the copy (the existence check), and the staging source is deleted best-effort after the copy. Permanent media keys are fresh asset-id keys and are never reused, so the copy has no no-replace guard and no pre-copy existence check (a stat-before-copy check is racy and omitted). The pinned Silo image ignores CopyObject destination `If-None-Match`: `modules/media/object-storage/src/serviceVerificationTest/AGENTS.md`.
 - Reconciliation configures only the local site (the configured home region): the staging bucket and its expire-all lifecycle, and the media bucket with versioning. It never touches a peer's buckets. The per-region media replication targets and rules are configured by the idempotent deployment bootstrap `modules/media/deployment/configure-minio-replication.bash` using the pinned `pgsty/mc` image (see `modules/media/deployment/AGENTS.md`); a single-region deployment has no peers and needs no replication rule.
 
+### Observability
+- `modules/common/observability` (`:observability`) is the one home of the developer observability
+  stack: the shared `observability-defaults.yaml` (OTLP endpoints, sampling, resource attributes,
+  RabbitMQ observation flags), `logback-spring.xml` (console + OTel appender), `MdcContext`, and the
+  appender installer auto-configuration. Deployables import the YAML and depend on the module; do
+  not copy the management/OTLP block into a deployable.
+- Production `RestClient.Builder`s must set `.observationRegistry(observationRegistry)` (the
+  outbound HTTP observation and trace propagation). JDBC observation (`datasource-micrometer`) is
+  wired in `media-api` and `social-api` only. Manual spans use Micrometer `Observation`, not
+  `@Observed` (which needs AOP and is silently ignored without it).
+- Metrics use bounded tags only (`media.kind`, `purpose`, `action`, `operation`, bounded `reason`).
+  Never put upload ids, user ids, receipt ids, asset ids, or transformation names in metric tags;
+  those belong in spans and logs.
+- MDC keys captured by the OTel appender: `user.id`, `upload.id`, `receipt.id`, `asset.id`,
+  `media.kind`, `transformation.name`, `region`, `entrypoint`, `upload.purpose`. Always clear or
+  restore them with `MdcContext`/`finally`. The existing redaction rule still applies: raw tokens,
+  admin keys, webhook secrets/signatures, refresh tokens, and download query parameters never enter
+  logs, MDC, or span attributes.
+- The Grafana LGTM container is developer-only (`profiles: ["observability"]` in the media compose
+  deployment, `OBSERVABILITY_ENABLED=true` enables the compose exporters). The integration-test
+  compose runs leave the exporters off. Production observability stays in
+  `planning/production-preparations.md`; see `planning/observability.md` for the full map.
+
 ### Configuration
 - Shared configuration has one home (e.g. the `minio-defaults.yaml` of object-storage, imported by both deployables) and is overridden through environment variables. Do not duplicate yaml blocks verbatim between deployables.

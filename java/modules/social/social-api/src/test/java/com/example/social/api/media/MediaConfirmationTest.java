@@ -16,6 +16,8 @@ import com.example.social.contract.media.UploadReceiptStatus;
 import com.example.social.contract.port.MediaAttachmentRegistry;
 import com.example.social.contract.port.UploadReceiptRegistry;
 import com.example.social.contract.user.UserId;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -41,7 +43,8 @@ class MediaConfirmationTest {
     private final MediaAttachmentRegistry attachments = mock(MediaAttachmentRegistry.class);
     private final MediaAdminClient media = mock(MediaAdminClient.class);
     private final MediaConfirmation confirmation = new MediaConfirmation(
-            receipts, attachments, media, Clock.fixed(NOW, ZoneOffset.UTC));
+            receipts, attachments, media, Clock.fixed(NOW, ZoneOffset.UTC),
+            new SocialUploadMetrics(new SimpleMeterRegistry()), ObservationRegistry.NOOP);
 
     @Test
     void mapsAnImageManifestToTheSameDisplayDtoUsedEverywhere() {

@@ -15,6 +15,9 @@ dependencies {
     // minio
     implementation(libs.minio)
 
+    // observation of the object-store port calls (spans and metrics)
+    implementation("io.micrometer:micrometer-observation")
+
     // validation
     implementation("org.springframework.boot:spring-boot-starter-validation")
 

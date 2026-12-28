@@ -1,6 +1,7 @@
 package com.example.media.worker.spring;
 
 import com.example.media.contract.worker.TransformResult;
+import com.example.observability.MdcContext;
 import org.jspecify.annotations.NullMarked;
 
 import java.util.function.Function;
@@ -24,6 +25,8 @@ public abstract class TransformController<C, R extends TransformResult<?>> {
 
     /** Runs one transform command and returns the produced result. */
     public R transform(C command) {
-        return transform.apply(command);
+        try (var ignored = MdcContext.with("entrypoint", "http")) {
+            return transform.apply(command);
+        }
     }
 }

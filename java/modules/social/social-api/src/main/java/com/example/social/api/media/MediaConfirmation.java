@@ -20,7 +20,11 @@ import com.example.social.contract.media.VideoMetadata;
 import com.example.social.contract.port.MediaAttachmentRegistry;
 import com.example.social.contract.port.UploadReceiptRegistry;
 import com.example.social.contract.user.UserId;
+import com.example.observability.MdcContext;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
@@ -31,6 +35,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -39,6 +44,7 @@ import java.util.UUID;
  * finalized media manifests over HTTP; only then does the caller's transaction confirm the receipt
  * and persist the immutable snapshot. No client-supplied version, variant, or metadata is trusted.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @NullMarked
@@ -47,11 +53,24 @@ public class MediaConfirmation {
     private final MediaAttachmentRegistry attachments;
     private final MediaAdminClient media;
     private final Clock clock;
+    private final SocialUploadMetrics metrics;
+    private final ObservationRegistry observations;
 
-    public record PreparedAttachment(UUID receiptId, MediaAttachment attachment) {
+    public record PreparedAttachment(UUID receiptId, UploadPurpose purpose, MediaAttachment attachment) {
     }
 
     public List<PreparedAttachment> prepare(
+            UserId ownerId, List<UUID> receiptIds, Set<UploadPurpose> allowedPurposes) {
+        var observation = Observation.createNotStarted("social.upload.confirm.prepare", observations)
+                .highCardinalityKeyValue("user.id", ownerId.value().toString());
+        return observation.observe(() -> {
+            try (var ignored = MdcContext.with("user.id", ownerId.value().toString())) {
+                return prepareInternal(ownerId, receiptIds, allowedPurposes);
+            }
+        });
+    }
+
+    private List<PreparedAttachment> prepareInternal(
             UserId ownerId, List<UUID> receiptIds, Set<UploadPurpose> allowedPurposes) {
         if (new HashSet<>(receiptIds).size() != receiptIds.size())
             throw new MediaAttachmentRejectedException("an upload receipt may be used only once per request");
@@ -65,11 +84,23 @@ public class MediaConfirmation {
     }
 
     public void confirm(List<PreparedAttachment> prepared) {
-        var confirmedAt = clock.instant();
-        for (var attachment : prepared) {
-            attachments.confirmAndCreate(
-                    attachment.receiptId(), attachment.attachment(), confirmedAt);
-        }
+        var observation = Observation.createNotStarted("social.upload.confirm", observations);
+        observation.observe(() -> {
+            var confirmedAt = clock.instant();
+            for (var attachment : prepared) {
+                var purposeTag = attachment.purpose().name().toLowerCase(Locale.ROOT);
+                try (var ignored = MdcContext.with(Map.of(
+                        "receipt.id", attachment.receiptId().toString(),
+                        "upload.id", attachment.attachment().uploadId().toString(),
+                        "upload.purpose", purposeTag))) {
+                    attachments.confirmAndCreate(
+                            attachment.receiptId(), attachment.attachment(), confirmedAt);
+                    metrics.receiptConfirmed(attachment.purpose());
+                    log.info("Media attachment confirmed uploadId={} receiptId={} purpose={}",
+                            attachment.attachment().uploadId(), attachment.receiptId(), purposeTag);
+                }
+            }
+        });
     }
 
     private PreparedAttachment prepare(
@@ -86,7 +117,7 @@ public class MediaConfirmation {
 
         var manifest = readManifest(receipt.uploadId());
         validateManifest(receipt, manifest);
-        return new PreparedAttachment(receipt.id(), map(receipt, manifest));
+        return new PreparedAttachment(receipt.id(), receipt.purpose(), map(receipt, manifest));
     }
 
     private UploadManifest readManifest(UUID uploadId) {

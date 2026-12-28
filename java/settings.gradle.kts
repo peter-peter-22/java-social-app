@@ -3,6 +3,7 @@ rootProject.name = "java"
 include(
     // common
     ":cockroach-db",
+    ":observability",
 
     // media service
     ":object-storage",
@@ -25,6 +26,7 @@ include(
 
 // common
 project(":cockroach-db").projectDir = file("modules/common/cockroach-db")
+project(":observability").projectDir = file("modules/common/observability")
 
 // media service
 project(":object-storage").projectDir = file("modules/media/object-storage")

@@ -15,6 +15,7 @@ idea {
 
 dependencies {
     // modules
+    implementation(project(":observability"))
     implementation(project(":media-contract"))
     // The shared JSON shape of the worker messages and the transformation specs.
     implementation(project(":media-json"))

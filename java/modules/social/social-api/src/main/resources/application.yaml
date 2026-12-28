@@ -2,6 +2,11 @@ spring:
   application:
     name: social-api
 
+  # The shared observability defaults: OTLP endpoints, resource attributes, and sampling. The
+  # OTEL_* environment variables override the local collector defaults.
+  config:
+    import: "classpath:observability-defaults.yaml"
+
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:26257/defaultdb?sslmode=disable}
     username: ${SPRING_DATASOURCE_USERNAME:root}

@@ -36,6 +36,13 @@ services:
       # the host, so the worker reaches it through the host gateway.
       MEDIA_API_BASE_URL: "http://host.docker.internal:8090"
       MEDIA_ADMIN_KEY: "${MEDIA_ADMIN_KEY:-dev-admin-key}"
+      # Observability is opt-in for the compose services: the integration tests boot this stack
+      # without the LGTM container, so the OTLP exporters stay off by default. Set
+      # OBSERVABILITY_ENABLED=true with the observability profile to export to the LGTM container.
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://host.docker.internal:4318"
+      MANAGEMENT_TRACING_ENABLED: "${OBSERVABILITY_ENABLED:-false}"
+      MANAGEMENT_LOGGING_EXPORT_OTLP_ENABLED: "${OBSERVABILITY_ENABLED:-false}"
+      MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "${OBSERVABILITY_ENABLED:-false}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -75,6 +82,11 @@ services:
       # The completion call back to the API; the API runs on the host in the end-to-end test.
       MEDIA_API_BASE_URL: "http://host.docker.internal:8090"
       MEDIA_ADMIN_KEY: "${MEDIA_ADMIN_KEY:-dev-admin-key}"
+      # Opt-in observability, same as the image worker: the integration tests keep the exporters off.
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://host.docker.internal:4318"
+      MANAGEMENT_TRACING_ENABLED: "${OBSERVABILITY_ENABLED:-false}"
+      MANAGEMENT_LOGGING_EXPORT_OTLP_ENABLED: "${OBSERVABILITY_ENABLED:-false}"
+      MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "${OBSERVABILITY_ENABLED:-false}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -131,6 +143,17 @@ services:
     ports:
       - "9000:9000" # API endpoint
       - "9001:9001" # Web console
+
+  lgtm:
+    # Developer-only all-in-one Grafana stack: Grafana UI, Prometheus, Loki, Tempo, and an
+    # OpenTelemetry collector. Opt-in through the observability profile so the integration-test
+    # compose runs stay light; data is ephemeral. Not a production deployment.
+    # Start with: OBSERVABILITY_ENABLED=true ./run.bash --profile observability up
+    image: grafana/otel-lgtm:0.30.1
+    profiles: ["observability"]
+    ports:
+      - "3000:3000" # Grafana UI
+      - "4318:4318" # OTLP HTTP ingestion (traces, metrics, logs)
 
 volumes:
   # Kept as gradle-cache so an existing dev volume is reused. It is mounted at

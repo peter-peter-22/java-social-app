@@ -1,0 +1,48 @@
+# The shared observability defaults of every deployable. The file has one home: the deployables import
+# it through spring.config.import instead of duplicating the management block. Every value is a
+# development default; the environment overrides it. All three signals export over OTLP HTTP to the
+# base URL of the OpenTelemetry collector (the developer LGTM container listens on 4318).
+#
+# The trace sampling is 100% for development. Production lowers it (the Spring recommendation is 0.1)
+# and uses a separate, scalable Grafana stack; see planning/production-preparations.md.
+spring:
+  application:
+    # Boot maps spring.application.group to the OTel service.namespace resource attribute.
+    group: java-social-app
+
+management:
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACING_SAMPLING_PROBABILITY:1.0}
+
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/traces
+
+    logging:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/logs
+
+    resource-attributes:
+      # Bracket syntax keeps the dots of the standard attribute name as one map key.
+      "[deployment.environment.name]": ${OTEL_DEPLOYMENT_ENVIRONMENT:development}
+
+  otlp:
+    metrics:
+      export:
+        url: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/metrics
+        # The dev stack shows metrics faster than the one-minute Spring default.
+        step: 10s
+
+  # RabbitMQ observations are opt-in in Spring Boot. The media API publishes the async transform
+  # commands and the workers consume them; enabling both sides propagates the trace context through
+  # the message headers. The social API has no RabbitMQ and ignores this block.
+  rabbitmq:
+    template:
+      observation-enabled: true
+    listener:
+      simple:
+        observation-enabled: true

@@ -6,6 +6,7 @@ import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
+import com.example.media.contract.worker.WorkerMedia;
 
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.VideoMetadata;
@@ -16,6 +17,9 @@ import com.example.media.contract.transformation.VideoTransformationSpec;
 import com.example.media.contract.worker.PlannedVideoOutput;
 import com.example.media.contract.worker.VideoTransformCommand;
 import com.example.media.worker.TransformMedia;
+import com.example.media.worker.spring.TransformObserver;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 
@@ -50,7 +54,9 @@ class TransformVideoTest {
 
     private final TransformVideo useCase = new TransformVideo(
             new TransformMedia(mock(ObjectStore.class), "video-worker-test"),
-            new FakeVideoProcessing());
+            new FakeVideoProcessing(),
+            new TransformObserver(
+                    ObservationRegistry.NOOP, new SimpleMeterRegistry(), WorkerMedia.VIDEO));
 
     @Test
     void mapsTheSharedOutcomeToTheVideoResult() {

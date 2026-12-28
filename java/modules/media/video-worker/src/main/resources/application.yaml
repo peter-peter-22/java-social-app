@@ -2,11 +2,13 @@ spring:
   application:
     name: video-worker
 
-  # The Minio defaults of the object-storage adapter; the environment overrides them through the
-  # MINIO_* variables (the compose stack sets them for the worker). The worker moves files through
-  # object storage and nothing else: no database, no migrations.
+  # The Minio defaults of the object-storage adapter and the shared observability defaults; the
+  # environment overrides them through the MINIO_* and OTEL_* variables (the compose stack sets them
+  # for the worker).
   config:
-    import: "classpath:minio-defaults.yaml"
+    import:
+      - "classpath:minio-defaults.yaml"
+      - "classpath:observability-defaults.yaml"
 
   # The async video transforms arrive here. The worker declares the command queue; the listener
   # retries recoverable failures in-process and rejects the message to the dead-letter queue when

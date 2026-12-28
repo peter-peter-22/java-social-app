@@ -32,7 +32,7 @@ If you are an AI, do not pick up new objectives from here those aren't a part of
 
 Some behavior for the used services is assumed and need to be tested.
 - [x] Check how the Minio replication works between regions.
-- [ ] Check if the Minio object life-cycle policies are actually applied to multipart uploads and existing temporal objects.
+- [x] Check if the Minio object life-cycle policies are actually applied to multipart uploads and existing temporal objects. -> Verdict: cannot be tested.
 - [x] Check how the CockroachDB replication works between regions.
 
 These tests should be done with container tests those are not parts of the main application tests.

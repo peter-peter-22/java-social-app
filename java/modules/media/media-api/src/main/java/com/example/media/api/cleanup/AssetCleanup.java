@@ -7,6 +7,9 @@ import com.example.media.contract.asset.AssetStatusConflictException;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.registry.database.MediaRegionProperties;
+import com.example.observability.MdcContext;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
@@ -16,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The periodic asset cleanup: the two lifecycle steps that keep failed uploads and deleted uploads
@@ -57,6 +61,8 @@ public class AssetCleanup {
     private final MediaRegionProperties regionProperties;
     private final TransactionTemplate transactions;
     private final Clock clock;
+    private final MediaCleanupMetrics metrics;
+    private final ObservationRegistry observations;
 
     /** What one cycle did. {@code retried} counts the assets a later cycle tries again. */
     public record Result(int expired, int deleted, int retried) {
@@ -64,13 +70,26 @@ public class AssetCleanup {
 
     /** Runs one cycle of both steps and reports what it did. */
     public Result cleanup() {
+        var region = regionProperties.region();
+        var observation = Observation.createNotStarted("media.cleanup.run", observations)
+                .lowCardinalityKeyValue("region", region);
+        return observation.observe(() -> {
+            try (var ignored = MdcContext.with("region", region)) {
+                var result = runCycle(region);
+                metrics.record(result);
+                if (result.expired() == 0 && result.deleted() == 0 && result.retried() == 0)
+                    log.debug("Asset cleanup found nothing to do.");
+                return result;
+            }
+        });
+    }
+
+    private Result runCycle(String region) {
         var expired = expireTimedOutFinalizing(clock.instant());
         var deletion = deleteMarkedAssets();
         if (expired > 0 || deletion.deleted() > 0 || deletion.retried() > 0)
-            log.info("Asset cleanup finished: expired {}, deleted {}, retried {}.",
-                    expired, deletion.deleted(), deletion.retried());
-        else
-            log.debug("Asset cleanup found nothing to do.");
+            log.info("Asset cleanup finished: region={}, expired {}, deleted {}, retried {}.",
+                    region, expired, deletion.deleted(), deletion.retried());
         return new Result(expired, deletion.deleted(), deletion.retried());
     }
 
@@ -159,21 +178,25 @@ public class AssetCleanup {
      * failure: removing a missing object succeeds.
      */
     private boolean deleteAsset(Asset asset) {
-        try {
-            for (var object : asset.objects())
-                objectStore.delete(asset.prefix().resolve(object));
-        } catch (RuntimeException e) {
-            log.warn("Could not delete the objects of asset {}; it stays {} and the next cycle retries.",
-                    asset.id().value(), AssetStatus.DELETED, e);
-            return false;
-        }
-        try {
-            assetStore.deleteAssets(regionProperties.region(), List.of(asset.id()));
-            return true;
-        } catch (RuntimeException e) {
-            log.warn("Could not delete the registration of asset {}; the next cycle retries.",
-                    asset.id().value(), e);
-            return false;
+        try (var ignored = MdcContext.with(Map.of(
+                "asset.id", asset.id().value().toString(),
+                "region", regionProperties.region()))) {
+            try {
+                for (var object : asset.objects())
+                    objectStore.delete(asset.prefix().resolve(object));
+            } catch (RuntimeException e) {
+                log.warn("Could not delete the objects of asset {}; it stays {} and the next cycle retries.",
+                        asset.id().value(), AssetStatus.DELETED, e);
+                return false;
+            }
+            try {
+                assetStore.deleteAssets(regionProperties.region(), List.of(asset.id()));
+                return true;
+            } catch (RuntimeException e) {
+                log.warn("Could not delete the registration of asset {}; the next cycle retries.",
+                        asset.id().value(), e);
+                return false;
+            }
         }
     }
 

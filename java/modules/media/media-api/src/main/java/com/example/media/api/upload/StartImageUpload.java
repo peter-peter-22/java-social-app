@@ -7,6 +7,7 @@ import com.example.media.contract.transformation.ImageTransformationSpec;
 import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.PlannedImageOutput;
+import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
@@ -25,7 +26,9 @@ public class StartImageUpload {
             CompleteMediaUpload completeMediaUpload,
             FailMediaUpload failMediaUpload,
             UploadPreparation uploadPreparation,
-            Clock clock
+            Clock clock,
+            MediaUploadMetrics metrics,
+            ObservationRegistry observations
     ) {
         this.start = new StartMediaUpload<>(
                 transformationCatalog,
@@ -33,7 +36,9 @@ public class StartImageUpload {
                 uploadPreparation,
                 completeMediaUpload,
                 new ImageMediaPipeline(imageTransformer, asyncImageTransformer, completeMediaUpload),
-                clock);
+                clock,
+                metrics,
+                observations);
     }
 
     public StartMediaUpload.StartResult start(

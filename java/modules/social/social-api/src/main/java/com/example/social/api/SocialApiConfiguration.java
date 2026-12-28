@@ -3,6 +3,7 @@ package com.example.social.api;
 import com.example.social.api.media.MediaWebhookProperties;
 import com.example.social.api.media.UploadQuotaProperties;
 import com.example.social.api.media.UploadReceiptCleanupProperties;
+import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -36,7 +37,9 @@ public class SocialApiConfiguration {
 
     /** One outbound HTTP builder shared by server-to-server clients (root project convention). */
     @Bean
-    RestClient.Builder restClientBuilder() {
-        return RestClient.builder();
+    RestClient.Builder restClientBuilder(ObservationRegistry observationRegistry) {
+        // The observation registry turns every client call into a Micrometer observation (span and
+        // metrics) that propagates the trace context to the media service.
+        return RestClient.builder().observationRegistry(observationRegistry);
     }
 }

@@ -14,6 +14,8 @@ import com.example.media.contract.worker.CompletedImageOutput;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -41,9 +43,11 @@ class CompleteMediaUploadTest {
     private final TransformationCatalog transformationCatalog = mock();
     private final ObjectStore objectStore = mock();
     private final SocialOutcomeWebhook webhook = mock();
+    private final MediaUploadMetrics metrics = new MediaUploadMetrics(new SimpleMeterRegistry());
     private final CompleteMediaUpload useCase = new CompleteMediaUpload(
             uploadRegistry, assetStore, transformationCatalog, objectStore,
-            new TransactionTemplate(mock(PlatformTransactionManager.class)), webhook);
+            new TransactionTemplate(mock(PlatformTransactionManager.class)), webhook,
+            metrics, ObservationRegistry.NOOP);
 
     private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final AssetPlacement STAGING = new AssetPlacement("eu-west", "staging");
@@ -99,7 +103,7 @@ class CompleteMediaUploadTest {
         when(txManager.getTransaction(any(TransactionDefinition.class))).thenReturn(status);
         var orderedUseCase = new CompleteMediaUpload(
                 uploadRegistry, assetStore, transformationCatalog, objectStore,
-                new TransactionTemplate(txManager), webhook);
+                new TransactionTemplate(txManager), webhook, metrics, ObservationRegistry.NOOP);
         var job = job(List.of(), null, true);
         when(uploadRegistry.registerUpload(any())).thenReturn(upload(ORIGINAL_ID));
 

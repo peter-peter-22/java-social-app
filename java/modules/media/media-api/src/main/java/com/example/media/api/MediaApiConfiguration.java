@@ -17,6 +17,7 @@ import com.example.media.contract.port.VideoTransformer;
 import com.example.media.contract.worker.FailureClassifier;
 import com.example.media.contract.worker.MediaQueue;
 import com.example.media.json.MediaJson;
+import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
@@ -82,6 +83,7 @@ public class MediaApiConfiguration {
      */
     @Bean
     ImageTransformer imageTransformer(
+            ObservationRegistry observationRegistry,
             @Value("${media.worker.base-url}") String workerBaseUrl,
             @Value("${media.worker.max-retries:3}") long maxRetries,
             @Value("${media.worker.retry-delay-ms:200}") long retryDelayMs,
@@ -89,7 +91,7 @@ public class MediaApiConfiguration {
             @Value("${media.worker.read-timeout-ms:30000}") long readTimeoutMs
     ) {
         return new HttpImageTransformer(
-                transformRestClient(workerBaseUrl, connectTimeoutMs, readTimeoutMs),
+                transformRestClient(observationRegistry, workerBaseUrl, connectTimeoutMs, readTimeoutMs),
                 transformRetryTemplate(maxRetries, retryDelayMs));
     }
 
@@ -100,6 +102,7 @@ public class MediaApiConfiguration {
      */
     @Bean
     VideoTransformer videoTransformer(
+            ObservationRegistry observationRegistry,
             @Value("${media.video-worker.base-url}") String workerBaseUrl,
             @Value("${media.video-worker.max-retries:3}") long maxRetries,
             @Value("${media.video-worker.retry-delay-ms:200}") long retryDelayMs,
@@ -107,7 +110,7 @@ public class MediaApiConfiguration {
             @Value("${media.video-worker.read-timeout-ms:300000}") long readTimeoutMs
     ) {
         return new HttpVideoTransformer(
-                transformRestClient(workerBaseUrl, connectTimeoutMs, readTimeoutMs),
+                transformRestClient(observationRegistry, workerBaseUrl, connectTimeoutMs, readTimeoutMs),
                 transformRetryTemplate(maxRetries, retryDelayMs));
     }
 
@@ -134,6 +137,7 @@ public class MediaApiConfiguration {
      * specs), with one connect timeout and one read timeout.
      */
     private static RestClient transformRestClient(
+            ObservationRegistry observationRegistry,
             String baseUrl, long connectTimeoutMs, long readTimeoutMs) {
         var httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectTimeoutMs))
@@ -142,6 +146,7 @@ public class MediaApiConfiguration {
         requestFactory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
 
         return RestClient.builder()
+                .observationRegistry(observationRegistry)
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
                 .configureMessageConverters(converters ->

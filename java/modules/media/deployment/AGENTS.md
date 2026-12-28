@@ -8,6 +8,19 @@ Starting the media API in addition makes the whole network work together, making
 - Build the media API and both worker jars and start the compose file with the `run.bash` in this directory.
 - Start the `media-api` application or run the end-to-end integration test in it (`EndToEndTest` in `media-api`).
 
+## Observability (developer only)
+- The `lgtm` service (Grafana UI, Tempo, Loki, Prometheus, OTel collector) is behind the
+  `observability` profile and stays off in the default and integration-test compose runs:
+  `OBSERVABILITY_ENABLED=true ./run.bash --profile observability up`. Grafana: `http://localhost:3000`;
+  OTLP HTTP ingestion: `http://localhost:4318`.
+- The compose services export only when `OBSERVABILITY_ENABLED=true` (their OTLP endpoint is
+  `http://host.docker.internal:4318`). Applications started from the IDE export to
+  `http://localhost:4318` by default through `classpath:observability-defaults.yaml`; the shared
+  configuration and MDC/metric conventions live in the root `AGENTS.md`.
+- The LGTM container is ephemeral and not a production deployment. Production observability and
+  alerts remain in `../../../planning/production-preparations.md`; the developer observation map is
+  in `../../../planning/observability.md`.
+
 ## The workers
 - `image-worker` runs on the fixed host port `8082` (container `8092`) and consumes `media.worker.image-transform`.
 - `video-worker` runs on the fixed host port `8084` (container `8093`) and consumes `media.worker.video-transform`. It mounts its own jar into the same dev image, because that image already installs ffmpeg next to libvips.

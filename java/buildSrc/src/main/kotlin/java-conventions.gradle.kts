@@ -36,6 +36,12 @@ java {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // Tests do not have a developer observability collector. Turn the OTLP exporters off so a
+    // Spring context test does not attempt to ship telemetry to localhost:4318; the unit tests of
+    // the observability wiring use their own registries.
+    environment("MANAGEMENT_TRACING_ENABLED", "false")
+    environment("MANAGEMENT_LOGGING_EXPORT_OTLP_ENABLED", "false")
+    environment("MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED", "false")
     doFirst {
         // The mockito agent is the mockito-core jar already on this test task's classpath, so the
         // agent and the mockito core can never be different versions: whatever resolved the core

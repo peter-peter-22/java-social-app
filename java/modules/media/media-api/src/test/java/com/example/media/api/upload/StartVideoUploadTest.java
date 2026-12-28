@@ -5,6 +5,8 @@ import com.example.media.contract.port.AsyncVideoTransformer;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.contract.port.TransformationCatalog;
 import com.example.media.contract.port.VideoTransformer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 
@@ -31,7 +33,8 @@ class StartVideoUploadTest {
             transformationCatalog, videoTransformer, asyncVideoTransformer,
             completeMediaUpload, failMediaUpload,
             new UploadPreparation(objectStore, uploadPermissionValidator, INTAKE),
-            Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
+            Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
+            new MediaUploadMetrics(new SimpleMeterRegistry()), ObservationRegistry.NOOP);
 
     @Test
     void rejectsAnUnsupportedVideoTypeBeforeAnythingIsWritten() {

@@ -7,6 +7,7 @@ import com.example.media.contract.worker.FailureClassifier;
 import com.example.media.contract.worker.RecoverableException;
 import com.example.media.contract.worker.UploadJobContext;
 import com.example.media.json.MediaJson;
+import io.micrometer.observation.ObservationRegistry;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -44,6 +45,7 @@ public class SocialOutcomeWebhook {
 
     private final SocialWebhookProperties properties;
     private final Clock clock;
+    private final ObservationRegistry observationRegistry;
 
     private final tools.jackson.databind.json.JsonMapper jsonMapper = MediaJson.create();
     private @Nullable RestClient restClient;
@@ -62,6 +64,7 @@ public class SocialOutcomeWebhook {
         var factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(Duration.ofMillis(properties.readTimeoutMs()));
         restClient = RestClient.builder()
+                .observationRegistry(observationRegistry)
                 .requestFactory(factory)
                 // The signed body is sent as raw bytes: the defaults add the byte-array/string
                 // converters, and the shared JSON converter keeps the wire shape consistent.

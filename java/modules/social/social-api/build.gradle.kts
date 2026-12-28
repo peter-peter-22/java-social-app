@@ -16,6 +16,7 @@ idea {
 
 dependencies {
     // modules
+    implementation(project(":observability"))
     implementation(project(":social-contract"))
     // The driven adapters: the JPA registry (entities, stores, migrations) behind the API.
     implementation(project(":social-registry"))
@@ -39,6 +40,11 @@ dependencies {
 
     // The context smoke test loads the real adapters against a testcontainer database.
     testImplementation(testFixtures(project(":cockroach-db")))
+
+    // JDBC observations (spans and metrics) of the social registry queries.
+    implementation(platform(libs.datasource.micrometer.bom))
+    implementation("net.ttddyy.observation:datasource-micrometer-spring-boot")
+    implementation("net.ttddyy.observation:datasource-micrometer-opentelemetry")
 }
 
 testing {

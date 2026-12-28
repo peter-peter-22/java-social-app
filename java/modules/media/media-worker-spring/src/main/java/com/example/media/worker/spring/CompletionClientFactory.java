@@ -4,6 +4,7 @@ import com.example.media.contract.worker.FailureClassifier;
 import com.example.media.contract.worker.TransformResult;
 import com.example.media.contract.worker.WorkerMedia;
 import com.example.media.json.MediaJson;
+import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.core.retry.RetryPolicy;
 import org.springframework.core.retry.RetryTemplate;
@@ -32,6 +33,7 @@ public final class CompletionClientFactory {
      * @param retryDelayMs    the first retry delay; it doubles up to five seconds
      * @param connectTimeoutMs the connect timeout of the HTTP client
      * @param readTimeoutMs   the read timeout; a video encode completes far later than an image one
+     * @param observationRegistry the observation registry of the completion HTTP client
      */
     public static <R extends TransformResult<?>> ApiCompletionClient<R> create(
             String apiBaseUrl,
@@ -40,7 +42,8 @@ public final class CompletionClientFactory {
             long retryDelayMs,
             long connectTimeoutMs,
             long readTimeoutMs,
-            String adminKey
+            String adminKey,
+            ObservationRegistry observationRegistry
     ) {
         var httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectTimeoutMs))
@@ -57,6 +60,7 @@ public final class CompletionClientFactory {
                 .build();
 
         RestClient restClient = RestClient.builder()
+                .observationRegistry(observationRegistry)
                 .baseUrl(apiBaseUrl)
                 .requestFactory(requestFactory)
                 // The result travels in the contract's JSON shape, like the worker's HTTP endpoint.

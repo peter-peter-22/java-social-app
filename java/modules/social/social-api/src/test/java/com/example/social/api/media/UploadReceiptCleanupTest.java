@@ -7,6 +7,8 @@ import com.example.social.contract.media.UploadReceipt;
 import com.example.social.contract.media.UploadReceiptStatus;
 import com.example.social.contract.port.UploadReceiptCleanupStore;
 import com.example.social.contract.user.UserId;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -33,7 +35,9 @@ class UploadReceiptCleanupTest {
     private final UploadReceiptCleanupProperties properties = new UploadReceiptCleanupProperties(
             true, Duration.ofMinutes(5), Duration.ofMinutes(1), 100, 10,
             Duration.ofHours(24), Duration.ofDays(30));
-    private final UploadReceiptCleanup cleanup = new UploadReceiptCleanup(store, media, properties, CLOCK);
+    private final UploadReceiptCleanup cleanup = new UploadReceiptCleanup(
+            store, media, properties, CLOCK,
+            new SocialUploadMetrics(new SimpleMeterRegistry()), ObservationRegistry.NOOP);
 
     @Test
     void expiresStaleReceiptsThenDeletesTheirMediaAndMarksThemCleaned() {

@@ -6,6 +6,8 @@ import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.*;
 import com.example.media.contract.upload.*;
 import com.example.media.contract.worker.UploadJobContext;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -29,7 +31,8 @@ class StartRawUploadTest {
     private final CompleteMediaUpload completion = mock();
     private final FailMediaUpload failures = mock();
     private final StartRawUpload useCase = new StartRawUpload(
-            new UploadPreparation(objects, permissions, INTAKE), completion, failures);
+            new UploadPreparation(objects, permissions, INTAKE), completion, failures,
+            new MediaUploadMetrics(new SimpleMeterRegistry()), ObservationRegistry.NOOP);
     private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final AssetPlacement STAGING = new AssetPlacement("eu-west", "staging");
 

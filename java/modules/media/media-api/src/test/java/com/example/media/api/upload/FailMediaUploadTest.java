@@ -8,6 +8,7 @@ import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -28,7 +29,8 @@ class FailMediaUploadTest {
 
     private final UploadRegistry uploadRegistry = mock();
     private final SocialOutcomeWebhook webhook = mock();
-    private final FailMediaUpload useCase = new FailMediaUpload(uploadRegistry, webhook);
+    private final FailMediaUpload useCase = new FailMediaUpload(
+            uploadRegistry, webhook, new MediaUploadMetrics(new SimpleMeterRegistry()));
 
     @Test
     void reportsFailureWhenNoUploadExists() {

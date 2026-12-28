@@ -9,6 +9,8 @@ import com.example.media.contract.asset.AssetStatusConflictException;
 import com.example.media.contract.port.AssetStore;
 import com.example.media.contract.port.ObjectStore;
 import com.example.media.registry.database.MediaRegionProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -43,7 +45,9 @@ class AssetCleanupTest {
     private final AssetCleanup useCase = new AssetCleanup(
             assetStore, objectStore, properties, new MediaRegionProperties("eu-west", null),
             new TransactionTemplate(mock(PlatformTransactionManager.class)),
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC),
+            new MediaCleanupMetrics(new SimpleMeterRegistry()),
+            ObservationRegistry.NOOP);
 
     @Test
     void expiresTheTimedOutFinalizingAssets() {

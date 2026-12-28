@@ -13,6 +13,8 @@ import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.ImageTransformResult;
 import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.util.unit.DataSize;
@@ -48,7 +50,8 @@ class StartImageUploadTest {
     private final StartImageUpload useCase = new StartImageUpload(
             transformationCatalog, imageTransformer, asyncImageTransformer,
             completeMediaUpload, failMediaUpload,
-            new UploadPreparation(objectStore, uploadPermissionValidator, INTAKE), CLOCK);
+            new UploadPreparation(objectStore, uploadPermissionValidator, INTAKE), CLOCK,
+            new MediaUploadMetrics(new SimpleMeterRegistry()), ObservationRegistry.NOOP);
 
     private static final UploadId UPLOAD_ID = UploadId.generate();
     private static final AssetPlacement STAGING = new AssetPlacement("eu-west", "staging");

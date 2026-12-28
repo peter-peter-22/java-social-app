@@ -1,6 +1,7 @@
 package com.example.media.worker.spring;
 
 import com.example.media.contract.worker.TransformResult;
+import com.example.observability.MdcContext;
 import org.jspecify.annotations.NullMarked;
 
 import java.util.function.Function;
@@ -26,7 +27,9 @@ public class TransformListener<C, R extends TransformResult<?>> {
 
     /** Runs the transform and reports its result; any failure propagates to the container. */
     public void onCommand(C command) {
-        var result = transform.apply(command);
-        completionClient.complete(result);
+        try (var ignored = MdcContext.with("entrypoint", "queue")) {
+            var result = transform.apply(command);
+            completionClient.complete(result);
+        }
     }
 }

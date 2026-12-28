@@ -18,3 +18,8 @@ container. The social API boots in-process in the end-to-end test.
 
 - The compose file must not set `container_name:` — Testcontainers rejects fixed names.
 - Fixed host ports, so the test runs with the development stack stopped and fails fast otherwise.
+- The included media stack provides the opt-in `lgtm` service (`--profile observability`). The
+  `media-api` container exports only when `OBSERVABILITY_ENABLED=true` (to
+  `host.docker.internal:4318`); the in-process social API exports to `localhost:4318` by default.
+  The tests' OTLP exporters are disabled by the Gradle test conventions. See
+  `../media/deployment/AGENTS.md` and `../../../planning/observability.md`.

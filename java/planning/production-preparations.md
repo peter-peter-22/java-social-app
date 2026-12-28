@@ -58,9 +58,12 @@ production and only add real requirements.
 
 ## Operations
 
-- [ ] Observability and alerts once the observability stack exists (Grafana is planned separately):
-  replication health/backlog (`mc replicate status --json`, `remoteTargets[].isOnline`), upload
-  failures, cleanup failures, worker saturation.
+- [ ] Observability and alerts in the production deployment. The developer stack and app
+  instrumentation exist (`planning/observability.md`, LGTM container is dev-only); production still
+  needs the separated Grafana stack (Tempo/Loki/Prometheus or Mimir with shared object storage, TLS,
+  auth, retention), production alert rules for replication health/backlog
+  (`mc replicate status --json`, `remoteTargets[].isOnline`), upload failures, cleanup failures,
+  and worker saturation, and infrastructure telemetry for RabbitMQ/MinIO/CockroachDB.
 - [ ] Version retention on the versioned `media` bucket: add a noncurrent-version lifecycle rule
   (choose the window; verify it on the pinned Silo image with replication). The current behavior is
   an accepted limitation in `../modules/media/problems.md`.

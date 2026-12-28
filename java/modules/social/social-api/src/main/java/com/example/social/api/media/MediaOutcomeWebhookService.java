@@ -1,15 +1,22 @@
 package com.example.social.api.media;
 
+import com.example.observability.MdcContext;
 import com.example.social.contract.media.UploadReceiptStatus;
 import com.example.social.contract.port.UploadReceiptRegistry;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /** Applies a verified media upload outcome to the social receipt. */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @NullMarked
@@ -17,11 +24,25 @@ public class MediaOutcomeWebhookService {
     private static final int MAX_ATTEMPTS = 3;
 
     private final UploadReceiptRegistry receipts;
+    private final ObservationRegistry observations;
 
     public record Outcome(UUID uploadId, String outcome, @Nullable String version, long occurredAt) {
     }
 
     public void apply(Outcome outcome) {
+        var observation = Observation.createNotStarted("social.media.webhook.apply", observations)
+                .lowCardinalityKeyValue("outcome", outcome.outcome().toLowerCase(Locale.ROOT))
+                .highCardinalityKeyValue("upload.id", outcome.uploadId().toString());
+        observation.observe(() -> {
+            try (var ignored = MdcContext.with("upload.id", outcome.uploadId().toString())) {
+                applyInternal(outcome);
+                log.info("Media upload outcome applied uploadId={} outcome={}",
+                        outcome.uploadId(), outcome.outcome());
+            }
+        });
+    }
+
+    private void applyInternal(Outcome outcome) {
         boolean success = switch (outcome.outcome()) {
             case "SUCCEEDED" -> true;
             case "FAILED" -> false;

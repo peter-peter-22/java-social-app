@@ -27,6 +27,7 @@ val buildComposeImages by tasks.registering(Exec::class) {
 
 dependencies {
     // modules
+    implementation(project(":observability"))
     implementation(project(":media-contract"))
     // The shared JSON shape of the worker messages and the transformation specs.
     implementation(project(":media-json"))
@@ -56,6 +57,13 @@ dependencies {
 
     // The context smoke test loads the real adapters against a testcontainer database.
     testImplementation(testFixtures(project(":cockroach-db")))
+
+    // JDBC observations (spans and metrics) through the Micrometer Observation instrumentation:
+    // the DataSource auto-configuration decorates the Hikari pool and the OpenTelemetry module emits
+    // the JDBC semantic-convention span attributes.
+    implementation(platform(libs.datasource.micrometer.bom))
+    implementation("net.ttddyy.observation:datasource-micrometer-spring-boot")
+    implementation("net.ttddyy.observation:datasource-micrometer-opentelemetry")
 }
 
 testing {

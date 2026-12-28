@@ -14,6 +14,9 @@ import com.example.media.contract.variant.VariantId;
 import com.example.media.contract.worker.CompletedOutput;
 import com.example.media.contract.worker.TransformResult;
 import com.example.media.contract.worker.UploadJobContext;
+import com.example.observability.MdcContext;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -24,6 +27,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The complete-upload use case: finalize one upload job from a worker result or the stored original.
@@ -61,6 +65,8 @@ public class CompleteMediaUpload {
     private final ObjectStore objectStore;
     private final TransactionTemplate transactions;
     private final SocialOutcomeWebhook socialOutcomeWebhook;
+    private final MediaUploadMetrics metrics;
+    private final ObservationRegistry observations;
 
     /** Finalizes an original-only upload without manufacturing a worker result or metadata. */
     public Upload completeOriginal(UploadJobContext job) {
@@ -83,6 +89,24 @@ public class CompleteMediaUpload {
 
     private Upload complete(
             UploadJobContext job, List<? extends CompletedOutput<?>> outputs, @Nullable Object sourceMetadata) {
+        var kind = MediaUploadMetrics.kindOf(job.originalFile().deliveryProtocol());
+        var observation = Observation.createNotStarted("media.upload.finalize", observations)
+                .lowCardinalityKeyValue("media.kind", kind)
+                .highCardinalityKeyValue("upload.id", job.uploadId().value().toString());
+        return observation.observe(() -> {
+            try (var ignored = MdcContext.with(Map.of(
+                    "upload.id", job.uploadId().value().toString(),
+                    "media.kind", kind))) {
+                return finalizeUpload(job, outputs, sourceMetadata, kind);
+            }
+        });
+    }
+
+    private Upload finalizeUpload(
+            UploadJobContext job,
+            List<? extends CompletedOutput<?>> outputs,
+            @Nullable Object sourceMetadata,
+            String kind) {
         var uploadId = job.uploadId();
         var originalAssetId = job.originalAssetId();
         var eagerNames = job.eagerTransformationNames();
@@ -178,10 +202,15 @@ public class CompleteMediaUpload {
             // Another completion won the upload id: the losing tx2 rolled back and its tx1 assets
             // stay FINALIZING for the cleanup. Return the winner idempotently without notifying the
             // webhook again.
+            log.info("Upload completion was a duplicate uploadId={} kind={}", uploadId.value(), kind);
             return uploadRegistry.findUpload(uploadId)
                     .orElseThrow(() -> new IllegalStateException(
                             "the upload id is taken but the upload row is missing: " + uploadId.value()));
         }
+
+        metrics.finalized(kind);
+        log.info("Upload finalized uploadId={} kind={} region={} variants={}",
+                upload.id().value(), kind, region, eagerOutputs.size());
 
         // The success webhook is a post-commit notification, not a publication gate.
         if (job.hasOutcomeWebhook())

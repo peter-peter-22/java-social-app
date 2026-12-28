@@ -2,10 +2,13 @@ spring:
   application:
     name: media-api
 
-  # The Minio defaults of the object-storage adapter; the environment overrides them through the
-  # MINIO_* variables (the compose stack sets them for the worker).
+  # The Minio defaults of the object-storage adapter and the shared observability defaults; the
+  # environment overrides them through the MINIO_* and OTEL_* variables (the compose stack sets them
+  # for the services).
   config:
-    import: "classpath:minio-defaults.yaml"
+    import:
+      - "classpath:minio-defaults.yaml"
+      - "classpath:observability-defaults.yaml"
 
   # The async image transforms publish commands here and the dead-lettered attempts are consumed
   # from here. The API declares the topology in MediaRabbitConfiguration.

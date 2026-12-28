@@ -5,6 +5,7 @@ import com.example.social.contract.media.UploadReceipt;
 import com.example.social.contract.media.UploadReceiptStatus;
 import com.example.social.contract.port.UploadReceiptRegistry;
 import com.example.social.contract.user.UserId;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -22,7 +23,8 @@ class MediaOutcomeWebhookServiceTest {
     private static final UUID UPLOAD_ID = UUID.randomUUID();
 
     private final UploadReceiptRegistry receipts = mock();
-    private final MediaOutcomeWebhookService service = new MediaOutcomeWebhookService(receipts);
+    private final MediaOutcomeWebhookService service =
+            new MediaOutcomeWebhookService(receipts, ObservationRegistry.NOOP);
 
     @Test
     void successMarksAnIssuedReceiptReady() {

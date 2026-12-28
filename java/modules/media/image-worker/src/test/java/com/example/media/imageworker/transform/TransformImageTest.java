@@ -6,6 +6,7 @@ import com.example.media.contract.upload.UploadId;
 import com.example.media.contract.upload.UploadVisibility;
 import com.example.media.contract.worker.OriginalFile;
 import com.example.media.contract.worker.UploadJobContext;
+import com.example.media.contract.worker.WorkerMedia;
 
 import com.example.media.contract.asset.AssetPlacement;
 import com.example.media.contract.asset.ImageMetadata;
@@ -17,6 +18,9 @@ import com.example.media.contract.worker.ImageTransformCommand;
 import com.example.media.contract.worker.PlannedImageOutput;
 import com.example.media.worker.MediaProcessing;
 import com.example.media.worker.TransformMedia;
+import com.example.media.worker.spring.TransformObserver;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 
@@ -48,7 +52,9 @@ class TransformImageTest {
 
     private final TransformImage useCase = new TransformImage(
             new TransformMedia(mock(ObjectStore.class), "image-worker-test"),
-            new FakeImageProcessing());
+            new FakeImageProcessing(),
+            new TransformObserver(
+                    ObservationRegistry.NOOP, new SimpleMeterRegistry(), WorkerMedia.IMAGE));
 
     @Test
     void mapsTheSharedOutcomeToTheImageResult() {

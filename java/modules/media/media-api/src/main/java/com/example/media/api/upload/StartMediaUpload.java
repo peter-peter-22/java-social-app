@@ -1,5 +1,6 @@
 package com.example.media.api.upload;
 
+import com.example.media.contract.object.ObjectRef;
 import com.example.media.contract.port.TransformationCatalog;
 import com.example.media.contract.transformation.TransformationSpec;
 import com.example.media.contract.upload.Upload;
@@ -8,6 +9,9 @@ import com.example.media.contract.worker.PlannedOutput;
 import com.example.media.contract.worker.TransformCommand;
 import com.example.media.contract.worker.TransformResult;
 import com.example.media.contract.worker.UploadJobContext;
+import com.example.observability.MdcContext;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 
@@ -16,7 +20,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * The start-upload use case for image and video: validate the request, consume a permission, write
@@ -42,6 +48,8 @@ public class StartMediaUpload<
     private final CompleteMediaUpload completeMediaUpload;
     private final MediaPipeline<S, O, C, R> pipeline;
     private final Clock clock;
+    private final MediaUploadMetrics metrics;
+    private final ObservationRegistry observations;
 
     StartMediaUpload(
             TransformationCatalog transformationCatalog,
@@ -49,7 +57,9 @@ public class StartMediaUpload<
             UploadPreparation uploadPreparation,
             CompleteMediaUpload completeMediaUpload,
             MediaPipeline<S, O, C, R> pipeline,
-            Clock clock
+            Clock clock,
+            MediaUploadMetrics metrics,
+            ObservationRegistry observations
     ) {
         this.transformationCatalog = transformationCatalog;
         this.failMediaUpload = failMediaUpload;
@@ -57,6 +67,8 @@ public class StartMediaUpload<
         this.completeMediaUpload = completeMediaUpload;
         this.pipeline = pipeline;
         this.clock = clock;
+        this.metrics = metrics;
+        this.observations = observations;
     }
 
     /** Starts the upload of one file and returns how it was accepted. */
@@ -90,6 +102,32 @@ public class StartMediaUpload<
         for (var transformation : eager)
             outputs.add(pipeline.plannedOutput(transformation.name(), placement, transformation.spec()));
 
+        var kind = pipeline.media().name().toLowerCase(Locale.ROOT);
+        var async = Boolean.TRUE.equals(request.async());
+        var region = placement.homeRegion();
+        var mdc = new LinkedHashMap<String, String>();
+        mdc.put("upload.id", uploadId.value().toString());
+        mdc.put("media.kind", kind);
+        mdc.put("region", region);
+        if (incomingName != null)
+            mdc.put("transformation.name", incomingName);
+        var observation = Observation.createNotStarted("media.upload.start", observations)
+                .lowCardinalityKeyValue("media.kind", kind)
+                .lowCardinalityKeyValue("async", Boolean.toString(async))
+                .highCardinalityKeyValue("upload.id", uploadId.value().toString())
+                .highCardinalityKeyValue("region", region);
+        return observation.observe(() -> {
+            try (var ignored = MdcContext.with(mdc)) {
+                metrics.started(kind, async);
+                log.info("Upload accepted uploadId={} kind={} async={} bytes={} eager={} incoming={} region={}",
+                        uploadId.value(), kind, async, bytes, eagerNames.size(), incomingName, region);
+                return runJob(job, source, outputs, async);
+            }
+        });
+    }
+
+    private StartResult runJob(UploadJobContext job, ObjectRef source, List<O> outputs, boolean async) {
+        var uploadId = job.uploadId();
         if (outputs.isEmpty()) {
             try {
                 return StartResult.blocking(uploadId, completeMediaUpload.completeOriginal(job));
@@ -100,7 +138,7 @@ public class StartMediaUpload<
         }
 
         var command = pipeline.command(job, source, outputs);
-        if (Boolean.TRUE.equals(request.async())) {
+        if (async) {
             try {
                 pipeline.transformAsync(command);
             } catch (RuntimeException e) {
